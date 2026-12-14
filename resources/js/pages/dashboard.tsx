@@ -1,12 +1,11 @@
 import { Head, Link } from '@inertiajs/react';
 import {
-    AlertTriangle,
     BatteryWarning,
     Boxes,
     CheckCircle2,
+    PackageCheck,
     PackageMinus,
     Plus,
-    Radar,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -29,6 +28,7 @@ type Props = {
     stats: {
         items: number;
         units: number;
+        available: number;
         low_stock: number;
         trackers: number;
         due_soon: number;
@@ -86,18 +86,20 @@ export default function Dashboard({
     lowStockItems,
     recentItems,
 }: Props) {
+    const batteryAlerts = stats.due_soon + stats.overdue;
+
     return (
         <>
             <Head title="Dashboard" />
             <PageShell>
                 <PageHeader
                     title="Dashboard"
-                    description="What needs attention across your inventory."
+                    description="Your items at a glance."
                     actions={
                         <>
                             <Button variant="outline" asChild>
-                                <Link href="/trackers/create">
-                                    <Radar /> Add tracker
+                                <Link href="/items">
+                                    <Boxes /> All items
                                 </Link>
                             </Button>
                             <Button asChild>
@@ -118,6 +120,13 @@ export default function Dashboard({
                         href="/items"
                     />
                     <Stat
+                        label="Available"
+                        value={stats.available}
+                        sub="Ready to use"
+                        icon={PackageCheck}
+                        href="/items?status=available"
+                    />
+                    <Stat
                         label="Low stock"
                         value={stats.low_stock}
                         sub="At or below minimum"
@@ -126,79 +135,76 @@ export default function Dashboard({
                         href="/items?low=1"
                     />
                     <Stat
-                        label="Batteries due soon"
-                        value={stats.due_soon}
-                        sub={`of ${stats.trackers} trackers`}
+                        label="Battery alerts"
+                        value={batteryAlerts}
+                        sub={
+                            stats.overdue > 0
+                                ? `${stats.overdue} overdue`
+                                : `of ${stats.trackers} trackers`
+                        }
                         icon={BatteryWarning}
-                        tone="warn"
-                        href="/trackers?level=due_soon"
-                    />
-                    <Stat
-                        label="Batteries overdue"
-                        value={stats.overdue}
-                        sub="Replace now"
-                        icon={AlertTriangle}
-                        tone="danger"
-                        href="/trackers?level=overdue"
+                        tone={stats.overdue > 0 ? 'danger' : 'warn'}
+                        href="/trackers"
                     />
                 </div>
 
                 <div className="grid gap-6 lg:grid-cols-5">
                     <Panel
                         className="lg:col-span-3"
-                        title="Tracker batteries needing attention"
+                        title="Recently added items"
                         action={
                             <Link
-                                href="/trackers"
+                                href="/items"
                                 className="text-sm text-muted-foreground hover:text-foreground"
                             >
-                                All trackers →
+                                All items →
                             </Link>
                         }
                     >
-                        {attentionTrackers.length === 0 ? (
-                            <div className="flex items-center gap-3 px-4 py-8 text-sm text-muted-foreground">
-                                <CheckCircle2 className="size-5 text-green-600" />
-                                All tracker batteries are fine.
-                            </div>
-                        ) : (
-                            <ul className="divide-y">
-                                {attentionTrackers.map((t) => (
-                                    <li
-                                        key={t.id}
-                                        className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3"
+                        <ul className="divide-y">
+                            {recentItems.map((i) => (
+                                <li
+                                    key={i.id}
+                                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                                >
+                                    <div className="min-w-0">
+                                        <Link
+                                            href={`/items/${i.id}`}
+                                            className="block truncate font-medium hover:underline"
+                                        >
+                                            {i.name}
+                                        </Link>
+                                        <p className="truncate text-xs text-muted-foreground">
+                                            {[i.sku, i.location?.name]
+                                                .filter(Boolean)
+                                                .join(' · ') || 'No location'}
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-sm tabular-nums text-muted-foreground">
+                                            Qty{' '}
+                                            <span className="font-semibold text-foreground">
+                                                {i.quantity}
+                                            </span>
+                                        </span>
+                                        <CategoryBadge category={i.category} />
+                                        <StatusBadge status={i.status} />
+                                    </div>
+                                </li>
+                            ))}
+                            {recentItems.length === 0 && (
+                                <li className="px-4 py-8 text-sm text-muted-foreground">
+                                    No items yet.{' '}
+                                    <Link
+                                        href="/items/create"
+                                        className="underline"
                                     >
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex items-center gap-2">
-                                                <Link
-                                                    href={`/trackers/${t.id}`}
-                                                    className="truncate font-medium hover:underline"
-                                                >
-                                                    {t.label}
-                                                </Link>
-                                                <LevelBadge
-                                                    level={t.battery_level}
-                                                />
-                                            </div>
-                                            <p className="truncate text-xs text-muted-foreground">
-                                                {t.item?.name ?? 'Not attached'}{' '}
-                                                ·{' '}
-                                                {t.battery_due_at
-                                                    ? `due ${formatDate(t.battery_due_at)}`
-                                                    : 'set the battery date'}
-                                            </p>
-                                        </div>
-                                        <div className="w-40">
-                                            <BatteryBar tracker={t} />
-                                            <p className="mt-1 text-xs text-muted-foreground">
-                                                {daysText(t.days_left)}
-                                            </p>
-                                        </div>
-                                        <ReplaceBatteryDialog tracker={t} />
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
+                                        Add your first item
+                                    </Link>
+                                    .
+                                </li>
+                            )}
+                        </ul>
                     </Panel>
 
                     <Panel
@@ -253,38 +259,60 @@ export default function Dashboard({
                     </Panel>
                 </div>
 
-                <Panel title="Recently added">
-                    <ul className="divide-y">
-                        {recentItems.map((i) => (
-                            <li
-                                key={i.id}
-                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                            >
-                                <Link
-                                    href={`/items/${i.id}`}
-                                    className="font-medium hover:underline"
+                <Panel
+                    title="Tracker batteries"
+                    action={
+                        <Link
+                            href="/trackers"
+                            className="text-sm text-muted-foreground hover:text-foreground"
+                        >
+                            All trackers →
+                        </Link>
+                    }
+                >
+                    {attentionTrackers.length === 0 ? (
+                        <div className="flex items-center gap-3 px-4 py-4 text-sm text-muted-foreground">
+                            <CheckCircle2 className="size-5 text-green-600" />
+                            All tracker batteries are fine.
+                        </div>
+                    ) : (
+                        <ul className="divide-y">
+                            {attentionTrackers.slice(0, 5).map((t) => (
+                                <li
+                                    key={t.id}
+                                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5"
                                 >
-                                    {i.name}
-                                </Link>
-                                <div className="flex items-center gap-2">
-                                    <CategoryBadge category={i.category} />
-                                    <StatusBadge status={i.status} />
-                                </div>
-                            </li>
-                        ))}
-                        {recentItems.length === 0 && (
-                            <li className="px-4 py-8 text-sm text-muted-foreground">
-                                No items yet.{' '}
-                                <Link
-                                    href="/items/create"
-                                    className="underline"
-                                >
-                                    Add your first item
-                                </Link>
-                                .
-                            </li>
-                        )}
-                    </ul>
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-2">
+                                            <Link
+                                                href={`/trackers/${t.id}`}
+                                                className="truncate text-sm font-medium hover:underline"
+                                            >
+                                                {t.label}
+                                            </Link>
+                                            <LevelBadge
+                                                level={t.battery_level}
+                                            />
+                                        </div>
+                                        <p className="truncate text-xs text-muted-foreground">
+                                            {t.item?.name ?? 'Not attached'}{' '}
+                                            ·{' '}
+                                            {t.battery_due_at
+                                                ? `due ${formatDate(t.battery_due_at)}`
+                                                : 'set the battery date'}
+                                        </p>
+                                    </div>
+                                    <div className="w-32">
+                                        <BatteryBar tracker={t} />
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            {daysText(t.days_left)}
+                                        </p>
+                                    </div>
+                                    <ReplaceBatteryDialog tracker={t} />
+                                </li>
+                            ))}
+                        </ul>
+                    )}
                 </Panel>
             </PageShell>
         </>

@@ -22,6 +22,7 @@ class DashboardController extends Controller
             'stats' => [
                 'items' => Item::count(),
                 'units' => (int) Item::sum('quantity'),
+                'available' => Item::where('status', 'available')->count(),
                 'low_stock' => Item::lowStock()->count(),
                 'trackers' => $trackers->count(),
                 'due_soon' => $trackers->where('battery_level', Tracker::LEVEL_DUE_SOON)->count(),
@@ -30,8 +31,8 @@ class DashboardController extends Controller
             'attentionTrackers' => $attention->take(10),
             'lowStockItems' => Item::lowStock()->with('location:id,name')->orderBy('name')->limit(10)
                 ->get(['id', 'name', 'sku', 'quantity', 'min_quantity', 'location_id']),
-            'recentItems' => Item::with('category:id,name,color')->latest()->limit(5)
-                ->get(['id', 'name', 'sku', 'quantity', 'status', 'category_id', 'created_at']),
+            'recentItems' => Item::with(['category:id,name,color', 'location:id,name'])->latest()->limit(8)
+                ->get(['id', 'name', 'sku', 'quantity', 'status', 'category_id', 'location_id', 'created_at']),
         ]);
     }
 }
