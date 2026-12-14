@@ -1,0 +1,88 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\Category;
+use App\Models\Item;
+use App\Models\Location;
+use App\Models\Tracker;
+use Illuminate\Database\Seeder;
+
+/**
+ * Sample data so the app isn't empty on first run.
+ * Run:  php artisan db:seed --class=DemoInventorySeeder
+ */
+class DemoInventorySeeder extends Seeder
+{
+    public function run(): void
+    {
+        $warehouse = Location::create(['name' => 'Warehouse']);
+        $shelfA = Location::create(['name' => 'Shelf A', 'parent_id' => $warehouse->id]);
+        $shelfB = Location::create(['name' => 'Shelf B', 'parent_id' => $warehouse->id]);
+        $van = Location::create(['name' => 'Van 1', 'description' => 'Delivery van']);
+        $office = Location::create(['name' => 'Office']);
+
+        $cats = collect([
+            ['Cameras', 'blue'], ['Audio', 'violet'], ['Lighting', 'amber'],
+            ['Tools', 'orange'], ['Batteries & Power', 'green'], ['Trackers', 'teal'],
+        ])->mapWithKeys(fn ($c) => [$c[0] => Category::create(['name' => $c[0], 'color' => $c[1]])]);
+
+        $items = [
+            ['Sony A7 IV camera body', 'CAM-001', 'Cameras', $shelfA, 2, null, 'available', 2499],
+            ['Canon RF 24-70mm lens', 'LEN-002', 'Cameras', $shelfA, 1, null, 'rented', 2299],
+            ['Rode Wireless GO II', 'AUD-001', 'Audio', $shelfB, 4, 2, 'available', 299],
+            ['Shure SM7B microphone', 'AUD-002', 'Audio', $shelfB, 1, null, 'maintenance', 399],
+            ['Aputure 300d light', 'LGT-001', 'Lighting', $van, 3, null, 'available', 799],
+            ['Light stand (heavy)', 'LGT-010', 'Lighting', $van, 6, 4, 'available', 89],
+            ['DeWalt cordless drill', 'TLS-001', 'Tools', $office, 2, null, 'available', 179],
+            ['CR2032 coin batteries', 'BAT-2032', 'Batteries & Power', $office, 3, 10, 'available', 0.8],
+            ['V-mount battery 150Wh', 'BAT-V150', 'Batteries & Power', $shelfB, 5, 2, 'available', 249],
+            ['Spare AirTags (boxed)', 'TRK-SPARE', 'Trackers', $office, 1, 2, 'available', 29],
+        ];
+
+        $created = [];
+        foreach ($items as [$name, $sku, $cat, $loc, $qty, $min, $status, $price]) {
+            $created[$sku] = Item::create([
+                'name' => $name,
+                'sku' => $sku,
+                'category_id' => $cats[$cat]->id,
+                'location_id' => $loc->id,
+                'quantity' => $qty,
+                'min_quantity' => $min,
+                'status' => $status,
+                'purchase_date' => now()->subMonths(rand(2, 30))->toDateString(),
+                'purchase_price' => $price,
+            ]);
+        }
+
+        // Trackers at different points in their battery life.
+        $trackers = [
+            ['AirTag #1', 'AirTag', 'CAM-001', 400],   // overdue
+            ['AirTag #2', 'AirTag', 'LEN-002', 350],   // due soon
+            ['AirTag #3', 'AirTag', 'LGT-001', 120],   // fine
+            ['Tile Mate #1', 'Tile', 'AUD-002', 340],  // due soon
+            ['AirTag #4', 'AirTag', 'TLS-001', 30],    // fresh
+            ['SmartTag #1', 'Galaxy SmartTag', 'BAT-V150', null], // unknown — no date yet
+        ];
+
+        foreach ($trackers as $i => [$label, $model, $sku, $daysAgo]) {
+            $tracker = Tracker::create([
+                'label' => $label,
+                'model' => $model,
+                'identifier' => 'SN-'.str_pad((string) ($i + 1), 4, '0', STR_PAD_LEFT),
+                'item_id' => $created[$sku]->id,
+                'battery_type' => 'CR2032',
+                'battery_opened_at' => $daysAgo === null ? null : now()->subDays($daysAgo)->toDateString(),
+                'battery_life_days' => 365,
+                'warn_days_before' => 30,
+            ]);
+
+            if ($daysAgo !== null) {
+                $tracker->batteryChanges()->create([
+                    'opened_at' => $tracker->battery_opened_at->toDateString(),
+                    'notes' => 'Initial battery',
+                ]);
+            }
+        }
+    }
+}

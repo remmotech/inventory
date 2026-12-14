@@ -1,0 +1,10 @@
+<?php
+
+use Illuminate\Support\Facades\Schedule;
+
+// Daily battery + low stock check. Needs the scheduler running:
+//   on your PC:  php artisan schedule:work
+//   on a server: cron  * * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1
+Schedule::command('inventory:check-alerts')
+    ->dailyAt(config('inventory.alerts.daily_at', '08:00'))
+    ->withoutOverlapping();

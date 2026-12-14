@@ -1,0 +1,260 @@
+import { Head, Link, router } from '@inertiajs/react';
+import {
+    ImageIcon,
+    Minus,
+    Pencil,
+    Plus,
+    Printer,
+    Radar,
+    Trash2,
+} from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+    CategoryBadge,
+    LevelBadge,
+    StatusBadge,
+} from '@/components/inventory/badges';
+import {
+    BatteryBar,
+    daysText,
+    formatDate,
+} from '@/components/inventory/battery';
+import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
+import { Button } from '@/components/ui/button';
+import type { Item } from '@/types';
+
+export default function ItemShow({
+    item,
+    locationPath,
+}: {
+    item: Item;
+    locationPath: string | null;
+}) {
+    const url =
+        typeof window !== 'undefined'
+            ? `${window.location.origin}/items/${item.id}`
+            : '';
+
+    const adjust = (delta: number) =>
+        router.post(
+            `/items/${item.id}/adjust`,
+            { delta },
+            { preserveScroll: true },
+        );
+
+    const destroy = () => {
+        if (confirm(`Delete “${item.name}”? This cannot be undone.`)) {
+            router.delete(`/items/${item.id}`);
+        }
+    };
+
+    const details: [string, React.ReactNode][] = [
+        ['SKU', item.sku ?? '—'],
+        ['Category', <CategoryBadge key="c" category={item.category} />],
+        ['Location', locationPath ?? '—'],
+        ['Serial number', item.serial_number ?? '—'],
+        ['Purchase date', formatDate(item.purchase_date)],
+        [
+            'Purchase price',
+            item.purchase_price ? Number(item.purchase_price).toFixed(2) : '—',
+        ],
+        ['Low stock alert at', item.min_quantity ?? 'Off'],
+    ];
+
+    return (
+        <>
+            <Head title={item.name} />
+            <PageShell>
+                <PageHeader
+                    title={item.name}
+                    description={<StatusBadge status={item.status} />}
+                    actions={
+                        <>
+                            <Button
+                                variant="outline"
+                                onClick={() => window.print()}
+                            >
+                                <Printer /> Print label
+                            </Button>
+                            <Button variant="outline" asChild>
+                                <Link href={`/items/${item.id}/edit`}>
+                                    <Pencil /> Edit
+                                </Link>
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={destroy}
+                                aria-label="Delete item"
+                            >
+                                <Trash2 />
+                            </Button>
+                        </>
+                    }
+                />
+
+                <div className="grid gap-6 lg:grid-cols-3">
+                    <div className="space-y-6 lg:col-span-2">
+                        <Panel title="Stock">
+                            <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+                                <div>
+                                    <p className="text-4xl font-semibold tabular-nums">
+                                        {item.quantity}
+                                    </p>
+                                    <p className="text-sm text-muted-foreground">
+                                        {item.is_low_stock ? (
+                                            <span className="font-medium text-amber-700 dark:text-amber-400">
+                                                Low stock — at or below{' '}
+                                                {item.min_quantity}
+                                            </span>
+                                        ) : (
+                                            'units in stock'
+                                        )}
+                                    </p>
+                                </div>
+                                <div className="flex gap-2">
+                                    <Button
+                                        variant="outline"
+                                        size="icon"
+                                        onClick={() => adjust(-1)}
+                                        aria-label="Remove one"
+                                        disabled={item.quantity === 0}
+                                    >
+                                        <Minus />
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        size="icon"
+                                        onClick={() => adjust(1)}
+                                        aria-label="Add one"
+                                    >
+                                        <Plus />
+                                    </Button>
+                                </div>
+                            </div>
+                        </Panel>
+
+                        <Panel title="Details">
+                            <dl className="divide-y">
+                                {details.map(([k, v]) => (
+                                    <div
+                                        key={k}
+                                        className="grid grid-cols-3 gap-4 px-4 py-2.5 text-sm"
+                                    >
+                                        <dt className="text-muted-foreground">
+                                            {k}
+                                        </dt>
+                                        <dd className="col-span-2">{v}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                            {item.notes && (
+                                <p className="border-t px-4 py-3 text-sm whitespace-pre-line">
+                                    {item.notes}
+                                </p>
+                            )}
+                        </Panel>
+
+                        <Panel
+                            title="Trackers"
+                            action={
+                                <Button size="sm" variant="outline" asChild>
+                                    <Link
+                                        href={`/trackers/create?item=${item.id}`}
+                                    >
+                                        <Plus /> Attach tracker
+                                    </Link>
+                                </Button>
+                            }
+                        >
+                            {item.trackers && item.trackers.length > 0 ? (
+                                <ul className="divide-y">
+                                    {item.trackers.map((t) => (
+                                        <li
+                                            key={t.id}
+                                            className="flex flex-wrap items-center gap-4 px-4 py-3"
+                                        >
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-2">
+                                                    <Link
+                                                        href={`/trackers/${t.id}`}
+                                                        className="font-medium hover:underline"
+                                                    >
+                                                        {t.label}
+                                                    </Link>
+                                                    <LevelBadge
+                                                        level={t.battery_level}
+                                                    />
+                                                </div>
+                                                <p className="text-xs text-muted-foreground">
+                                                    {t.model} · opened{' '}
+                                                    {formatDate(
+                                                        t.battery_opened_at,
+                                                    )}
+                                                </p>
+                                            </div>
+                                            <div className="w-36">
+                                                <BatteryBar tracker={t} />
+                                                <p className="mt-1 text-xs text-muted-foreground">
+                                                    {daysText(t.days_left)}
+                                                </p>
+                                            </div>
+                                            <ReplaceBatteryDialog tracker={t} />
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <div className="flex items-center gap-3 px-4 py-6 text-sm text-muted-foreground">
+                                    <Radar className="size-4" /> No tracker
+                                    attached.
+                                </div>
+                            )}
+                        </Panel>
+                    </div>
+
+                    <div className="space-y-6">
+                        <Panel>
+                            <div className="flex aspect-square items-center justify-center bg-muted">
+                                {item.photo_url ? (
+                                    <img
+                                        src={item.photo_url}
+                                        alt={item.name}
+                                        className="size-full object-cover"
+                                    />
+                                ) : (
+                                    <ImageIcon className="size-10 text-muted-foreground" />
+                                )}
+                            </div>
+                        </Panel>
+                        <Panel title="Label">
+                            <div
+                                id="print-label"
+                                className="flex flex-col items-center gap-2 p-4 text-center"
+                            >
+                                <div className="rounded-md bg-white p-2">
+                                    <QRCodeSVG value={url} size={140} />
+                                </div>
+                                <p className="text-sm font-medium">
+                                    {item.name}
+                                </p>
+                                {item.sku && (
+                                    <p className="font-mono text-xs text-muted-foreground">
+                                        {item.sku}
+                                    </p>
+                                )}
+                            </div>
+                        </Panel>
+                    </div>
+                </div>
+            </PageShell>
+        </>
+    );
+}
+
+ItemShow.layout = {
+    breadcrumbs: [
+        { title: 'Items', href: '/items' },
+        { title: 'Item', href: '#' },
+    ],
+};

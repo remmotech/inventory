@@ -1,0 +1,37 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Item;
+use App\Models\Tracker;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class DashboardController extends Controller
+{
+    public function __invoke(): Response
+    {
+        $trackers = Tracker::with('item:id,name')->get();
+
+        $attention = $trackers
+            ->filter(fn (Tracker $t) => in_array($t->battery_level, [Tracker::LEVEL_DUE_SOON, Tracker::LEVEL_OVERDUE, Tracker::LEVEL_UNKNOWN], true))
+            ->sortBy(fn (Tracker $t) => $t->days_left ?? PHP_INT_MIN)
+            ->values();
+
+        return Inertia::render('dashboard', [
+            'stats' => [
+                'items' => Item::count(),
+                'units' => (int) Item::sum('quantity'),
+                'low_stock' => Item::lowStock()->count(),
+                'trackers' => $trackers->count(),
+                'due_soon' => $trackers->where('battery_level', Tracker::LEVEL_DUE_SOON)->count(),
+                'overdue' => $trackers->where('battery_level', Tracker::LEVEL_OVERDUE)->count(),
+            ],
+            'attentionTrackers' => $attention->take(10),
+            'lowStockItems' => Item::lowStock()->with('location:id,name')->orderBy('name')->limit(10)
+                ->get(['id', 'name', 'sku', 'quantity', 'min_quantity', 'location_id']),
+            'recentItems' => Item::with('category:id,name,color')->latest()->limit(5)
+                ->get(['id', 'name', 'sku', 'quantity', 'status', 'category_id', 'created_at']),
+        ]);
+    }
+}
