@@ -9,7 +9,7 @@
         "8000": { "label": "Inventory app", "onAutoForward": "openBrowser" }
     },
     "postCreateCommand": "bash .devcontainer/setup.sh",
-    "postStartCommand": "bash .devcontainer/start.sh",
+    "postAttachCommand": "bash .devcontainer/start.sh",
     "customizations": {
         "vscode": {
             "extensions": ["bmewburn.vscode-intelephense-client", "bradlc.vscode-tailwindcss"]
