@@ -57,7 +57,16 @@ export function RentalRow({
                         <RentalStatusBadge status={r.status} />
                     </div>
                     <p className="truncate text-sm">
-                        {r.customer_name}
+                        {r.customer_id ? (
+                            <Link
+                                href={`/customers/${r.customer_id}`}
+                                className="underline-offset-2 hover:underline"
+                            >
+                                {r.customer?.name ?? r.customer_name}
+                            </Link>
+                        ) : (
+                            r.customer_name
+                        )}
                         {r.customer_phone && (
                             <>
                                 {' · '}

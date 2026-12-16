@@ -1,0 +1,62 @@
+<?php
+
+namespace App\Services\Autotask;
+
+use App\Models\Customer;
+
+/**
+ * Copies active Autotask companies into customers (source = autotask).
+ * Companies that are no longer active in Autotask are marked inactive here
+ * (never deleted, so their rentals/sales/charges stay linked).
+ */
+class CustomerSync
+{
+    public function __construct(private AutotaskClient $client) {}
+
+    /** @return array{created: int, updated: int, deactivated: int} */
+    public function run(): array
+    {
+        $companies = $this->client->activeCompanies();
+        $seen = [];
+        $created = $updated = 0;
+        $now = now();
+
+        foreach ($companies as $c) {
+            $id = (int) ($c['id'] ?? 0);
+
+            if (! $id) {
+                continue;
+            }
+
+            $seen[] = $id;
+            $address = implode(', ', array_filter([
+                $c['address1'] ?? null,
+                $c['city'] ?? null,
+                trim(($c['state'] ?? '').' '.($c['postalCode'] ?? '')),
+            ]));
+
+            $customer = Customer::firstOrNew(['autotask_id' => $id]);
+            $isNew = ! $customer->exists;
+
+            $customer->forceFill([
+                'name' => trim((string) ($c['companyName'] ?? 'Company '.$id)),
+                'phone' => $c['phone'] ?? null,
+                'address' => $address !== '' ? $address : null,
+                'source' => Customer::SOURCE_AUTOTASK,
+                'is_active' => true,
+                'autotask_synced_at' => $now,
+            ])->save();
+
+            $isNew ? $created++ : $updated++;
+        }
+
+        $deactivated = Customer::where('source', Customer::SOURCE_AUTOTASK)
+            ->whereNotIn('autotask_id', $seen === [] ? [0] : $seen)
+            ->where('is_active', true)
+            ->update(['is_active' => false]);
+
+        cache()->forever('autotask-last-sync', $now->toIso8601String());
+
+        return compact('created', 'updated', 'deactivated');
+    }
+}

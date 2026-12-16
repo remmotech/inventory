@@ -23,5 +23,14 @@ return [
 
         // Once a rental is late, remind again every N days until it's returned.
         'repeat_overdue_days' => (int) env('INVENTORY_RENTAL_REPEAT_DAYS', 1),
+
+        // When billing a rental, the charge starts as taxable (changeable per charge).
+        'taxable' => (bool) env('INVENTORY_RENTAL_TAXABLE', true),
+    ],
+
+    'sales' => [
+        // Selling calculator defaults (changeable per sale).
+        'markup_percent' => (float) env('INVENTORY_MARKUP_PERCENT', 13),
+        'tax_percent' => (float) env('INVENTORY_SALES_TAX_PERCENT', 8.875),
     ],
 ];

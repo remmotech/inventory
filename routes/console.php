@@ -8,3 +8,6 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('inventory:check-alerts')
     ->dailyAt(config('inventory.alerts.daily_at', '08:00'))
     ->withoutOverlapping();
+
+// Keep Autotask customers up to date (does nothing if Autotask isn't set up).
+Schedule::command('autotask:sync')->dailyAt('06:15')->withoutOverlapping();

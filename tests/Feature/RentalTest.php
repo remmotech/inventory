@@ -21,7 +21,7 @@ class RentalTest extends TestCase
         parent::setUp();
         $this->withoutVite();
         $this->actingAs(User::factory()->create());
-        $this->camera = Item::create(['name' => 'Camera', 'quantity' => 2, 'status' => 'available']);
+        $this->camera = Item::create(['name' => 'Camera', 'type' => 'rentable', 'quantity' => 2, 'status' => 'available']);
     }
 
     /** @param  array<string, mixed>  $overrides */

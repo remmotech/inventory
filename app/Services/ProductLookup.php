@@ -32,7 +32,7 @@ class ProductLookup
      * @return array{
      *     code: string,
      *     type: 'barcode'|'url'|'text',
-     *     existing: array{id: int, name: string, quantity: int, url: string}|null,
+     *     existing: array{id: int, name: string, type: string, quantity: int, url: string}|null,
      *     found: bool,
      *     source: string|null,
      *     product: array{name: ?string, full_name: ?string, brand: ?string, model_number: ?string, description: ?string, image_url: ?string, image_urls: array<int, string>, category: ?string, category_id: ?int, link: ?string},
@@ -142,7 +142,7 @@ class ProductLookup
     }
 
     /**
-     * @return array{id: int, name: string, quantity: int, url: string}|null
+     * @return array{id: int, name: string, type: string, quantity: int, url: string}|null
      */
     private function findExisting(string $code): ?array
     {
@@ -156,6 +156,7 @@ class ProductLookup
         return $item ? [
             'id' => $item->id,
             'name' => $item->name,
+            'type' => $item->type,
             'quantity' => $item->quantity,
             'url' => "/items/{$item->id}",
         ] : null;

@@ -8,6 +8,7 @@ import {
     Plus,
     Printer,
     Radar,
+    ShoppingCart,
     Trash2,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -24,6 +25,7 @@ import {
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
 import { Button } from '@/components/ui/button';
+import { ItemTypeBadge } from '@/components/inventory/item-type';
 import { RentalRow } from '@/components/inventory/rental-row';
 import type { Item, Rental } from '@/types';
 
@@ -95,14 +97,32 @@ export default function ItemShow({
             <PageShell>
                 <PageHeader
                     title={item.name}
-                    description={<StatusBadge status={item.status} />}
+                    description={
+                        <span className="flex flex-wrap items-center gap-1.5">
+                            <ItemTypeBadge type={item.type} />
+                            <StatusBadge status={item.status} />
+                        </span>
+                    }
                     actions={
                         <>
-                            <Button asChild>
-                                <Link href={`/rentals/create?item=${item.id}`}>
-                                    <CalendarClock /> Rent out
-                                </Link>
-                            </Button>
+                            {item.type === 'rentable' && (
+                                <Button asChild>
+                                    <Link
+                                        href={`/rentals/create?item=${item.id}`}
+                                    >
+                                        <CalendarClock /> Rent out
+                                    </Link>
+                                </Button>
+                            )}
+                            {item.type === 'sellable' && (
+                                <Button asChild disabled={item.quantity <= 0}>
+                                    <Link
+                                        href={`/sales/create?item=${item.id}`}
+                                    >
+                                        <ShoppingCart /> Sell
+                                    </Link>
+                                </Button>
+                            )}
                             <Button
                                 variant="outline"
                                 onClick={() => window.print()}
@@ -198,42 +218,50 @@ export default function ItemShow({
                             )}
                         </Panel>
 
-                        <Panel
-                            title="Rentals"
-                            action={
-                                <Button size="sm" variant="outline" asChild>
-                                    <Link
-                                        href={`/rentals/create?item=${item.id}`}
-                                    >
-                                        <Plus /> Rent out
-                                    </Link>
-                                </Button>
-                            }
-                        >
-                            {rentals.length > 0 ? (
-                                <ul className="divide-y">
-                                    {rentals.map((r) => (
-                                        <RentalRow
-                                            key={r.id}
-                                            rental={{
-                                                ...r,
-                                                item: {
-                                                    id: item.id,
-                                                    name: item.name,
-                                                    sku: item.sku,
-                                                },
-                                            }}
-                                            compact
-                                        />
-                                    ))}
-                                </ul>
-                            ) : (
-                                <div className="flex items-center gap-3 px-4 py-6 text-sm text-muted-foreground">
-                                    <CalendarClock className="size-4" /> Never
-                                    rented out.
-                                </div>
-                            )}
-                        </Panel>
+                        {(item.type === 'rentable' || rentals.length > 0) && (
+                            <Panel
+                                title="Rentals"
+                                action={
+                                    item.type === 'rentable' && (
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            asChild
+                                        >
+                                            <Link
+                                                href={`/rentals/create?item=${item.id}`}
+                                            >
+                                                <Plus /> Rent out
+                                            </Link>
+                                        </Button>
+                                    )
+                                }
+                            >
+                                {rentals.length > 0 ? (
+                                    <ul className="divide-y">
+                                        {rentals.map((r) => (
+                                            <RentalRow
+                                                key={r.id}
+                                                rental={{
+                                                    ...r,
+                                                    item: {
+                                                        id: item.id,
+                                                        name: item.name,
+                                                        sku: item.sku,
+                                                    },
+                                                }}
+                                                compact
+                                            />
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <div className="flex items-center gap-3 px-4 py-6 text-sm text-muted-foreground">
+                                        <CalendarClock className="size-4" />{' '}
+                                        Never rented out.
+                                    </div>
+                                )}
+                            </Panel>
+                        )}
 
                         <Panel
                             title="Trackers"

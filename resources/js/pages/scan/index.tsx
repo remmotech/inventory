@@ -9,6 +9,7 @@ import {
     Plus,
     RotateCcw,
     SearchX,
+    ShoppingCart,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pill } from '@/components/inventory/badges';
@@ -194,14 +195,27 @@ function ResultCard({
                         >
                             <Plus /> Add 1 to stock
                         </Button>
-                        <Button variant="outline" className="h-11" asChild>
-                            <Link href={`/rentals/create?item=${e.id}`}>
-                                <CalendarClock /> Rent out
-                            </Link>
-                        </Button>
+                        {e.type === 'rentable' && (
+                            <Button variant="outline" className="h-11" asChild>
+                                <Link href={`/rentals/create?item=${e.id}`}>
+                                    <CalendarClock /> Rent out
+                                </Link>
+                            </Button>
+                        )}
+                        {e.type === 'sellable' && (
+                            <Button variant="outline" className="h-11" asChild>
+                                <Link href={`/sales/create?item=${e.id}`}>
+                                    <ShoppingCart /> Sell
+                                </Link>
+                            </Button>
+                        )}
                         <Button
                             variant="outline"
-                            className="col-span-2 h-11"
+                            className={
+                                e.type === 'rentable' || e.type === 'sellable'
+                                    ? 'col-span-2 h-11'
+                                    : 'h-11'
+                            }
                             asChild
                         >
                             <Link href={e.url}>Open item</Link>

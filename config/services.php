@@ -42,4 +42,20 @@ return [
         'key_type' => env('UPCITEMDB_KEY_TYPE', '3scale'),
     ],
 
+    // Autotask PSA (REST API). Leave AUTOTASK_USERNAME empty to run without Autotask.
+    // Create an API-only user in Autotask (Admin → Resources/Users) to get these.
+    'autotask' => [
+        'username' => env('AUTOTASK_USERNAME'),
+        'secret' => env('AUTOTASK_SECRET'),
+        'integration_code' => env('AUTOTASK_INTEGRATION_CODE'),
+        // Optional: e.g. https://webservices3.autotask.net/ATServicesRest — otherwise looked up from the username.
+        'zone_url' => env('AUTOTASK_ZONE_URL'),
+        // Material Cost Code IDs (Admin → Billing codes). One where Autotask adds tax, one where it doesn't.
+        'billing_code_taxable' => env('AUTOTASK_BILLING_CODE_TAXABLE'),
+        'billing_code_nontaxable' => env('AUTOTASK_BILLING_CODE_NONTAXABLE'),
+        // Picklist values for new charges (check them on the Autotask setup page).
+        'charge_type' => (int) env('AUTOTASK_CHARGE_TYPE', 1),
+        'cost_type' => (int) env('AUTOTASK_COST_TYPE', 1),
+    ],
+
 ];

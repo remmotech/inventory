@@ -3,10 +3,14 @@
 namespace Database\Seeders;
 
 use App\Models\Category;
+use App\Models\Charge;
+use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Location;
 use App\Models\Rental;
+use App\Models\Sale;
 use App\Models\Tracker;
+use App\Support\SalePricing;
 use Illuminate\Database\Seeder;
 
 /**
@@ -41,9 +45,17 @@ class DemoInventorySeeder extends Seeder
             ['Spare AirTags (boxed)', 'TRK-SPARE', 'Trackers', $office, 1, 2, 'available', 29],
         ];
 
+        // Internal = our own stock, rentable = goes out and comes back, sellable = sold with markup.
+        $types = [
+            'CAM-001' => 'rentable', 'LEN-002' => 'rentable', 'AUD-001' => 'rentable', 'LGT-001' => 'rentable',
+            'TLS-001' => 'rentable', 'BAT-2032' => 'sellable', 'BAT-V150' => 'sellable', 'TRK-SPARE' => 'sellable',
+        ];
+
         $created = [];
         foreach ($items as [$name, $sku, $cat, $loc, $qty, $min, $status, $price]) {
             $created[$sku] = Item::create([
+                'type' => $types[$sku] ?? 'internal',
+                'bought_tax_exempt' => $sku !== 'TRK-SPARE',
                 'name' => $name,
                 'sku' => $sku,
                 'category_id' => $cats[$cat]->id,
@@ -94,8 +106,15 @@ class DemoInventorySeeder extends Seeder
             ['TLS-001', 'Ben Levi', '555-0104', -20, -14, -13],
         ];
 
+        // Customers added here (Autotask ones arrive with `php artisan autotask:sync`).
+        $customers = [];
+        foreach ($rentals as [, $customer, $phone]) {
+            $customers[$customer] = Customer::firstOrCreate(['name' => $customer], ['phone' => $phone]);
+        }
+
         foreach ($rentals as [$sku, $customer, $phone, $from, $due, $returned]) {
             Rental::create([
+                'customer_id' => $customers[$customer]->id,
                 'item_id' => $created[$sku]->id,
                 'quantity' => 1,
                 'customer_name' => $customer,
@@ -107,5 +126,40 @@ class DemoInventorySeeder extends Seeder
             ]);
             Rental::syncItemStatus($created[$sku]);
         }
+
+        // One sample sale with its charge.
+        $battery = $created['BAT-V150'];
+        $buyer = $customers['Northside Studio'];
+        $price = SalePricing::calculate(249, true, 13, 8.875, 1);
+        $sale = Sale::create([
+            'item_id' => $battery->id,
+            'item_name' => $battery->name,
+            'customer_id' => $buyer->id,
+            'quantity' => 1,
+            'sold_at' => now()->subDays(2)->toDateString(),
+            'seller_price' => 249,
+            'bought_tax_exempt' => true,
+            'markup_percent' => 13,
+            'tax_percent' => 8.875,
+            'unit_cost' => $price['unit_cost'],
+            'unit_invoice_price' => $price['unit_invoice_price'],
+            'unit_customer_total' => $price['unit_customer_total'],
+            'invoice_taxable' => $price['invoice_taxable'],
+            'total_invoice' => $price['total_invoice'],
+            'total_customer' => $price['total_customer'],
+            'total_profit' => $price['total_profit'],
+        ]);
+        $battery->decrement('quantity');
+        Charge::create([
+            'customer_id' => $buyer->id,
+            'sale_id' => $sale->id,
+            'name' => $battery->name,
+            'quantity' => 1,
+            'unit_price' => $price['unit_invoice_price'],
+            'unit_cost' => $price['unit_cost'],
+            'taxable' => true,
+            'charged_at' => $sale->sold_at,
+            'status' => Charge::STATUS_LOCAL,
+        ]);
     }
 }

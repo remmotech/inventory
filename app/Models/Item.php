@@ -11,9 +11,12 @@ class Item extends Model
 {
     public const STATUSES = ['available', 'rented', 'maintenance', 'retired'];
 
+    /** internal = our own gear · rentable = can be rented out · sellable = can be sold */
+    public const TYPES = ['internal', 'rentable', 'sellable'];
+
     protected $fillable = [
         'name', 'sku', 'barcode', 'brand', 'model_number', 'category_id', 'location_id', 'quantity', 'min_quantity',
-        'status', 'serial_number', 'purchase_date', 'purchase_price', 'photo_path', 'notes',
+        'status', 'type', 'serial_number', 'purchase_date', 'purchase_price', 'bought_tax_exempt', 'photo_path', 'notes',
     ];
 
     protected $appends = ['photo_url', 'is_low_stock'];
@@ -23,6 +26,7 @@ class Item extends Model
         return [
             'purchase_date' => 'date:Y-m-d',
             'purchase_price' => 'decimal:2',
+            'bought_tax_exempt' => 'boolean',
             'quantity' => 'integer',
             'min_quantity' => 'integer',
             'low_stock_alerted_at' => 'datetime',
@@ -51,6 +55,12 @@ class Item extends Model
     public function photos(): HasMany
     {
         return $this->hasMany(ItemPhoto::class)->orderBy('position')->orderBy('id');
+    }
+
+    /** @return HasMany<Sale, $this> */
+    public function sales(): HasMany
+    {
+        return $this->hasMany(Sale::class);
     }
 
     /** @return HasMany<Rental, $this> */

@@ -6,8 +6,10 @@ import {
     LayoutGrid,
     MapPin,
     Radar,
+    Receipt,
     ScanLine,
     Tags,
+    Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
@@ -33,9 +35,10 @@ const setupNav: NavItem[] = [
 ];
 
 export function AppSidebar() {
-    const { unreadAlerts, overdueRentals } = usePage<{
+    const { unreadAlerts, overdueRentals, failedCharges } = usePage<{
         unreadAlerts: number;
         overdueRentals: number;
+        failedCharges: number;
     }>().props;
 
     const inventoryNav: NavItem[] = [
@@ -48,6 +51,13 @@ export function AppSidebar() {
             icon: CalendarClock,
             badge: overdueRentals,
         },
+        {
+            title: 'Customers',
+            href: '/customers',
+            icon: Users,
+            badge: failedCharges,
+        },
+        { title: 'Sales', href: '/sales', icon: Receipt },
         { title: 'Trackers', href: '/trackers', icon: Radar },
     ];
     const { isCurrentOrParentUrl } = useCurrentUrl();

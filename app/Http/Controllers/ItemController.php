@@ -17,7 +17,7 @@ class ItemController extends Controller
 {
     public function index(Request $request): Response
     {
-        $filters = $request->only(['search', 'category', 'location', 'status', 'low']);
+        $filters = $request->only(['search', 'category', 'location', 'status', 'low', 'type']);
 
         $items = Item::query()
             ->with(['category:id,name,color', 'location:id,name'])
@@ -34,6 +34,7 @@ class ItemController extends Controller
             ->when($filters['category'] ?? null, fn ($q, $id) => $q->where('category_id', $id))
             ->when($filters['location'] ?? null, fn ($q, $id) => $q->where('location_id', $id))
             ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->when($filters['type'] ?? null, fn ($q, $type) => $q->where('type', $type))
             ->when($filters['low'] ?? null, fn ($q) => $q->lowStock())
             ->orderBy('name')
             ->paginate(25)
@@ -45,6 +46,7 @@ class ItemController extends Controller
             'categories' => Category::orderBy('name')->get(['id', 'name', 'color']),
             'locations' => Location::options(),
             'statuses' => Item::STATUSES,
+            'types' => Item::TYPES,
         ]);
     }
 
@@ -162,6 +164,7 @@ class ItemController extends Controller
     private function formOptions(): array
     {
         return [
+            'types' => Item::TYPES,
             'categories' => Category::orderBy('name')->get(['id', 'name', 'color']),
             'locations' => Location::options(),
             'statuses' => Item::STATUSES,
@@ -182,6 +185,8 @@ class ItemController extends Controller
             'quantity' => ['required', 'integer', 'min:0'],
             'min_quantity' => ['nullable', 'integer', 'min:0'],
             'status' => ['required', Rule::in(Item::STATUSES)],
+            'type' => ['nullable', Rule::in(Item::TYPES)],
+            'bought_tax_exempt' => ['nullable', 'boolean'],
             'serial_number' => ['nullable', 'string', 'max:255'],
             'purchase_date' => ['nullable', 'date'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
@@ -200,6 +205,13 @@ class ItemController extends Controller
         ]);
 
         unset($data['photos_submitted'], $data['photos'], $data['photo_order']);
+
+        // Not sent (older forms / API): keep the current type, or "internal" for new items.
+        foreach (['type', 'bought_tax_exempt'] as $key) {
+            if (($data[$key] ?? null) === null) {
+                unset($data[$key]);
+            }
+        }
 
         return $data;
     }

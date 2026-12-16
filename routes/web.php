@@ -1,11 +1,15 @@
 <?php
 
+use App\Http\Controllers\AutotaskController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\ChargeController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\RentalController;
+use App\Http\Controllers\SaleController;
 use App\Http\Controllers\ScanController;
 use App\Http\Controllers\TrackerController;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +31,19 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('rentals', RentalController::class)->except(['show']);
     Route::post('rentals/{rental}/return', [RentalController::class, 'markReturned'])->name('rentals.return');
     Route::post('rentals/{rental}/reopen', [RentalController::class, 'reopen'])->name('rentals.reopen');
+
+    Route::resource('customers', CustomerController::class);
+    Route::get('customers/{customer}/charges/create', [ChargeController::class, 'create'])->name('charges.create');
+    Route::post('customers/{customer}/charges', [ChargeController::class, 'store'])->name('charges.store');
+    Route::post('charges/{charge}/retry', [ChargeController::class, 'retry'])->name('charges.retry');
+    Route::delete('charges/{charge}', [ChargeController::class, 'destroy'])->name('charges.destroy');
+
+    Route::resource('sales', SaleController::class)->only(['index', 'create', 'store', 'destroy']);
+
+    Route::get('settings/autotask', [AutotaskController::class, 'setup'])->name('autotask.setup');
+    Route::post('settings/autotask/test', [AutotaskController::class, 'test'])->middleware('throttle:10,1')->name('autotask.test');
+    Route::post('autotask/sync', [AutotaskController::class, 'sync'])->middleware('throttle:6,1')->name('autotask.sync');
+    Route::get('autotask/customers/{customer}/contracts', [AutotaskController::class, 'contracts'])->middleware('throttle:30,1')->name('autotask.contracts');
 
     Route::resource('trackers', TrackerController::class);
     Route::post('trackers/{tracker}/battery', [TrackerController::class, 'replaceBattery'])->name('trackers.battery');

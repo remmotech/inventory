@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Rental;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use App\Services\CustomerResolver;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -21,7 +23,7 @@ class RentalController extends Controller
         $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'active';
         $search = trim((string) $request->query('search', ''));
 
-        $query = Rental::with('item:id,name,photo_path,sku')
+        $query = Rental::with(['item:id,name,photo_path,sku', 'customer:id,name,source'])
             ->when($search !== '', function (Builder $q) use ($search) {
                 $q->where(function (Builder $q) use ($search) {
                     $q->where('customer_name', 'like', "%{$search}%")
@@ -54,12 +56,13 @@ class RentalController extends Controller
         return Inertia::render('rentals/form', $this->formOptions() + [
             'rental' => null,
             'presetItemId' => $request->integer('item') ?: null,
+            'presetCustomerId' => $request->integer('customer') ?: null,
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, CustomerResolver $customers): RedirectResponse
     {
-        $data = $this->validated($request);
+        $data = $this->withCustomer($this->validated($request), $customers);
         $rental = Rental::create($data);
         Rental::syncItemStatus($rental->item);
 
@@ -70,18 +73,19 @@ class RentalController extends Controller
 
     public function edit(Rental $rental): Response
     {
-        $rental->load('item:id,name,sku');
+        $rental->load(['item:id,name,sku', 'customer:id,name,source']);
 
-        return Inertia::render('rentals/form', $this->formOptions() + [
+        return Inertia::render('rentals/form', $this->formOptions($rental) + [
             'rental' => $rental,
             'presetItemId' => null,
+            'presetCustomerId' => null,
         ]);
     }
 
-    public function update(Request $request, Rental $rental): RedirectResponse
+    public function update(Request $request, Rental $rental, CustomerResolver $customers): RedirectResponse
     {
         $oldItem = $rental->item;
-        $rental->fill($this->validated($request, $rental));
+        $rental->fill($this->withCustomer($this->validated($request, $rental), $customers));
 
         // New due date → alerts start over for it.
         if ($rental->isDirty('due_at')) {
@@ -155,12 +159,13 @@ class RentalController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function formOptions(): array
+    private function formOptions(?Rental $editing = null): array
     {
         $out = Rental::active()->selectRaw('item_id, SUM(quantity) as qty')->groupBy('item_id')->pluck('qty', 'item_id');
 
         return [
-            'items' => Item::orderBy('name')
+            'items' => Item::where(fn ($q) => $q->where('type', 'rentable')->when($editing, fn ($q) => $q->orWhere('id', $editing->item_id)))
+                ->orderBy('name')
                 ->get(['id', 'name', 'sku', 'barcode', 'quantity', 'status'])
                 ->map(fn (Item $i) => [
                     'id' => $i->id,
@@ -172,7 +177,32 @@ class RentalController extends Controller
                     'status' => $i->status,
                 ]),
             'warnDays' => Rental::warnDays(),
+            'customers' => Customer::pickerOptions(),
         ];
+    }
+
+    /**
+     * Link the rental to a customer: the one picked, or find/create one from the typed name.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withCustomer(array $data, CustomerResolver $customers): array
+    {
+        $customer = $customers->resolve(
+            $data['customer_id'] ?? null,
+            $data['customer_name'] ?? null,
+            ['phone' => $data['customer_phone'] ?? null, 'email' => $data['customer_email'] ?? null],
+        );
+
+        if ($customer) {
+            $data['customer_id'] = $customer->id;
+            $data['customer_name'] = $customer->name;
+            $data['customer_phone'] = ($data['customer_phone'] ?? null) ?: $customer->phone;
+            $data['customer_email'] = ($data['customer_email'] ?? null) ?: $customer->email;
+        }
+
+        return $data;
     }
 
     /** @return array<string, mixed> */
@@ -181,7 +211,8 @@ class RentalController extends Controller
         $data = $request->validate([
             'item_id' => ['required', 'exists:items,id'],
             'quantity' => ['required', 'integer', 'min:1', 'max:100000'],
-            'customer_name' => ['required', 'string', 'max:255'],
+            'customer_id' => ['nullable', 'exists:customers,id'],
+            'customer_name' => ['required_without:customer_id', 'nullable', 'string', 'max:255'],
             'customer_phone' => ['nullable', 'string', 'max:50'],
             'customer_email' => ['nullable', 'email', 'max:255'],
             'rented_at' => ['required', 'date'],
@@ -191,10 +222,15 @@ class RentalController extends Controller
             'notes' => ['nullable', 'string', 'max:5000'],
         ], [
             'due_at.after_or_equal' => 'The return date can’t be before the rental starts.',
+            'customer_name.required_without' => 'Choose a customer or type a name.',
         ]);
 
         // Can't rent out more units than are on the shelf.
         $item = Item::findOrFail($data['item_id']);
+
+        if ($item->type !== 'rentable' && $rental?->item_id !== $item->id) {
+            throw ValidationException::withMessages(['item_id' => 'Only items marked as Rentable can be rented out.']);
+        }
         $alreadyOut = (int) Rental::active()
             ->where('item_id', $item->id)
             ->when($rental, fn (Builder $q) => $q->whereKeyNot($rental->id))

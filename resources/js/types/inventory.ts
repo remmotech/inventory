@@ -19,6 +19,9 @@ export type Location = {
 
 export type ItemStatus = 'available' | 'rented' | 'maintenance' | 'retired';
 
+/** internal = our own gear · rentable = can be rented out · sellable = can be sold */
+export type ItemType = 'internal' | 'rentable' | 'sellable';
+
 export type BatteryLevel = 'ok' | 'due_soon' | 'overdue' | 'unknown';
 
 export type Tracker = {
@@ -62,6 +65,8 @@ export type Item = {
     quantity: number;
     min_quantity: number | null;
     status: ItemStatus;
+    type: ItemType;
+    bought_tax_exempt: boolean;
     serial_number: string | null;
     purchase_date: string | null;
     purchase_price: string | null;
@@ -124,6 +129,7 @@ export type LookupResult = {
     existing: {
         id: number;
         name: string;
+        type?: ItemType;
         quantity: number;
         url: string;
     } | null;
@@ -145,6 +151,12 @@ export type Rental = {
         photo_url?: string | null;
     } | null;
     quantity: number;
+    customer_id: number | null;
+    customer?: {
+        id: number;
+        name: string;
+        source: 'manual' | 'autotask';
+    } | null;
     customer_name: string;
     customer_phone: string | null;
     customer_email: string | null;
@@ -167,4 +179,74 @@ export type RentableItem = {
     /** units currently out on open rentals */
     out: number;
     status: ItemStatus;
+};
+
+export type CustomerSource = 'manual' | 'autotask';
+
+export type Customer = {
+    id: number;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    address: string | null;
+    notes: string | null;
+    source: CustomerSource;
+    autotask_id: number | null;
+    autotask_default_contract_id: number | null;
+    is_active: boolean;
+    autotask_synced_at: string | null;
+    open_rentals_count?: number;
+    failed_charges_count?: number;
+};
+
+/** Slim customer for pickers. */
+export type CustomerOption = Pick<
+    Customer,
+    'id' | 'name' | 'source' | 'phone' | 'email'
+>;
+
+export type ChargeStatus = 'local' | 'pending' | 'posted' | 'failed';
+
+export type Charge = {
+    id: number;
+    customer_id: number;
+    sale_id: number | null;
+    rental_id: number | null;
+    name: string;
+    description: string | null;
+    quantity: string;
+    unit_price: string;
+    unit_cost: string | null;
+    taxable: boolean;
+    charged_at: string;
+    status: ChargeStatus;
+    autotask_target: 'contract' | 'ticket' | null;
+    autotask_contract_id: number | null;
+    autotask_ticket_number: string | null;
+    autotask_charge_id: number | null;
+    autotask_error: string | null;
+    posted_at: string | null;
+    total: string;
+};
+
+export type Sale = {
+    id: number;
+    item_id: number | null;
+    item_name: string;
+    customer_id: number | null;
+    customer?: Pick<Customer, 'id' | 'name' | 'source'> | null;
+    quantity: number;
+    sold_at: string;
+    seller_price: string;
+    bought_tax_exempt: boolean;
+    markup_percent: string;
+    tax_percent: string;
+    unit_invoice_price: string;
+    unit_customer_total: string;
+    invoice_taxable: boolean;
+    total_invoice: string;
+    total_customer: string;
+    total_profit: string;
+    notes: string | null;
+    charge?: Charge | null;
 };

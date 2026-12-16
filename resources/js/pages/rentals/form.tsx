@@ -1,4 +1,6 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
+import { CustomerPicker } from '@/components/inventory/customer-picker';
+import type { CustomerChoice } from '@/components/inventory/customer-picker';
 import { Bell, Loader2, ScanLine, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatDate, todayISO } from '@/components/inventory/battery';
@@ -14,12 +16,14 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { RentableItem, Rental } from '@/types';
+import type { CustomerOption, RentableItem, Rental } from '@/types';
 
 type Props = {
     rental: Rental | null;
     items: RentableItem[];
     presetItemId: number | null;
+    presetCustomerId?: number | null;
+    customers?: CustomerOption[];
     warnDays: number;
 };
 
@@ -43,6 +47,8 @@ export default function RentalForm({
     rental,
     items,
     presetItemId,
+    presetCustomerId = null,
+    customers = [],
     warnDays,
 }: Props) {
     const editing = rental !== null;
@@ -51,6 +57,13 @@ export default function RentalForm({
     const [scanNote, setScanNote] = useState<string | null>(null);
 
     const start = rental?.rented_at ?? todayISO();
+    const presetCustomer = customers.find(
+        (c) => c.id === (rental?.customer_id ?? presetCustomerId),
+    );
+    const [customer, setCustomer] = useState<CustomerChoice>({
+        id: presetCustomer?.id ?? null,
+        name: presetCustomer?.name ?? rental?.customer_name ?? '',
+    });
 
     const form = useForm({
         item_id: rental
@@ -60,8 +73,8 @@ export default function RentalForm({
               : '',
         quantity: String(rental?.quantity ?? 1),
         customer_name: rental?.customer_name ?? '',
-        customer_phone: rental?.customer_phone ?? '',
-        customer_email: rental?.customer_email ?? '',
+        customer_phone: rental?.customer_phone ?? presetCustomer?.phone ?? '',
+        customer_email: rental?.customer_email ?? presetCustomer?.email ?? '',
         rented_at: start,
         due_at: rental?.due_at ?? addDays(start, 7),
         price: rental?.price ?? '',
@@ -100,6 +113,11 @@ export default function RentalForm({
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
+        form.transform((d) => ({
+            ...d,
+            customer_id: customer.id,
+            customer_name: customer.name,
+        }));
 
         if (editing) {
             form.put(`/rentals/${rental.id}`);
@@ -250,17 +268,36 @@ export default function RentalForm({
                         <div className="grid gap-4 p-4 sm:grid-cols-2">
                             <Field
                                 label="Name"
-                                htmlFor="customer_name"
-                                error={form.errors.customer_name}
+                                htmlFor="customer"
+                                error={
+                                    (form.errors as Record<string, string>)
+                                        .customer_id ??
+                                    form.errors.customer_name
+                                }
                                 className="sm:col-span-2"
+                                hint="Pick a customer, or type a new name — it gets added to Customers."
                             >
-                                <Input
-                                    id="customer_name"
-                                    value={form.data.customer_name}
-                                    onChange={set('customer_name')}
-                                    required
-                                    autoComplete="off"
-                                    className="h-11"
+                                <CustomerPicker
+                                    customers={customers}
+                                    value={customer}
+                                    onChange={(v) => {
+                                        setCustomer(v);
+                                        const c = v.id
+                                            ? customers.find(
+                                                  (x) => x.id === v.id,
+                                              )
+                                            : null;
+
+                                        if (c) {
+                                            form.setData((d) => ({
+                                                ...d,
+                                                customer_phone:
+                                                    c.phone ?? d.customer_phone,
+                                                customer_email:
+                                                    c.email ?? d.customer_email,
+                                            }));
+                                        }
+                                    }}
                                 />
                             </Field>
                             <Field

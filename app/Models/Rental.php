@@ -28,7 +28,7 @@ class Rental extends Model
     public const STATUS_RETURNED = 'returned';
 
     protected $fillable = [
-        'item_id', 'quantity', 'customer_name', 'customer_phone', 'customer_email',
+        'item_id', 'quantity', 'customer_id', 'customer_name', 'customer_phone', 'customer_email',
         'rented_at', 'due_at', 'returned_at', 'price', 'deposit', 'notes',
     ];
 
@@ -51,6 +51,18 @@ class Rental extends Model
     public function item(): BelongsTo
     {
         return $this->belongsTo(Item::class);
+    }
+
+    /** @return BelongsTo<Customer, $this> */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    /** @return \Illuminate\Database\Eloquent\Relations\HasMany<Charge, $this> */
+    public function charges(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(Charge::class);
     }
 
     /** @param  Builder<Rental>  $query */

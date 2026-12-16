@@ -15,6 +15,17 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
 
 - **Rentals** — record what's out, who has it and the date it must be back. You get an alert 2 days before (configurable), and once it's late an alert **every day until you tap _Mark returned_**. While anything is late, a red count stays on **Rentals** in the menu and the late rentals sit at the top of the dashboard. Renting out sets the item to _Rented_; returning it sets it back to _Available_. You can't rent out more units than are on the shelf.
 
+- **Item types** — every item is **Internal** (our own stock: just edit quantity), **Rentable** (can be rented out) or **Sellable** (can be sold to a customer). Only the matching buttons show up on the item, in the scan result and in the item pickers.
+
+- **Selling** — tap **Sell** on a sellable item. Enter the seller's price (before tax) and whether you bought it tax-exempt; the app adds the 13% markup and tells you what to put on the invoice:
+    - **Bought tax-exempt** → invoice price = cost + 13%, on a **taxable** invoice (tax gets added on top).
+    - **Seller charged tax** → your real cost = price + tax, then + 13%, on a **non-taxable** invoice (tax already inside).
+    - Markup and tax rate are prefilled from `INVENTORY_MARKUP_PERCENT` / `INVENTORY_SALES_TAX_PERCENT` and can be changed per sale. Selling takes the units out of stock; **Undo** puts them back.
+
+- **Customers** — one list with tabs **All / Autotask / Added here**. Pick a customer when selling or renting, or just type a new name and it's added. Each customer page shows what they have out, their sales and their charges, with buttons to **Sell**, **Rent out** or **Add a charge**, and **Bill** for returned rentals.
+
+- **Autotask (optional)** — brings in your Autotask companies as customers (daily, or **Sync Autotask** on the Customers page) and can post each charge to the customer's **contract** or a **ticket**. Every charge is always saved in this app first. If the customer was added here, Autotask isn't set up, or Autotask says no, the charge stays here — failed ones are marked **Not sent** with the reason and a **Retry** button, and the red count on **Customers** in the menu tells you there's something to fix.
+
 ---
 
 ## Run it on your Windows PC
@@ -160,6 +171,17 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 | Sidebar menu                               | `resources/js/components/app-sidebar.tsx`                                           |
 | Routes                                     | `routes/web.php`                                                                    |
 | Sample data                                | `database/seeders/DemoInventorySeeder.php`                                          |
+| Selling maths                              | `app/Support/SalePricing.php` (same as `components/inventory/pricing.ts`)           |
+| Autotask API, sync and charge posting      | `app/Services/Autotask/`                                                            |
+
+### Connecting Autotask
+
+1. In Autotask: **Admin → Resources (Users) → New → API User**. Give it a security level that can read Companies, Contracts and Tickets and add Contract/Ticket charges. Note the username, secret and the **tracking identifier** (integration code).
+2. In `.env` add `AUTOTASK_USERNAME`, `AUTOTASK_SECRET`, `AUTOTASK_INTEGRATION_CODE` (see `.env.example`). Don't commit these.
+3. Open **Settings → Autotask → Test connection**. It lists your billing codes (Material Cost Codes) and the charge/cost type values. Put a taxable and a non-taxable billing code ID in `AUTOTASK_BILLING_CODE_TAXABLE` / `AUTOTASK_BILLING_CODE_NONTAXABLE`, and check `AUTOTASK_CHARGE_TYPE` / `AUTOTASK_COST_TYPE`.
+4. Run `php artisan config:clear` and tap **Sync customers now** (or `php artisan autotask:sync`; it also runs daily at 06:15).
+
+Customers that come from Autotask are read-only here apart from your notes — change names and contacts in Autotask. Companies that disappear or go inactive in Autotask are marked inactive here (their history stays).
 
 ### How rental alerts work
 

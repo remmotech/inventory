@@ -29,7 +29,8 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { Category, Item, LookupProduct, Option } from '@/types';
+import { ItemTypePicker } from '@/components/inventory/item-type';
+import type { Category, Item, ItemType, LookupProduct, Option } from '@/types';
 
 type Prefill = {
     barcode: string | null;
@@ -106,6 +107,8 @@ export default function ItemForm({
         min_quantity:
             item?.min_quantity != null ? String(item.min_quantity) : '',
         status: item?.status ?? 'available',
+        type: (item?.type ?? 'internal') as ItemType,
+        bought_tax_exempt: item?.bought_tax_exempt ?? true,
         serial_number: item?.serial_number ?? '',
         purchase_date: item?.purchase_date ?? '',
         purchase_price: item?.purchase_price ?? '',
@@ -588,6 +591,47 @@ export default function ItemForm({
                                     ))}
                                 </NativeSelect>
                             </Field>
+                        </div>
+                    </Panel>
+
+                    <Panel title="Type">
+                        <div className="space-y-4 p-4">
+                            <ItemTypePicker
+                                value={form.data.type}
+                                onChange={(v) => form.setData('type', v)}
+                            />
+                            {(form.errors as Record<string, string>).type && (
+                                <p className="text-sm text-red-600">
+                                    {
+                                        (form.errors as Record<string, string>)
+                                            .type
+                                    }
+                                </p>
+                            )}
+                            {form.data.type === 'sellable' && (
+                                <label className="flex items-start gap-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        className="mt-0.5 size-4"
+                                        checked={form.data.bought_tax_exempt}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'bought_tax_exempt',
+                                                e.target.checked,
+                                            )
+                                        }
+                                    />
+                                    <span>
+                                        We buy this tax-exempt
+                                        <span className="block text-xs text-muted-foreground">
+                                            Untick if the seller charges us tax
+                                            — the Sell screen then uses a
+                                            non-taxable invoice. Purchase price
+                                            is used as the seller price.
+                                        </span>
+                                    </span>
+                                </label>
+                            )}
                         </div>
                     </Panel>
 
