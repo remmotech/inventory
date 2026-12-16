@@ -1,18 +1,40 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { ImageIcon, Trash2 } from 'lucide-react';
+import {
+    ImageIcon,
+    Loader2,
+    ScanLine,
+    Sparkles,
+    Trash2,
+    TriangleAlert,
+} from 'lucide-react';
 import { useState } from 'react';
 import { StatusLabel } from '@/components/inventory/badges';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { Category, Item, Option } from '@/types';
+import type { Category, Item, LookupProduct, Option } from '@/types';
+
+type Prefill = {
+    barcode: string | null;
+    source: string | null;
+    product: Partial<LookupProduct> | null;
+} | null;
 
 type Props = {
     item: Item | null;
     categories: Category[];
     locations: Option[];
     statuses: string[];
+    prefill?: Prefill;
 };
 
 export default function ItemForm({
@@ -20,16 +42,40 @@ export default function ItemForm({
     categories,
     locations,
     statuses,
+    prefill = null,
 }: Props) {
     const editing = item !== null;
-    const [preview, setPreview] = useState<string | null>(
-        item?.photo_url ?? null,
+    const p = prefill?.product ?? null;
+
+    const [autoFill, setAutoFill] = useState<{
+        source: string | null;
+        category: string | null;
+    } | null>(
+        p
+            ? { source: prefill?.source ?? null, category: p.category ?? null }
+            : null,
     );
+    const [remoteImage, setRemoteImage] = useState<string | null>(
+        p?.image_url ?? null,
+    );
+    const [preview, setPreview] = useState<string | null>(
+        item?.photo_url ?? p?.image_url ?? null,
+    );
+    const [scanOpen, setScanOpen] = useState(false);
+    const [scanBusy, setScanBusy] = useState(false);
+    const [scanNote, setScanNote] = useState<string | null>(null);
 
     const form = useForm({
-        name: item?.name ?? '',
+        name: item?.name ?? p?.name ?? '',
+        barcode: item?.barcode ?? prefill?.barcode ?? '',
+        brand: item?.brand ?? p?.brand ?? '',
+        model_number: item?.model_number ?? p?.model_number ?? '',
         sku: item?.sku ?? '',
-        category_id: item?.category_id ? String(item.category_id) : '',
+        category_id: item?.category_id
+            ? String(item.category_id)
+            : p?.category_id
+              ? String(p.category_id)
+              : '',
         location_id: item?.location_id ? String(item.location_id) : '',
         quantity: String(item?.quantity ?? 1),
         min_quantity:
@@ -38,9 +84,10 @@ export default function ItemForm({
         serial_number: item?.serial_number ?? '',
         purchase_date: item?.purchase_date ?? '',
         purchase_price: item?.purchase_price ?? '',
-        notes: item?.notes ?? '',
+        notes: item?.notes ?? p?.description ?? '',
         photo: null as File | null,
         remove_photo: false,
+        import_photo: !editing && !!p?.image_url,
     });
 
     const submit = (e: React.FormEvent) => {
@@ -64,20 +111,129 @@ export default function ItemForm({
         ) =>
             form.setData(key, e.target.value as never);
 
+    /** Scanned from the form: save the code and fill any empty fields from the lookup. */
+    const onScanned = async (code: string) => {
+        setScanOpen(false);
+        setScanBusy(true);
+        setScanNote(null);
+        form.setData('barcode', code);
+
+        try {
+            const r = await lookupCode(code);
+            form.setData('barcode', r.code);
+
+            if (r.existing && r.existing.id !== item?.id) {
+                setScanNote(`“${r.existing.name}” already has this code.`);
+
+                return;
+            }
+
+            if (!r.found) {
+                setScanNote(
+                    r.message ??
+                        'No details found online — fill them in below.',
+                );
+
+                return;
+            }
+
+            const fill = r.product;
+            const useOnlinePhoto =
+                !editing && !form.data.photo && !preview && !!fill.image_url;
+            form.setData((d) => ({
+                ...d,
+                barcode: r.code,
+                name: d.name || fill.name || '',
+                brand: d.brand || fill.brand || '',
+                model_number: d.model_number || fill.model_number || '',
+                notes: d.notes || fill.description || '',
+                category_id:
+                    d.category_id ||
+                    (fill.category_id ? String(fill.category_id) : ''),
+                import_photo: useOnlinePhoto,
+            }));
+
+            if (useOnlinePhoto && fill.image_url) {
+                setRemoteImage(fill.image_url);
+                setPreview(fill.image_url);
+            }
+
+            setAutoFill({ source: r.source, category: fill.category });
+        } catch (e) {
+            setScanNote(e instanceof Error ? e.message : 'Lookup failed.');
+        } finally {
+            setScanBusy(false);
+        }
+    };
+
     return (
         <>
             <Head title={editing ? `Edit ${item.name}` : 'Add item'} />
-            <PageShell className="max-w-3xl">
+            <PageShell className="max-w-3xl pb-28 md:pb-6">
                 <PageHeader
                     title={editing ? 'Edit item' : 'Add item'}
                     description={
-                        editing ? item.name : 'Add something to your inventory.'
+                        editing
+                            ? item.name
+                            : 'Scan the product to fill this in, or type it.'
                     }
                 />
 
+                {autoFill && (
+                    <div className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
+                        <Sparkles className="mt-0.5 size-4 shrink-0" />
+                        <div>
+                            <p className="font-medium">
+                                Filled in automatically
+                                {autoFill.source
+                                    ? ` from ${autoFill.source}`
+                                    : ''}
+                                .
+                            </p>
+                            <p className="opacity-80">
+                                Check the details before saving — online data
+                                isn't always right.
+                            </p>
+                        </div>
+                    </div>
+                )}
+
                 <form onSubmit={submit} className="space-y-6">
-                    <Panel title="Basics">
+                    <Panel title="Product">
                         <div className="grid gap-5 p-4 sm:grid-cols-2">
+                            <Field
+                                label="Barcode / QR code"
+                                htmlFor="barcode"
+                                error={form.errors.barcode}
+                                className="sm:col-span-2"
+                                hint={
+                                    scanNote ??
+                                    'The code on the product. Scanning it later finds this item.'
+                                }
+                            >
+                                <div className="flex gap-2">
+                                    <Input
+                                        id="barcode"
+                                        value={form.data.barcode}
+                                        onChange={set('barcode')}
+                                        placeholder="Scan or type"
+                                        className="h-11 font-mono"
+                                    />
+                                    <Button
+                                        type="button"
+                                        className="h-11 shrink-0"
+                                        onClick={() => setScanOpen(true)}
+                                        disabled={scanBusy}
+                                    >
+                                        {scanBusy ? (
+                                            <Loader2 className="animate-spin" />
+                                        ) : (
+                                            <ScanLine />
+                                        )}
+                                        Scan
+                                    </Button>
+                                </div>
+                            </Field>
                             <Field
                                 label="Name"
                                 htmlFor="name"
@@ -89,56 +245,66 @@ export default function ItemForm({
                                     value={form.data.name}
                                     onChange={set('name')}
                                     required
-                                    autoFocus
+                                    className="h-11"
                                     placeholder="e.g. Sony A7 IV camera body"
                                 />
                             </Field>
                             <Field
-                                label="SKU / asset tag"
-                                htmlFor="sku"
-                                error={form.errors.sku}
+                                label="Brand"
+                                htmlFor="brand"
+                                error={form.errors.brand}
                             >
                                 <Input
-                                    id="sku"
-                                    value={form.data.sku}
-                                    onChange={set('sku')}
-                                    placeholder="e.g. CAM-001"
+                                    id="brand"
+                                    value={form.data.brand}
+                                    onChange={set('brand')}
+                                    className="h-11"
                                 />
                             </Field>
                             <Field
-                                label="Status"
-                                htmlFor="status"
-                                error={form.errors.status}
+                                label="Model"
+                                htmlFor="model_number"
+                                error={form.errors.model_number}
                             >
-                                <NativeSelect
-                                    id="status"
-                                    value={form.data.status}
-                                    onChange={set('status')}
-                                >
-                                    {statuses.map((s) => (
-                                        <option key={s} value={s}>
-                                            {StatusLabel(s)}
-                                        </option>
-                                    ))}
-                                </NativeSelect>
+                                <Input
+                                    id="model_number"
+                                    value={form.data.model_number}
+                                    onChange={set('model_number')}
+                                    className="h-11"
+                                />
                             </Field>
                             <Field
                                 label="Category"
                                 htmlFor="category_id"
                                 error={form.errors.category_id}
                                 hint={
-                                    <Link
-                                        href="/categories"
-                                        className="underline"
-                                    >
-                                        Manage categories
-                                    </Link>
+                                    autoFill?.category &&
+                                    !form.data.category_id ? (
+                                        <>
+                                            Online category: “
+                                            {autoFill.category}”.{' '}
+                                            <Link
+                                                href="/categories"
+                                                className="underline"
+                                            >
+                                                Manage categories
+                                            </Link>
+                                        </>
+                                    ) : (
+                                        <Link
+                                            href="/categories"
+                                            className="underline"
+                                        >
+                                            Manage categories
+                                        </Link>
+                                    )
                                 }
                             >
                                 <NativeSelect
                                     id="category_id"
                                     value={form.data.category_id}
                                     onChange={set('category_id')}
+                                    className="h-11"
                                 >
                                     <option value="">— None —</option>
                                     {categories.map((c) => (
@@ -149,9 +315,66 @@ export default function ItemForm({
                                 </NativeSelect>
                             </Field>
                             <Field
+                                label="Status"
+                                htmlFor="status"
+                                error={form.errors.status}
+                            >
+                                <NativeSelect
+                                    id="status"
+                                    value={form.data.status}
+                                    onChange={set('status')}
+                                    className="h-11"
+                                >
+                                    {statuses.map((s) => (
+                                        <option key={s} value={s}>
+                                            {StatusLabel(s)}
+                                        </option>
+                                    ))}
+                                </NativeSelect>
+                            </Field>
+                        </div>
+                    </Panel>
+
+                    <Panel title="Stock & location">
+                        <div className="grid grid-cols-2 gap-5 p-4">
+                            <Field
+                                label="Quantity"
+                                htmlFor="quantity"
+                                error={form.errors.quantity}
+                            >
+                                <Input
+                                    id="quantity"
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={0}
+                                    value={form.data.quantity}
+                                    onChange={set('quantity')}
+                                    required
+                                    className="h-11"
+                                />
+                            </Field>
+                            <Field
+                                label="Low stock alert at"
+                                htmlFor="min_quantity"
+                                error={form.errors.min_quantity}
+                                hint="Empty = no alert."
+                            >
+                                <Input
+                                    id="min_quantity"
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={0}
+                                    value={form.data.min_quantity}
+                                    onChange={set('min_quantity')}
+                                    placeholder="e.g. 5"
+                                    className="h-11"
+                                />
+                            </Field>
+                            <Field
                                 label="Location"
                                 htmlFor="location_id"
                                 error={form.errors.location_id}
+                                className="col-span-2"
                                 hint={
                                     <Link
                                         href="/locations"
@@ -165,6 +388,7 @@ export default function ItemForm({
                                     id="location_id"
                                     value={form.data.location_id}
                                     onChange={set('location_id')}
+                                    className="h-11"
                                 >
                                     <option value="">— None —</option>
                                     {locations.map((l) => (
@@ -177,42 +401,92 @@ export default function ItemForm({
                         </div>
                     </Panel>
 
-                    <Panel title="Stock">
-                        <div className="grid gap-5 p-4 sm:grid-cols-2">
-                            <Field
-                                label="Quantity"
-                                htmlFor="quantity"
-                                error={form.errors.quantity}
-                            >
+                    <Panel title="Photo">
+                        <div className="flex items-center gap-4 p-4">
+                            <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
+                                {preview ? (
+                                    <img
+                                        src={preview}
+                                        alt=""
+                                        className="size-full object-contain"
+                                    />
+                                ) : (
+                                    <ImageIcon className="size-6 text-muted-foreground" />
+                                )}
+                            </div>
+                            <div className="min-w-0 flex-1 space-y-2">
                                 <Input
-                                    id="quantity"
-                                    type="number"
-                                    min={0}
-                                    value={form.data.quantity}
-                                    onChange={set('quantity')}
-                                    required
+                                    id="photo"
+                                    type="file"
+                                    accept="image/*"
+                                    capture="environment"
+                                    onChange={(e) => {
+                                        const file =
+                                            e.target.files?.[0] ?? null;
+                                        form.setData((d) => ({
+                                            ...d,
+                                            photo: file,
+                                            remove_photo: false,
+                                            import_photo: false,
+                                        }));
+                                        setPreview(
+                                            file
+                                                ? URL.createObjectURL(file)
+                                                : (item?.photo_url ?? null),
+                                        );
+                                    }}
                                 />
-                            </Field>
-                            <Field
-                                label="Low stock alert at"
-                                htmlFor="min_quantity"
-                                error={form.errors.min_quantity}
-                                hint="Get an alert when quantity drops to this number. Leave empty for no alert."
-                            >
-                                <Input
-                                    id="min_quantity"
-                                    type="number"
-                                    min={0}
-                                    value={form.data.min_quantity}
-                                    onChange={set('min_quantity')}
-                                    placeholder="e.g. 5"
-                                />
-                            </Field>
+                                {form.data.import_photo &&
+                                    remoteImage &&
+                                    preview === remoteImage && (
+                                        <p className="text-xs text-muted-foreground">
+                                            Photo from the online result — it's
+                                            saved with the item.
+                                        </p>
+                                    )}
+                                {form.errors.photo && (
+                                    <p className="text-sm text-red-600">
+                                        {form.errors.photo}
+                                    </p>
+                                )}
+                            </div>
+                            {preview && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="Remove photo"
+                                    onClick={() => {
+                                        form.setData((d) => ({
+                                            ...d,
+                                            photo: null,
+                                            remove_photo: true,
+                                            import_photo: false,
+                                        }));
+                                        setPreview(null);
+                                    }}
+                                >
+                                    <Trash2 />
+                                </Button>
+                            )}
                         </div>
                     </Panel>
 
-                    <Panel title="Details">
+                    <Panel title="More details">
                         <div className="grid gap-5 p-4 sm:grid-cols-2">
+                            <Field
+                                label="Your SKU / asset tag"
+                                htmlFor="sku"
+                                error={form.errors.sku}
+                            >
+                                <Input
+                                    id="sku"
+                                    value={form.data.sku}
+                                    onChange={set('sku')}
+                                    placeholder="e.g. CAM-001"
+                                    className="h-11"
+                                />
+                            </Field>
                             <Field
                                 label="Serial number"
                                 htmlFor="serial_number"
@@ -222,6 +496,7 @@ export default function ItemForm({
                                     id="serial_number"
                                     value={form.data.serial_number}
                                     onChange={set('serial_number')}
+                                    className="h-11"
                                 />
                             </Field>
                             <Field
@@ -234,6 +509,7 @@ export default function ItemForm({
                                     type="date"
                                     value={form.data.purchase_date}
                                     onChange={set('purchase_date')}
+                                    className="h-11"
                                 />
                             </Field>
                             <Field
@@ -244,67 +520,16 @@ export default function ItemForm({
                                 <Input
                                     id="purchase_price"
                                     type="number"
+                                    inputMode="decimal"
                                     step="0.01"
                                     min={0}
                                     value={form.data.purchase_price}
                                     onChange={set('purchase_price')}
+                                    className="h-11"
                                 />
                             </Field>
                             <Field
-                                label="Photo"
-                                htmlFor="photo"
-                                error={form.errors.photo}
-                            >
-                                <div className="flex items-center gap-3">
-                                    <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
-                                        {preview ? (
-                                            <img
-                                                src={preview}
-                                                alt=""
-                                                className="size-full object-cover"
-                                            />
-                                        ) : (
-                                            <ImageIcon className="size-5 text-muted-foreground" />
-                                        )}
-                                    </div>
-                                    <Input
-                                        id="photo"
-                                        type="file"
-                                        accept="image/*"
-                                        onChange={(e) => {
-                                            const file =
-                                                e.target.files?.[0] ?? null;
-                                            form.setData('photo', file);
-                                            form.setData('remove_photo', false);
-                                            setPreview(
-                                                file
-                                                    ? URL.createObjectURL(file)
-                                                    : (item?.photo_url ?? null),
-                                            );
-                                        }}
-                                    />
-                                    {preview && (
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon"
-                                            aria-label="Remove photo"
-                                            onClick={() => {
-                                                form.setData('photo', null);
-                                                form.setData(
-                                                    'remove_photo',
-                                                    true,
-                                                );
-                                                setPreview(null);
-                                            }}
-                                        >
-                                            <Trash2 />
-                                        </Button>
-                                    )}
-                                </div>
-                            </Field>
-                            <Field
-                                label="Notes"
+                                label="Notes / description"
                                 htmlFor="notes"
                                 error={form.errors.notes}
                                 className="sm:col-span-2"
@@ -318,20 +543,51 @@ export default function ItemForm({
                         </div>
                     </Panel>
 
-                    <div className="flex justify-end gap-2">
-                        <Button variant="outline" asChild>
+                    {Object.keys(form.errors).length > 0 && (
+                        <p className="flex items-center gap-2 text-sm text-red-600">
+                            <TriangleAlert className="size-4" /> Please fix the
+                            highlighted fields.
+                        </p>
+                    )}
+
+                    {/* Sticky save bar on phones */}
+                    <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t bg-background/95 p-3 backdrop-blur md:static md:justify-end md:border-0 md:bg-transparent md:p-0">
+                        <Button
+                            variant="outline"
+                            className="h-11 flex-1 md:flex-none"
+                            asChild
+                        >
                             <Link
                                 href={editing ? `/items/${item.id}` : '/items'}
                             >
                                 Cancel
                             </Link>
                         </Button>
-                        <Button type="submit" disabled={form.processing}>
+                        <Button
+                            type="submit"
+                            className="h-11 flex-[2] md:flex-none"
+                            disabled={form.processing}
+                        >
+                            {form.processing && (
+                                <Loader2 className="animate-spin" />
+                            )}
                             {editing ? 'Save changes' : 'Add item'}
                         </Button>
                     </div>
                 </form>
             </PageShell>
+
+            <Dialog open={scanOpen} onOpenChange={setScanOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Scan product</DialogTitle>
+                        <DialogDescription>
+                            Empty fields are filled in from what's found online.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {scanOpen && <Scanner onCode={onScanned} />}
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
@@ -339,6 +595,6 @@ export default function ItemForm({
 ItemForm.layout = {
     breadcrumbs: [
         { title: 'Items', href: '/items' },
-        { title: 'Edit', href: '#' },
+        { title: 'Item', href: '#' },
     ],
 };

@@ -12,7 +12,7 @@ class Item extends Model
     public const STATUSES = ['available', 'rented', 'maintenance', 'retired'];
 
     protected $fillable = [
-        'name', 'sku', 'category_id', 'location_id', 'quantity', 'min_quantity',
+        'name', 'sku', 'barcode', 'brand', 'model_number', 'category_id', 'location_id', 'quantity', 'min_quantity',
         'status', 'serial_number', 'purchase_date', 'purchase_price', 'photo_path', 'notes',
     ];
 

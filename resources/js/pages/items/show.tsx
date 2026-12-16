@@ -50,6 +50,18 @@ export default function ItemShow({
     };
 
     const details: [string, React.ReactNode][] = [
+        [
+            'Barcode',
+            item.barcode ? (
+                <span key="b" className="font-mono break-all">
+                    {item.barcode}
+                </span>
+            ) : (
+                '—'
+            ),
+        ],
+        ['Brand', item.brand ?? '—'],
+        ['Model', item.model_number ?? '—'],
         ['SKU', item.sku ?? '—'],
         ['Category', <CategoryBadge key="c" category={item.category} />],
         ['Location', locationPath ?? '—'],

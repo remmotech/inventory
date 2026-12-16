@@ -11,6 +11,8 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
 - **Alerts** — a daily check flags batteries that are _due soon_ or _overdue_, and items at or below their low-stock level. Shown in the app (bell in the sidebar) and sent by email.
 - **Dashboard** with everything that needs attention.
 
+- **Scan to add** (made for phones) — tap the round **Scan** button, point the camera at a barcode or QR code, and the app looks the product up online and fills in the item form for you to check. Scanning something you already have finds it, with a one-tap **+1 to stock**.
+
 **Next phase:** rentals (customers, bookings, due-back dates, overdue alerts).
 
 ---
@@ -95,6 +97,33 @@ In `.env`, comment out the six `DB_*` lines and set `DB_CONNECTION=sqlite`, then
 New-Item database\database.sqlite -ItemType File
 php artisan migrate --seed
 ```
+
+---
+
+## Scanning products (phone)
+
+1. Open the app on your phone (see below for the address) and log in.
+2. Tap the round **Scan** button (bottom-right), or **Scan** in the menu.
+3. Point the camera at the barcode or QR code. It reads automatically and vibrates.
+4. What happens next:
+    - **Already in your inventory** → _Add 1 to stock_ or _Open item_.
+    - **Found online** → you see the name, brand, photo and category → _Review & add_ opens the item form already filled in. Check it, pick a location, save. The photo is downloaded with the item.
+    - **Not found** → _Add item_ opens the form with the code filled in; type the rest.
+5. Inside the item form there's also a **Scan** button next to the barcode field — it fills any empty fields.
+
+Where the details come from, in order: your own items → **UPCitemdb** (free, 100 lookups a day, no sign-up) → **Open Food Facts** → **Open Products Facts**. QR codes that hold a web link use that page's title, description and picture. Every result is remembered for a week, so scanning the same product again doesn't use up the daily lookups. With a paid UPCitemdb plan, put `UPCITEMDB_KEY=...` in `.env`.
+
+No camera? **Take photo** reads the code from a picture, and **Type code** accepts typing or a USB / Bluetooth barcode scanner (they type the code and press Enter).
+
+### Opening it on your phone
+
+The live camera only works on an **https** address (a phone-browser rule).
+
+- **GitHub Codespaces (easiest):** in VS Code's **Ports** tab, right-click port 8000 → _Copy Local Address_ — that https link works on your phone. Either sign in to GitHub on the phone when asked, or right-click → _Port Visibility → Public_ (anyone with the link can then reach the login page).
+- **Your PC on Wi-Fi:** run `php artisan serve --host=0.0.0.0` and `npm run build`, then open `http://<your-PC's-IP>:8000` on the phone. This is http, so the live camera is blocked — **Take photo** still works.
+- **On the VPS** with an https domain, everything works.
+
+After pulling this update, run `php artisan migrate` (adds barcode, brand and model to items) and `npm install`.
 
 ---
 
