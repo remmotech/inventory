@@ -27,7 +27,12 @@ class ProductName
         'ships free', 'us seller', 'usa seller', 'ships from usa', 'hot sale', 'best seller', 'bestseller',
         'top rated', 'high quality', 'premium quality', 'latest', 'newest', 'upgraded', 'upgrade',
         'latest model', 'newest model', 'limited edition', 'sale', 'clearance', 'discount', 'deal',
+        'cheap', 'wholesale', 'trusted', 'popular', 'durable', 'bundle deal',
+        'holiday gift', 'christmas gift', 'gift idea',
     ];
+
+    /** Only removed when they're the last word ("…Facial Tissue Winter"), so "Winter Gloves" survives. */
+    private const TRAILING_FILLER = ['winter', 'summer', 'spring', 'autumn', 'fall', 'christmas', 'holiday', 'bulk', 'disposables'];
 
     /** Words that start a "who/what it fits" tail, cut from there on (once the name is long enough). */
     private const TAIL_STARTERS = [
@@ -62,6 +67,14 @@ class ProductName
             $t = preg_replace('/(?<![\w-])'.preg_quote($phrase, '/').'(?![\w-])/iu', ' ', $t) ?? $t;
         }
         $t = self::squash($t);
+        $t = preg_replace('/(?:\s+(?:'.implode('|', self::TRAILING_FILLER).'))+$/iu', '', $t) ?? $t;
+
+        // 2b. Leading part / item numbers ("825763 Kleenex …", "A2667 Anker …") — they live in other fields.
+        $t = preg_replace('/^(?:[A-Za-z0-9-]*\d{4,}[A-Za-z0-9-]*\s+)+(?=\p{L})/u', '', $t) ?? $t;
+
+        // 2c. Keyword stuffing repeats the product ("Facial Tissue … Facial Tissue … Facial Tissue"):
+        //     everything from the first repeat on is filler.
+        $t = self::cutAtRepeat($t);
 
         // 3. Split into segments on separators; keep the first, then only useful extras.
         $parts = preg_split('/\s+[-–—|•:]\s+|\s*[|•]\s*|,\s+|;\s*|\.\s+(?=\p{Lu})/u', $t) ?: [$t];
@@ -89,7 +102,9 @@ class ProductName
 
         // 4. Make sure the brand is there (it's what people search for).
         //    The model number has its own field, so it isn't added to the name.
-        if ($brand && stripos($name, $brand) === false && mb_strlen($brand) <= 25) {
+        //    Skipped when it would push the name over the limit (e.g. a parent company
+        //    like "Kimberly-Clark" when the title already says "Kleenex").
+        if ($brand && stripos($name, $brand) === false && mb_strlen($brand.' '.$name) <= $max) {
             $name = $brand.' '.$name;
         }
 
@@ -106,6 +121,33 @@ class ProductName
         }
 
         return self::limit($name, $max) ?? self::limit(self::clean($title), $max);
+    }
+
+    /** Cut the title where a two-word phrase from earlier appears again. */
+    private static function cutAtRepeat(string $t): string
+    {
+        preg_match_all('/[\p{L}\p{N}][\p{L}\p{N}\'-]*/u', $t, $m, PREG_OFFSET_CAPTURE);
+        $words = $m[0];
+        $seen = [];
+
+        for ($i = 0; $i < count($words) - 1; $i++) {
+            $pair = mb_strtolower($words[$i][0].' '.$words[$i + 1][0]);
+
+            // Only phrases of real words (not "2 Ply" or "10 Pack").
+            if (! preg_match('/^\p{L}{3,} \p{L}{3,}$/u', $pair)) {
+                continue;
+            }
+
+            if (isset($seen[$pair]) && $i >= 3) {
+                $cut = rtrim(substr($t, 0, $words[$i][1]));
+
+                return rtrim($cut, " \t,;:-–—|");
+            }
+
+            $seen[$pair] = true;
+        }
+
+        return $t;
     }
 
     /** Remove "for iPhone 15 / compatible with …" tails once at least 2 words remain. */

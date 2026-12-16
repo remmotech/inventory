@@ -21,6 +21,9 @@ class ProductNameTest extends TestCase
             'drops long with-clause instead of cutting it' => ['Manfrotto Befree Advanced Travel Aluminium Tripod with Twist Locks and Ball Head, Portable and Compact Camera Tripod for Travel', 'Manfrotto', 'Manfrotto Befree Advanced Travel Aluminium Tripod'],
             'size in parentheses' => ['Coca-Cola Classic (12 fl oz)', 'Coca-Cola', 'Coca-Cola Classic 12 fl oz'],
             'adds missing brand' => ['Sparkling Water (500 ml)', 'Acme', 'Acme Sparkling Water 500 ml'],
+            'part number, repeated keywords, sales words' => ['New 825763 Kleenex Facial Tissue 230Ct 2 Ply Trusted (10-Pack) Facial Tissue Cheap Wholesale Discount Bulk Disposables Facial Tissue Winter', 'Kleenex', 'Kleenex Facial Tissue 230Ct 2 Ply 10-Pack'],
+            'season word that is part of the product stays' => ['Winter Gloves for Men, Touchscreen', 'Acme', 'Acme Winter Gloves'],
+            'hot glue gun stays' => ['Hot Glue Gun Kit with 30 Glue Sticks', null, 'Hot Glue Gun Kit with 30 Glue Sticks'],
             'web page title' => ['DeWalt 20V MAX Cordless Drill / Driver Kit | Home Depot', 'DeWalt', 'DeWalt 20V MAX Cordless Drill / Driver Kit'],
         ];
     }
