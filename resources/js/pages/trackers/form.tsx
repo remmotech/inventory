@@ -166,9 +166,11 @@ export default function TrackerForm({
                                 htmlFor="battery_opened_at"
                                 error={form.errors.battery_opened_at}
                                 hint={
-                                    editing
-                                        ? 'To log a replacement, use “New battery” on the tracker page so it is kept in the history.'
-                                        : 'The day the battery was unwrapped / first used.'
+                                    tracker?.is_synced
+                                        ? 'Optional for SmartThings tags. The tag’s own battery reading always comes first; this date is used to predict how fast it drains, and only takes over if SmartThings hasn’t reported for a long time.'
+                                        : editing
+                                          ? 'To log a replacement, use “New battery” on the tracker page so it is kept in the history.'
+                                          : 'The day the battery was unwrapped / first used.'
                                 }
                             >
                                 <Input

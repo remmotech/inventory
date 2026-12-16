@@ -172,17 +172,31 @@ class SmartThingsTrackerSyncTest extends TestCase
         $this->assertSame(40.7, $white->location_lat);
     }
 
-    public function test_a_reading_from_before_the_new_battery_is_ignored()
+    public function test_smartthings_reading_wins_over_a_newer_opened_date()
     {
         $this->fakeDevices();
         $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
 
+        // We say we opened it 2 days ago, but SmartThings reported LOW on Nov 3 (43 days ago).
         $white = Tracker::where('identifier', 'Y54281030610')->sole();
         $white->replaceBattery(now()->subDays(2));
         $white->refresh();
 
-        $this->assertSame('estimate', $white->battery_source);
-        $this->assertSame(Tracker::LEVEL_OK, $white->battery_level);
+        $this->assertTrue($white->reading_before_opened);
+        $this->assertSame('synced', $white->battery_source);
+        $this->assertSame(Tracker::LEVEL_DUE_SOON, $white->battery_level);
+        $this->assertSame(Tracker::LEVEL_OK, $white->estimated_level); // what the date alone would say
+    }
+
+    public function test_an_old_reading_from_before_a_new_battery_gives_way_to_the_date()
+    {
+        $t = Tracker::create(['label' => 'x', 'model' => 'Galaxy SmartTag', 'battery_type' => 'CR2032',
+            'battery_opened_at' => now()->subDays(5)->toDateString(), 'battery_life_days' => 365, 'warn_days_before' => 30]);
+        $t->forceFill(['synced_battery_level' => 'VERY_LOW', 'synced_battery_at' => now()->subDays(90)])->save();
+
+        $t->refresh();
+        $this->assertSame('estimate', $t->battery_source);
+        $this->assertSame(Tracker::LEVEL_OK, $t->battery_level);
     }
 
     public function test_an_old_reading_keeps_predicting_after_syncing_stops()

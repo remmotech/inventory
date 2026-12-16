@@ -46,6 +46,7 @@ class Tracker extends Model
     protected $appends = [
         'battery_due_at', 'days_left', 'battery_level', 'battery_percent',
         'estimated_level', 'battery_source', 'is_synced', 'estimated_due_at', 'is_archived',
+        'reading_before_opened',
     ];
 
     /**
@@ -128,16 +129,34 @@ class Tracker extends Model
         return $this->estimatedDueDate()?->toDateString();
     }
 
-    /** Did the tag report a level for the battery that's in it now? */
+    /** Has the tag ever reported a level we understand? */
+    public function hasReading(): bool
+    {
+        return $this->synced_battery_level && $this->synced_battery_at
+            && array_key_exists(strtoupper($this->synced_battery_level), self::REMAINING);
+    }
+
+    /** The opened date entered here is later than the tag's last reading. */
+    public function getReadingBeforeOpenedAttribute(): bool
+    {
+        return $this->hasReading() && $this->battery_opened_at
+            && $this->synced_battery_at->lt($this->battery_opened_at->toImmutable()->startOfDay());
+    }
+
+    /**
+     * Should the tag's reading drive the battery status?
+     *
+     * SmartThings is the source of truth: a recent reading (within synced_valid_days)
+     * always wins, even if a later opened date was entered here. Only once the reading
+     * is old AND a battery was put in after it do we go back to counting from the date.
+     */
     public function hasReadingForCurrentBattery(): bool
     {
-        if (! $this->synced_battery_level || ! $this->synced_battery_at
-            || ! array_key_exists(strtoupper($this->synced_battery_level), self::REMAINING)) {
+        if (! $this->hasReading()) {
             return false;
         }
 
-        return ! $this->battery_opened_at
-            || $this->synced_battery_at->gte($this->battery_opened_at->toImmutable()->startOfDay());
+        return $this->hasFreshReading() || ! $this->reading_before_opened;
     }
 
     /**
@@ -160,7 +179,7 @@ class Tracker extends Model
         $left = self::REMAINING[strtoupper($this->synced_battery_level)];
         $readAt = $this->synced_battery_at->toImmutable()->startOfDay();
 
-        if ($this->battery_opened_at) {
+        if ($this->battery_opened_at && ! $this->reading_before_opened) {
             $opened = $this->battery_opened_at->toImmutable()->startOfDay();
             $daysUsed = $opened->diffInDays($readAt);
             $used = 1 - $left;
@@ -197,7 +216,7 @@ class Tracker extends Model
     /** The tag's reading is recent enough to trust its level as-is. */
     public function hasFreshReading(): bool
     {
-        return $this->hasReadingForCurrentBattery()
+        return $this->hasReading()
             && $this->synced_battery_at->gte(now()->subDays((int) config('inventory.trackers.synced_valid_days', 60)));
     }
 

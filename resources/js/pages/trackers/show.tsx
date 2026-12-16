@@ -201,6 +201,24 @@ export default function TrackerShow({
                     </div>
                 )}
 
+                {tracker.reading_before_opened &&
+                    tracker.battery_source === 'synced' && (
+                        <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                            SmartThings last reported{' '}
+                            <b>
+                                {syncedLevelText(
+                                    tracker.synced_battery_level,
+                                ).toLowerCase()}
+                            </b>{' '}
+                            on {formatDate(tracker.synced_battery_at)}, before
+                            the opened date entered here (
+                            {formatDate(tracker.battery_opened_at)}).
+                            SmartThings stays the source of truth until the tag
+                            reports again — once a phone has been near it, sync
+                            to update.
+                        </div>
+                    )}
+
                 {(tracker.battery_source === 'synced' ||
                     tracker.battery_source === 'predicted') && (
                     <div className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">

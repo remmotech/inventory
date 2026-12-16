@@ -48,6 +48,7 @@ export type Tracker = {
     estimated_due_at: string | null;
     archived_at: string | null;
     is_archived: boolean;
+    reading_before_opened: boolean;
     location_lat: number | null;
     location_lng: number | null;
     location_accuracy_m: number | null;
