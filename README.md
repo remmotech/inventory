@@ -162,6 +162,10 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 
 ---
 
+## Notes for later
+
+- [SmartTag locations via SmartThings Find](docs/notes/smartthings-find-locations.md): researched and parked; covers the risks and how we'd build it safely.
+
 ## Where things are (for adding features)
 
 | What                                       | Where                                                                               |
