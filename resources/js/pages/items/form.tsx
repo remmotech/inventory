@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ItemTypePicker } from '@/components/inventory/item-type';
+import { lookupMessage } from '@/components/inventory/lookup-limit';
 import type { Category, Item, ItemType, LookupProduct, Option } from '@/types';
 
 type Prefill = {
@@ -164,7 +165,9 @@ export default function ItemForm({
             }
 
             if (!r.found) {
-                setScanNote(r.message ?? 'Nothing found online for this code.');
+                setScanNote(
+                    lookupMessage(r, 'Nothing found online for this code.'),
+                );
 
                 return;
             }
@@ -295,8 +298,10 @@ export default function ItemForm({
 
             if (!r.found) {
                 setScanNote(
-                    r.message ??
+                    lookupMessage(
+                        r,
                         'No details found online — fill them in below.',
+                    ),
                 );
 
                 return;

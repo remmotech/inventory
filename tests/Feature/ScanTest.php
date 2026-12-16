@@ -126,16 +126,52 @@ class ScanTest extends TestCase
 
     public function test_daily_limit_is_reported_and_not_cached()
     {
+        $reset = now()->addHours(3)->startOfMinute();
+
         Http::fake([
-            'api.upcitemdb.com/*' => Http::response(['code' => 'EXCEED_LIMIT'], 429),
+            'api.upcitemdb.com/*' => Http::response(['code' => 'EXCEED_LIMIT'], 429, ['X-RateLimit-Reset' => (string) $reset->timestamp]),
             '*' => Http::response('', 404),
         ]);
 
         $this->getJson('/scan/lookup?code=0885909950805')
             ->assertJsonPath('found', false)
-            ->assertJsonPath('message', fn ($m) => str_contains($m, 'daily lookup limit'));
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'daily lookup limit'))
+            ->assertJsonPath('limits.0.source', 'UPCitemdb')
+            ->assertJsonPath('limits.0.reason', 'daily')
+            ->assertJsonPath('limits.0.error', 'HTTP 429 EXCEED_LIMIT')
+            ->assertJsonPath('limits.0.retry_at', $reset->toIso8601String());
 
         $this->assertNull(Cache::get('product-lookup:'.sha1('0885909950805')));
+    }
+
+    public function test_a_limited_service_is_skipped_until_it_resets()
+    {
+        Http::fake([
+            'api.upcitemdb.com/*' => Http::response(['code' => 'TOO_FAST'], 429, ['X-RateLimit-Reset' => (string) now()->addMinutes(2)->timestamp]),
+            '*' => Http::response('', 404),
+        ]);
+
+        $this->getJson('/scan/lookup?code=0885909950805')->assertJsonPath('limits.0.reason', 'burst');
+        $this->getJson('/scan/lookup?code=0885909950812')->assertJsonPath('limits.0.source', 'UPCitemdb');
+
+        // Asked UPCitemdb once; the second scan used the remembered limit instead.
+        Http::assertSentCount(5);
+        $this->assertCount(1, Http::recorded(fn ($r) => str_contains($r->url(), 'upcitemdb')));
+    }
+
+    public function test_open_food_facts_rate_limit_says_when_to_retry()
+    {
+        Http::fake([
+            'api.upcitemdb.com/*' => Http::response(['code' => 'OK', 'total' => 0, 'items' => []]),
+            'world.openfoodfacts.org/*' => Http::response('Too many requests', 429, ['Retry-After' => '60']),
+            '*' => Http::response('', 404),
+        ]);
+
+        $this->getJson('/scan/lookup?code=3017620422003')
+            ->assertJsonPath('found', false)
+            ->assertJsonPath('limits.0.source', 'Open Food Facts')
+            ->assertJsonPath('limits.0.reason', 'burst')
+            ->assertJsonPath('limits.0.retry_at', fn ($at) => $at !== null);
     }
 
     public function test_scanning_a_known_barcode_finds_the_existing_item_without_going_online()

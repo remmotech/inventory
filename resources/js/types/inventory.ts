@@ -137,6 +137,16 @@ export type LookupResult = {
     source: string | null;
     product: LookupProduct;
     message: string | null;
+    /** Services that said "too many requests" on this lookup. */
+    limits?: LookupLimit[];
+};
+
+export type LookupLimit = {
+    source: string;
+    reason: 'daily' | 'burst' | 'busy';
+    error: string;
+    retry_at: string | null;
+    message: string;
 };
 
 export type RentalStatus = 'out' | 'due_soon' | 'overdue' | 'returned';

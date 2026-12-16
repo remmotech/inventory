@@ -16,6 +16,7 @@ import { Pill } from '@/components/inventory/badges';
 import { PageShell, Panel } from '@/components/inventory/page';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
+import { LookupLimitNotice } from '@/components/inventory/lookup-limit';
 import type { LookupResult } from '@/types';
 
 type Phase =
@@ -343,15 +344,20 @@ function ResultCard({
                                 ? 'Code read'
                                 : 'No details found online'}
                         </p>
-                        <p className="text-sm text-muted-foreground">
-                            {result.message ??
-                                'You can still add it — the code will be saved so the next scan finds it.'}
-                        </p>
+                        {!result.limits?.length && (
+                            <p className="text-sm text-muted-foreground">
+                                {result.message ??
+                                    'You can still add it — the code will be saved so the next scan finds it.'}
+                            </p>
+                        )}
                         <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
                             {result.code}
                         </p>
                     </div>
                 </div>
+                {!!result.limits?.length && (
+                    <LookupLimitNotice limits={result.limits} />
+                )}
                 <div className="grid grid-cols-2 gap-2">
                     <Button
                         variant="outline"

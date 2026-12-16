@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\Item;
 use App\Support\ProductName;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -64,6 +66,7 @@ class ProductLookup
             'source' => null,
             'product' => $this->emptyProduct(),
             'message' => null,
+            'limits' => [],
         ];
 
         if ($result['existing']) {
@@ -82,6 +85,7 @@ class ProductLookup
             $result['product'] = $this->withShortName(array_merge($this->emptyProduct(), $online['product']));
         } elseif ($online && isset($online['message'])) {
             $result['message'] = $online['message'];
+            $result['limits'] = $online['limits'] ?? [];
         }
 
         if ($type === 'text' && $code !== '') {
@@ -192,13 +196,20 @@ class ProductLookup
     /** @return array<string, mixed> */
     private function lookupBarcode(string $code): array
     {
-        $limitHit = false;
+        $limits = [];
 
-        foreach (['upcItemDb', 'openFoodFacts', 'openProductsFacts'] as $provider) {
+        foreach (['upcItemDb' => 'UPCitemdb', 'openFoodFacts' => 'Open Food Facts', 'openProductsFacts' => 'Open Products Facts'] as $provider => $label) {
             try {
+                // Still blocked from an earlier "too many requests"? Don't call again:
+                // UPCitemdb pushes the reset time further out if you keep calling.
+                if ($blocked = Cache::get($this->limitKey($label))) {
+                    throw LookupLimitReached::fromArray($blocked);
+                }
+
                 $found = $this->{$provider}($code);
-            } catch (LookupLimitReached) {
-                $limitHit = true;
+            } catch (LookupLimitReached $e) {
+                $this->rememberLimit($e);
+                $limits[] = $e->toArray();
 
                 continue;
             } catch (Throwable $e) {
@@ -212,13 +223,75 @@ class ProductLookup
             }
         }
 
+        if ($limits) {
+            $checked = count($limits) < 3 ? " The other sources were checked and didn't have this code." : '';
+
+            return [
+                'found' => false,
+                'temporary' => true,
+                'limits' => $limits,
+                'message' => implode(' ', array_column($limits, 'message')).$checked.' You can fill in the details yourself meanwhile.',
+            ];
+        }
+
         return [
             'found' => false,
-            'temporary' => $limitHit,
-            'message' => $limitHit
-                ? 'The free daily lookup limit was reached. Fill in the details yourself, or try again tomorrow.'
-                : 'No details found online for this code. Fill them in yourself.',
+            'message' => 'No details found online for this code. Fill them in yourself.',
         ];
+    }
+
+    private function limitKey(string $source): string
+    {
+        return 'lookup-limit:'.Str::slug($source);
+    }
+
+    /** Remember a limit until it resets, so scans skip that service meanwhile. */
+    private function rememberLimit(LookupLimitReached $e): void
+    {
+        if (Cache::has($this->limitKey($e->source))) {
+            return;
+        }
+
+        $until = $e->retryAt ?? match ($e->reason) {
+            LookupLimitReached::DAILY => now()->addHour(), // unknown reset time: check again in an hour
+            default => now()->addMinute(),
+        };
+
+        if ($until->isFuture()) {
+            Cache::put($this->limitKey($e->source), $e->toArray(), $until);
+        }
+    }
+
+    /** Reset time from X-RateLimit-Reset (unix time) or Retry-After (seconds or a date). */
+    private function retryAt(Response $response): ?CarbonImmutable
+    {
+        $reset = $response->header('X-RateLimit-Reset');
+
+        if (is_numeric($reset) && (int) $reset > 0) {
+            $at = (int) $reset > 1_000_000_000
+                ? CarbonImmutable::createFromTimestamp((int) $reset)
+                : CarbonImmutable::now()->addSeconds((int) $reset);
+
+            return $at->isFuture() && $at->lt(now()->addDays(2)) ? $at : null;
+        }
+
+        $after = $response->header('Retry-After');
+
+        if (is_numeric($after)) {
+            return CarbonImmutable::now()->addSeconds(max(1, (int) $after));
+        }
+
+        if ($after !== '') {
+            try {
+                $at = CarbonImmutable::parse($after);
+
+                return $at->isFuture() ? $at : null;
+            } catch (Throwable) {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     /** @return array{source: string, product: array<string, mixed>}|null */
@@ -234,7 +307,13 @@ class ProductLookup
             ->get($endpoint, ['upc' => $code]);
 
         if ($response->status() === 429) {
-            throw new LookupLimitReached;
+            // UPCitemdb: {"code":"EXCEED_LIMIT"} = daily limit, {"code":"TOO_FAST"} = burst limit.
+            $error = (string) ($response->json('code') ?? '');
+            $reason = $error === 'TOO_FAST' ? LookupLimitReached::BURST : LookupLimitReached::DAILY;
+            $retryAt = $this->retryAt($response)
+                ?? ($reason === LookupLimitReached::BURST ? CarbonImmutable::now()->addMinute() : null);
+
+            throw new LookupLimitReached('UPCitemdb', $reason, $retryAt, $error ?: null);
         }
 
         $item = $response->successful() ? ($response->json('items.0') ?? null) : null;
@@ -276,8 +355,15 @@ class ProductLookup
             'fields' => 'product_name,generic_name,brands,quantity,categories,image_front_url,image_url',
         ]);
 
-        if ($response->status() === 429) {
-            throw new LookupLimitReached;
+        // Open Food Facts limits per minute (429), and answers 503 when overloaded.
+        if (in_array($response->status(), [429, 503], true)) {
+            throw new LookupLimitReached(
+                $label,
+                $response->status() === 429 ? LookupLimitReached::BURST : LookupLimitReached::BUSY,
+                $this->retryAt($response) ?? CarbonImmutable::now()->addMinute(),
+                null,
+                $response->status(),
+            );
         }
 
         $p = $response->successful() && (int) $response->json('status') === 1 ? $response->json('product') : null;
