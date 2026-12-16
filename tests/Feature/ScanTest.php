@@ -195,27 +195,37 @@ class ScanTest extends TestCase
         Http::assertSentCount(1); // only the scan itself; the form reused the cached result
     }
 
-    public function test_saving_downloads_the_online_photo()
+    public function test_saving_downloads_the_online_photos_you_picked()
     {
         Storage::fake('public');
         config(['inventory.lookup.block_private_networks' => false]); // test host names don't resolve
         $png = UploadedFile::fake()->image('a.png', 10, 10)->getContent();
-        $this->fakeUpcItemDb([
+        Http::fake([
+            'api.upcitemdb.com/*' => Http::response(['code' => 'OK', 'items' => [[
+                'title' => 'Apple AirTag 4 Pack',
+                'images' => ['https://images.example/1.jpg', 'https://images.example/2.jpg', 'https://images.example/3.jpg'],
+            ]]]),
             'images.example/*' => Http::response($png, 200, ['Content-Type' => 'image/png']),
+            '*' => Http::response('', 404),
         ]);
-        $this->getJson('/scan/lookup?code=0885909950805');
 
+        $this->getJson('/scan/lookup?code=0885909950805')
+            ->assertJsonPath('product.image_urls', ['https://images.example/1.jpg', 'https://images.example/2.jpg', 'https://images.example/3.jpg']);
+
+        // Keep online photos #3 and #1, in that order (#3 = cover).
         $this->post('/items', [
             'name' => 'Apple AirTag 4 Pack',
             'barcode' => '0885909950805',
             'quantity' => 4,
             'status' => 'available',
-            'import_photo' => '1',
+            'photos_submitted' => 1,
+            'photo_order' => ['o:2', 'o:0'],
         ])->assertRedirect();
 
         $item = Item::firstWhere('barcode', '0885909950805');
-        $this->assertNotNull($item->photo_path);
-        Storage::disk('public')->assertExists($item->photo_path);
+        $this->assertCount(2, $item->photos);
+        $this->assertSame($item->photos[0]->path, $item->photo_path, 'cover mirrors the first photo');
+        Storage::disk('public')->assertExists($item->photos[1]->path);
     }
 
     public function test_refresh_from_the_edit_form_asks_online_again_and_ignores_the_item_itself()

@@ -35,7 +35,7 @@ class ProductLookup
      *     existing: array{id: int, name: string, quantity: int, url: string}|null,
      *     found: bool,
      *     source: string|null,
-     *     product: array{name: ?string, full_name: ?string, brand: ?string, model_number: ?string, description: ?string, image_url: ?string, category: ?string, category_id: ?int, link: ?string},
+     *     product: array{name: ?string, full_name: ?string, brand: ?string, model_number: ?string, description: ?string, image_url: ?string, image_urls: array<int, string>, category: ?string, category_id: ?int, link: ?string},
      *     message: string|null
      * }
      */
@@ -249,7 +249,7 @@ class ProductLookup
                 'brand' => $this->clean($item['brand'] ?? null),
                 'model_number' => $this->clean($item['model'] ?? null),
                 'description' => $this->clean($item['description'] ?? null, 2000),
-                'image_url' => $this->firstHttpsImage($item['images'] ?? []),
+                'image_urls' => $this->httpsImages($item['images'] ?? []),
                 'category' => $this->lastCategory($item['category'] ?? null, '>'),
                 'link' => null,
             ],
@@ -294,7 +294,7 @@ class ProductLookup
                 'brand' => $this->clean(Str::before($p['brands'] ?? '', ',') ?: null),
                 'model_number' => null,
                 'description' => $this->clean($p['generic_name'] ?? null, 2000),
-                'image_url' => $this->firstHttpsImage([$p['image_front_url'] ?? null, $p['image_url'] ?? null]),
+                'image_urls' => $this->httpsImages([$p['image_front_url'] ?? null, $p['image_url'] ?? null]),
                 'category' => $this->lastCategory($p['categories'] ?? null, ','),
                 'link' => "{$base}/product/{$code}",
             ],
@@ -343,7 +343,7 @@ class ProductLookup
                 'brand' => $this->clean($meta('og:site_name') ?? $meta('product:brand')),
                 'model_number' => null,
                 'description' => $this->clean($meta('og:description') ?? $meta('description'), 2000),
-                'image_url' => $image && str_starts_with($image, 'https://') ? $image : null,
+                'image_urls' => $this->httpsImages([$image]),
                 'category' => null,
                 'link' => $url,
             ],
@@ -457,16 +457,27 @@ class ProductLookup
             : null;
     }
 
-    /** @param  array<int, mixed>  $images */
-    private function firstHttpsImage(array $images): ?string
+    /**
+     * Up to 5 distinct https image links.
+     *
+     * @param  array<int, mixed>  $images
+     * @return array<int, string>
+     */
+    private function httpsImages(array $images): array
     {
+        $out = [];
+
         foreach ($images as $img) {
-            if (is_string($img) && str_starts_with($img, 'https://')) {
-                return $img;
+            if (is_string($img) && str_starts_with($img, 'https://') && ! in_array($img, $out, true)) {
+                $out[] = $img;
+            }
+
+            if (count($out) >= 5) {
+                break;
             }
         }
 
-        return null;
+        return $out;
     }
 
     private function lastCategory(?string $path, string $separator): ?string
@@ -495,6 +506,14 @@ class ProductLookup
 
         $product['full_name'] = $full;
         $product['name'] = $short ?? $full;
+
+        // Older cached results have a single image_url; newer ones a list.
+        $urls = $product['image_urls'] ?? [];
+        if ($urls === [] && ! empty($product['image_url'])) {
+            $urls = [$product['image_url']];
+        }
+        $product['image_urls'] = array_values($urls);
+        $product['image_url'] = $urls[0] ?? null;
 
         // Nothing else describes it? Keep the full title in the notes so no detail is lost.
         if (empty($product['description']) && $full && $short !== $full) {
@@ -539,7 +558,7 @@ class ProductLookup
     {
         return [
             'name' => null, 'full_name' => null, 'brand' => null, 'model_number' => null, 'description' => null,
-            'image_url' => null, 'category' => null, 'category_id' => null, 'link' => null,
+            'image_url' => null, 'image_urls' => [], 'category' => null, 'category_id' => null, 'link' => null,
         ];
     }
 }

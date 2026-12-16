@@ -5,7 +5,7 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
 
 **What it does now**
 
-- **Items** — name, SKU, category, location, quantity, status, serial, purchase info, photo, notes, printable QR label, quick +/- stock buttons.
+- **Items** — name, SKU, category, location, quantity, status, serial, purchase info, **up to 5 photos** (first one is the cover; pick from camera, gallery or the photos found online), notes, printable QR label, quick +/- stock buttons.
 - **Locations** (nested: Warehouse › Shelf A › Box 3) and **Categories** (with colours).
 - **Trackers** (AirTag, Tile, SmartTag…) — log the day you opened each battery, set its expected life, and see a countdown. "New battery" restarts it and keeps a history.
 - **Alerts** — a daily check flags batteries that are _due soon_ or _overdue_, and items at or below their low-stock level. Shown in the app (bell in the sidebar) and sent by email.
@@ -110,6 +110,8 @@ php artisan migrate --seed
     - **Found online** → you see the name, brand, photo and category → _Review & add_ opens the item form already filled in. Check it, pick a location, save. The photo is downloaded with the item.
     - **Not found** → _Add item_ opens the form with the code filled in; type the rest.
 5. Inside the item form there's also a **Scan** button next to the barcode field — it fills any empty fields.
+
+The sun/moon button in the top-right switches between **light**, **dark** and **auto** (follows your phone or PC).
 
 Where the details come from, in order: your own items → **UPCitemdb** (free, 100 lookups a day, no sign-up) → **Open Food Facts** → **Open Products Facts**. QR codes that hold a web link use that page's title, description and picture. Every result is remembered for a week, so scanning the same product again doesn't use up the daily lookups. With a paid UPCitemdb plan, put `UPCITEMDB_KEY=...` in `.env`.
 

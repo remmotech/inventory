@@ -47,6 +47,12 @@ class Item extends Model
         return $this->hasMany(Tracker::class);
     }
 
+    /** Up to 5 photos; the first (position 0) is the cover. @return HasMany<ItemPhoto, $this> */
+    public function photos(): HasMany
+    {
+        return $this->hasMany(ItemPhoto::class)->orderBy('position')->orderBy('id');
+    }
+
     /** @return HasMany<Rental, $this> */
     public function rentals(): HasMany
     {

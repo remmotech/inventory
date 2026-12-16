@@ -262,6 +262,24 @@ function ResultCard({
                             )}
                         </div>
                     </div>
+                    {p.image_urls.length > 1 && (
+                        <div className="space-y-1">
+                            <p className="text-xs text-muted-foreground">
+                                {p.image_urls.length} photos found — pick which
+                                to keep on the next screen
+                            </p>
+                            <div className="flex gap-2 overflow-x-auto">
+                                {p.image_urls.map((src) => (
+                                    <img
+                                        key={src}
+                                        src={src}
+                                        alt=""
+                                        className="size-14 shrink-0 rounded-md border bg-white object-contain"
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     {p.description && (
                         <p className="line-clamp-3 text-sm text-muted-foreground">
                             {p.description}

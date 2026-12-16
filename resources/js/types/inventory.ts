@@ -66,6 +66,8 @@ export type Item = {
     purchase_date: string | null;
     purchase_price: string | null;
     photo_url: string | null;
+    /** Up to 5; the first is the cover. Loaded on the item page and edit form. */
+    photos?: { id: number; url: string }[];
     notes: string | null;
     is_low_stock: boolean;
     trackers_count?: number;
@@ -109,6 +111,8 @@ export type LookupProduct = {
     model_number: string | null;
     description: string | null;
     image_url: string | null;
+    /** Up to 5 photos the online source has (first = image_url). */
+    image_urls: string[];
     category: string | null;
     category_id: number | null;
     link: string | null;

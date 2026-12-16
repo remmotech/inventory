@@ -1,13 +1,10 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
-    ImageDown,
-    ImageIcon,
     Loader2,
     Plus,
     RefreshCw,
     ScanLine,
     Sparkles,
-    Trash2,
     TriangleAlert,
     Undo2,
 } from 'lucide-react';
@@ -15,6 +12,13 @@ import { useState } from 'react';
 import { StatusLabel } from '@/components/inventory/badges';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import {
+    existingPhoto,
+    onlinePhoto,
+    PhotoManager,
+    photoPayload,
+} from '@/components/inventory/photo-manager';
+import type { PhotoEntry } from '@/components/inventory/photo-manager';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
 import {
@@ -63,11 +67,16 @@ export default function ItemForm({
     const [fullName, setFullName] = useState<string | null>(
         p?.full_name ?? null,
     );
-    const [remoteImage, setRemoteImage] = useState<string | null>(
-        p?.image_url ?? null,
+    // Photos: saved ones when editing; on a new scanned item, the first online photo is pre-picked.
+    const [photos, setPhotos] = useState<PhotoEntry[]>(() =>
+        item
+            ? (item.photos ?? []).map(existingPhoto)
+            : p?.image_urls?.length
+              ? [onlinePhoto(p.image_urls[0], 0)]
+              : [],
     );
-    const [preview, setPreview] = useState<string | null>(
-        item?.photo_url ?? p?.image_url ?? null,
+    const [onlineImages, setOnlineImages] = useState<string[]>(
+        p?.image_urls ?? [],
     );
     const [scanOpen, setScanOpen] = useState(false);
     const [scanBusy, setScanBusy] = useState(false);
@@ -75,7 +84,8 @@ export default function ItemForm({
     const [refreshBusy, setRefreshBusy] = useState(false);
     const [undo, setUndo] = useState<{
         data: typeof form.data;
-        preview: string | null;
+        photos: PhotoEntry[];
+        onlineImages: string[];
         fullName: string | null;
         autoFill: typeof autoFill;
     } | null>(null);
@@ -100,19 +110,19 @@ export default function ItemForm({
         purchase_date: item?.purchase_date ?? '',
         purchase_price: item?.purchase_price ?? '',
         notes: item?.notes ?? p?.description ?? '',
-        photo: null as File | null,
-        remove_photo: false,
-        import_photo: !editing && !!p?.image_url,
     });
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
 
+        const payload = photoPayload(photos);
+
         if (editing) {
             // File uploads need POST + _method=PUT.
-            form.transform((data) => ({ ...data, _method: 'put' }));
+            form.transform((data) => ({ ...data, ...payload, _method: 'put' }));
             form.post(`/items/${item.id}`, { forceFormData: true });
         } else {
+            form.transform((data) => ({ ...data, ...payload }));
             form.post('/items', { forceFormData: true });
         }
     };
@@ -157,9 +167,13 @@ export default function ItemForm({
             }
 
             const fill = r.product;
-            setUndo({ data: { ...form.data }, preview, fullName, autoFill });
-
-            const takeOnlinePhoto = !preview && !!fill.image_url;
+            setUndo({
+                data: { ...form.data },
+                photos,
+                onlineImages,
+                fullName,
+                autoFill,
+            });
 
             form.setData((d) => ({
                 ...d,
@@ -171,16 +185,17 @@ export default function ItemForm({
                     ? String(fill.category_id)
                     : d.category_id,
                 notes: d.notes || fill.description || '',
-                import_photo: takeOnlinePhoto,
-                remove_photo: takeOnlinePhoto ? false : d.remove_photo,
             }));
 
             setFullName(fill.full_name);
-            setRemoteImage(fill.image_url);
-
-            if (takeOnlinePhoto && fill.image_url) {
-                setPreview(fill.image_url);
-            }
+            // Online photos become suggestions; existing photos are kept. No photos yet? Pre-pick the first.
+            setOnlineImages(fill.image_urls);
+            setPhotos((current) =>
+                current.filter((x) => x.kind !== 'o').length === 0 &&
+                fill.image_urls.length
+                    ? [onlinePhoto(fill.image_urls[0], 0)]
+                    : current.filter((x) => x.kind !== 'o'),
+            );
 
             setAutoFill({ source: r.source, category: fill.category });
         } catch (e) {
@@ -196,24 +211,11 @@ export default function ItemForm({
         }
 
         form.setData(undo.data);
-        setPreview(undo.preview);
+        setPhotos(undo.photos);
+        setOnlineImages(undo.onlineImages);
         setFullName(undo.fullName);
         setAutoFill(undo.autoFill);
         setUndo(null);
-    };
-
-    const applyOnlinePhoto = () => {
-        if (!remoteImage) {
-            return;
-        }
-
-        form.setData((d) => ({
-            ...d,
-            photo: null,
-            remove_photo: false,
-            import_photo: true,
-        }));
-        setPreview(remoteImage);
     };
 
     /**
@@ -298,8 +300,6 @@ export default function ItemForm({
             }
 
             const fill = r.product;
-            const takeOnlinePhoto =
-                !editing && !form.data.photo && !preview && !!fill.image_url;
             form.setData((d) => ({
                 ...d,
                 barcode: r.code,
@@ -310,13 +310,16 @@ export default function ItemForm({
                 category_id:
                     d.category_id ||
                     (fill.category_id ? String(fill.category_id) : ''),
-                import_photo: takeOnlinePhoto,
             }));
 
-            if (takeOnlinePhoto && fill.image_url) {
-                setRemoteImage(fill.image_url);
-                setPreview(fill.image_url);
-            }
+            setOnlineImages(fill.image_urls);
+            setPhotos((current) => {
+                const own = current.filter((x) => x.kind !== 'o');
+
+                return own.length === 0 && fill.image_urls.length
+                    ? [onlinePhoto(fill.image_urls[0], 0)]
+                    : own;
+            });
 
             setAutoFill({ source: r.source, category: fill.category });
 
@@ -654,84 +657,19 @@ export default function ItemForm({
                         </div>
                     </Panel>
 
-                    <Panel title="Photo">
-                        <div className="flex items-center gap-4 p-4">
-                            <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
-                                {preview ? (
-                                    <img
-                                        src={preview}
-                                        alt=""
-                                        className="size-full object-contain"
-                                    />
-                                ) : (
-                                    <ImageIcon className="size-6 text-muted-foreground" />
-                                )}
-                            </div>
-                            <div className="min-w-0 flex-1 space-y-2">
-                                <Input
-                                    id="photo"
-                                    type="file"
-                                    accept="image/*"
-                                    capture="environment"
-                                    onChange={(e) => {
-                                        const file =
-                                            e.target.files?.[0] ?? null;
-                                        form.setData((d) => ({
-                                            ...d,
-                                            photo: file,
-                                            remove_photo: false,
-                                            import_photo: false,
-                                        }));
-                                        setPreview(
-                                            file
-                                                ? URL.createObjectURL(file)
-                                                : (item?.photo_url ?? null),
-                                        );
-                                    }}
-                                />
-                                {form.data.import_photo &&
-                                    remoteImage &&
-                                    preview === remoteImage && (
-                                        <p className="text-xs text-muted-foreground">
-                                            Photo from the online result — it's
-                                            saved with the item.
-                                        </p>
-                                    )}
-                                {remoteImage && preview !== remoteImage && (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={applyOnlinePhoto}
-                                    >
-                                        <ImageDown /> Use online photo
-                                    </Button>
-                                )}
-                                {form.errors.photo && (
-                                    <p className="text-sm text-red-600">
-                                        {form.errors.photo}
-                                    </p>
-                                )}
-                            </div>
-                            {preview && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label="Remove photo"
-                                    onClick={() => {
-                                        form.setData((d) => ({
-                                            ...d,
-                                            photo: null,
-                                            remove_photo: true,
-                                            import_photo: false,
-                                        }));
-                                        setPreview(null);
-                                    }}
-                                >
-                                    <Trash2 />
-                                </Button>
-                            )}
+                    <Panel title="Photos">
+                        <div className="p-4">
+                            <PhotoManager
+                                value={photos}
+                                onChange={setPhotos}
+                                suggestions={onlineImages}
+                                error={
+                                    // Server errors for photos / photos.0 / photo_order aren't form fields.
+                                    Object.entries(
+                                        form.errors as Record<string, string>,
+                                    ).find(([k]) => k.startsWith('photo'))?.[1]
+                                }
+                            />
                         </div>
                     </Panel>
 

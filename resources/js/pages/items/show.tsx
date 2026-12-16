@@ -1,4 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 import {
     CalendarClock,
     ImageIcon,
@@ -37,6 +38,14 @@ export default function ItemShow({
     rentals?: Rental[];
     unitsOut?: number;
 }) {
+    // Up to 5 photos; older items may only have the single cover photo.
+    const gallery = item.photos?.length
+        ? item.photos
+        : item.photo_url
+          ? [{ id: 0, url: item.photo_url }]
+          : [];
+    const [shown, setShown] = useState(0);
+
     const url =
         typeof window !== 'undefined'
             ? `${window.location.origin}/items/${item.id}`
@@ -285,17 +294,37 @@ export default function ItemShow({
 
                     <div className="space-y-6">
                         <Panel>
-                            <div className="flex aspect-square items-center justify-center bg-muted">
-                                {item.photo_url ? (
+                            <div className="flex aspect-square items-center justify-center bg-white">
+                                {gallery[shown] ? (
                                     <img
-                                        src={item.photo_url}
+                                        src={gallery[shown].url}
                                         alt={item.name}
-                                        className="size-full object-cover"
+                                        className="size-full object-contain"
                                     />
                                 ) : (
                                     <ImageIcon className="size-10 text-muted-foreground" />
                                 )}
                             </div>
+                            {gallery.length > 1 && (
+                                <div className="flex gap-2 overflow-x-auto border-t p-2">
+                                    {gallery.map((ph, i) => (
+                                        <button
+                                            key={ph.id}
+                                            type="button"
+                                            onClick={() => setShown(i)}
+                                            aria-label={`Photo ${i + 1}`}
+                                            aria-pressed={i === shown}
+                                            className={`size-14 shrink-0 overflow-hidden rounded-md border-2 bg-white ${i === shown ? 'border-primary' : 'border-transparent'}`}
+                                        >
+                                            <img
+                                                src={ph.url}
+                                                alt=""
+                                                className="size-full object-contain"
+                                            />
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </Panel>
                         <Panel title="Label">
                             <div

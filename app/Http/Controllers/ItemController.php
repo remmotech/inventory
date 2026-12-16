@@ -5,10 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Item;
 use App\Models\Location;
+use App\Services\ItemPhotos;
 use App\Services\ProductLookup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -78,19 +78,11 @@ class ItemController extends Controller
         ]);
     }
 
-    public function store(Request $request, ProductLookup $lookup): RedirectResponse
+    public function store(Request $request, ItemPhotos $photos): RedirectResponse
     {
         $data = $this->validated($request);
-        $data['photo_path'] = $this->storePhoto($request);
-
-        // No photo uploaded but the scan found one online? Download it.
-        // We only use the image URL from our own cached lookup, never one sent by the browser.
-        if (! $data['photo_path'] && $request->boolean('import_photo') && ! empty($data['barcode'])) {
-            $imageUrl = $lookup->cachedOnly($data['barcode'])['product']['image_url'] ?? null;
-            $data['photo_path'] = $imageUrl ? $lookup->downloadImage($imageUrl) : null;
-        }
-
         $item = Item::create($data);
+        $photos->sync($item, $request);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "“{$item->name}” added."]);
 
@@ -99,7 +91,7 @@ class ItemController extends Controller
 
     public function show(Item $item): Response
     {
-        $item->load(['category:id,name,color', 'location', 'trackers']);
+        $item->load(['category:id,name,color', 'location', 'trackers', 'photos']);
 
         $rentals = $item->rentals()
             ->orderByRaw('returned_at is null desc')
@@ -117,38 +109,15 @@ class ItemController extends Controller
 
     public function edit(Item $item): Response
     {
-        return Inertia::render('items/form', $this->formOptions() + ['item' => $item]);
+        return Inertia::render('items/form', $this->formOptions() + ['item' => $item->load('photos')]);
     }
 
-    public function update(Request $request, Item $item, ProductLookup $lookup): RedirectResponse
+    public function update(Request $request, Item $item, ItemPhotos $photos): RedirectResponse
     {
         $data = $this->validated($request, $item);
 
-        if ($request->boolean('remove_photo') && $item->photo_path) {
-            Storage::disk('public')->delete($item->photo_path);
-            $data['photo_path'] = null;
-        }
-
-        if ($path = $this->storePhoto($request)) {
-            if ($item->photo_path) {
-                Storage::disk('public')->delete($item->photo_path);
-            }
-            $data['photo_path'] = $path;
-        }
-
-        // "Refresh info" chose the online photo: download it and replace the old one.
-        if (! $request->hasFile('photo') && $request->boolean('import_photo') && ! empty($data['barcode'])) {
-            $imageUrl = $lookup->cachedOnly($data['barcode'])['product']['image_url'] ?? null;
-
-            if ($imageUrl && ($path = $lookup->downloadImage($imageUrl))) {
-                if ($item->photo_path) {
-                    Storage::disk('public')->delete($item->photo_path);
-                }
-                $data['photo_path'] = $path;
-            }
-        }
-
         $item->update($data);
+        $photos->sync($item, $request);
 
         // Back above the threshold? Allow a future low-stock alert again.
         if (! $item->is_low_stock && $item->low_stock_alerted_at) {
@@ -160,11 +129,9 @@ class ItemController extends Controller
         return to_route('items.show', $item);
     }
 
-    public function destroy(Item $item): RedirectResponse
+    public function destroy(Item $item, ItemPhotos $photos): RedirectResponse
     {
-        if ($item->photo_path) {
-            Storage::disk('public')->delete($item->photo_path);
-        }
+        $photos->deleteAll($item);
 
         $item->delete();
 
@@ -219,20 +186,21 @@ class ItemController extends Controller
             'purchase_date' => ['nullable', 'date'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:5000'],
-            'photo' => ['nullable', 'image', 'max:5120'],
-            'remove_photo' => ['nullable', 'boolean'],
-            'import_photo' => ['nullable', 'boolean'],
+            // Photos: see App\Services\ItemPhotos for how photo_order works.
+            'photos_submitted' => ['nullable', 'boolean'],
+            'photos' => ['nullable', 'array', 'max:5'],
+            'photos.*' => ['image', 'max:10240'],
+            'photo_order' => ['nullable', 'array', 'max:5'],
+            'photo_order.*' => ['string', 'regex:/^[eno]:\d+$/'],
         ], [
+            'photos.*.image' => 'Each photo must be an image.',
+            'photos.*.max' => 'Each photo must be under 10 MB.',
+            'photos.max' => 'Up to 5 photos per item.',
             'barcode.unique' => 'Another item already has this barcode.',
         ]);
 
-        unset($data['photo'], $data['remove_photo'], $data['import_photo']);
+        unset($data['photos_submitted'], $data['photos'], $data['photo_order']);
 
         return $data;
-    }
-
-    private function storePhoto(Request $request): ?string
-    {
-        return $request->hasFile('photo') ? $request->file('photo')->store('items', 'public') : null;
     }
 }
