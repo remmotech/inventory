@@ -33,4 +33,13 @@ return [
         'markup_percent' => (float) env('INVENTORY_MARKUP_PERCENT', 13),
         'tax_percent' => (float) env('INVENTORY_SALES_TAX_PERCENT', 8.875),
     ],
+
+    'trackers' => [
+        // A battery reading synced from the tag counts for this many days;
+        // after that the app goes back to its estimate from the opened date.
+        'synced_valid_days' => (int) env('INVENTORY_TRACKER_SYNC_VALID_DAYS', 60),
+
+        // Warn when no phone has seen a synced tag for this many days (0 = off).
+        'not_seen_days' => (int) env('INVENTORY_TRACKER_NOT_SEEN_DAYS', 30),
+    ],
 ];

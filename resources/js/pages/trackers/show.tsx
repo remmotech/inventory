@@ -9,9 +9,24 @@ import {
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
 import { Button } from '@/components/ui/button';
+import {
+    BatterySourceTag,
+    LastSeenTag,
+    PlacementTag,
+    syncedLevelText,
+    timeAgo,
+} from '@/components/inventory/tracker-bits';
 import type { Tracker } from '@/types';
 
-export default function TrackerShow({ tracker }: { tracker: Tracker }) {
+export default function TrackerShow({
+    tracker,
+    notSeenDays,
+    syncedValidDays,
+}: {
+    tracker: Tracker;
+    notSeenDays: number;
+    syncedValidDays: number;
+}) {
     const destroy = () => {
         if (
             confirm(
@@ -50,7 +65,17 @@ export default function TrackerShow({ tracker }: { tracker: Tracker }) {
             <PageShell className="max-w-4xl">
                 <PageHeader
                     title={tracker.label}
-                    description={<LevelBadge level={tracker.battery_level} />}
+                    description={
+                        <span className="flex flex-wrap items-center gap-1.5">
+                            <LevelBadge level={tracker.battery_level} />
+                            <PlacementTag tracker={tracker} />
+                            <BatterySourceTag tracker={tracker} />
+                            <LastSeenTag
+                                tracker={tracker}
+                                notSeenDays={notSeenDays}
+                            />
+                        </span>
+                    }
                     actions={
                         <>
                             <ReplaceBatteryDialog
@@ -75,7 +100,66 @@ export default function TrackerShow({ tracker }: { tracker: Tracker }) {
                     }
                 />
 
-                <Panel title="Battery">
+                {tracker.is_synced && (
+                    <Panel
+                        title="From SmartThings"
+                        action={
+                            <span className="text-xs text-muted-foreground">
+                                Pulled {timeAgo(tracker.synced_at)}
+                            </span>
+                        }
+                    >
+                        <div className="grid gap-4 p-4 sm:grid-cols-3">
+                            <div>
+                                <p className="text-sm text-muted-foreground">
+                                    Battery the tag reports
+                                </p>
+                                <p className="text-lg font-medium">
+                                    {syncedLevelText(
+                                        tracker.synced_battery_level,
+                                    )}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    {tracker.synced_battery_at
+                                        ? `Reported ${timeAgo(tracker.synced_battery_at)} (${formatDate(tracker.synced_battery_at)})`
+                                        : 'No reading yet — a phone has to be near the tag'}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-sm text-muted-foreground">
+                                    Last seen by a phone
+                                </p>
+                                <p className="text-lg font-medium">
+                                    {timeAgo(tracker.last_seen_at)}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                    {formatDate(tracker.last_seen_at)}
+                                </p>
+                            </div>
+                            <div>
+                                <p className="text-sm text-muted-foreground">
+                                    Name in SmartThings
+                                </p>
+                                <p className="text-lg font-medium">
+                                    {tracker.smartthings_label ?? '—'}
+                                </p>
+                            </div>
+                            <p className="text-xs text-muted-foreground sm:col-span-3">
+                                {tracker.battery_source === 'synced'
+                                    ? 'The status above uses this reading.'
+                                    : `This reading isn’t used: it’s older than ${syncedValidDays} days or from before the last battery change, so the status uses the estimate below.`}
+                            </p>
+                        </div>
+                    </Panel>
+                )}
+
+                <Panel
+                    title={
+                        tracker.battery_source === 'synced'
+                            ? 'Estimate from the opened date (for reference)'
+                            : 'Battery (estimated from the opened date)'
+                    }
+                >
                     <div className="grid gap-6 p-4 sm:grid-cols-3">
                         <div>
                             <p className="text-sm text-muted-foreground">
@@ -103,8 +187,9 @@ export default function TrackerShow({ tracker }: { tracker: Tracker }) {
                             <BatteryBar tracker={tracker} className="h-3" />
                             {tracker.battery_percent !== null && (
                                 <p className="mt-1.5 text-xs text-muted-foreground">
-                                    ~{tracker.battery_percent}% of expected life
-                                    left (estimated from the date only)
+                                    {tracker.battery_source === 'synced'
+                                        ? 'Bar shows the level the tag reported.'
+                                        : `~${tracker.battery_percent}% of expected life left (estimated from the date only)`}
                                 </p>
                             )}
                         </div>

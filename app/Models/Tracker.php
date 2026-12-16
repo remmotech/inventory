@@ -31,7 +31,21 @@ class Tracker extends Model
         'battery_opened_at', 'battery_life_days', 'warn_days_before', 'notes',
     ];
 
-    protected $appends = ['battery_due_at', 'days_left', 'battery_level', 'battery_percent'];
+    /** Readings the tag itself reported (SmartThings), mapped to our levels. */
+    public const SYNCED_LEVELS = [
+        'FULL' => self::LEVEL_OK,
+        'HIGH' => self::LEVEL_OK,
+        'MEDIUM' => self::LEVEL_OK,
+        'LOW' => self::LEVEL_DUE_SOON,
+        'VERY_LOW' => self::LEVEL_OVERDUE,
+        'CRITICAL' => self::LEVEL_OVERDUE,
+        'EMPTY' => self::LEVEL_OVERDUE,
+    ];
+
+    protected $appends = [
+        'battery_due_at', 'days_left', 'battery_level', 'battery_percent',
+        'estimated_level', 'battery_source', 'is_synced',
+    ];
 
     protected function casts(): array
     {
@@ -40,6 +54,9 @@ class Tracker extends Model
             'battery_life_days' => 'integer',
             'warn_days_before' => 'integer',
             'last_alerted_at' => 'datetime',
+            'synced_battery_at' => 'datetime',
+            'last_seen_at' => 'datetime',
+            'synced_at' => 'datetime',
         ];
     }
 
@@ -73,7 +90,51 @@ class Tracker extends Model
         return $due ? (int) Carbon::today()->diffInDays($due->startOfDay(), false) : null;
     }
 
+    public function getIsSyncedAttribute(): bool
+    {
+        return $this->smartthings_device_id !== null;
+    }
+
+    /**
+     * Is the tag's own battery reading usable? Only if it was reported after the
+     * last battery change and isn't too old (config inventory.trackers.synced_valid_days).
+     */
+    public function hasUsableSyncedReading(): bool
+    {
+        if (! $this->synced_battery_level || ! $this->synced_battery_at
+            || ! array_key_exists(strtoupper($this->synced_battery_level), self::SYNCED_LEVELS)) {
+            return false;
+        }
+
+        if ($this->battery_opened_at && $this->synced_battery_at->lt($this->battery_opened_at->toImmutable()->startOfDay())) {
+            return false; // reading is from the old battery
+        }
+
+        return $this->synced_battery_at->gte(now()->subDays((int) config('inventory.trackers.synced_valid_days', 60)));
+    }
+
+    /** "synced" = level comes from the tag's own reading, "estimate" = from the opened date. */
+    public function getBatterySourceAttribute(): string
+    {
+        return match (true) {
+            $this->hasUsableSyncedReading() => 'synced',
+            $this->battery_opened_at !== null => 'estimate',
+            default => 'none',
+        };
+    }
+
+    /** Level from the tag's reading when we have a recent one, otherwise our estimate. */
     public function getBatteryLevelAttribute(): string
+    {
+        if ($this->hasUsableSyncedReading()) {
+            return self::SYNCED_LEVELS[strtoupper($this->synced_battery_level)];
+        }
+
+        return $this->estimated_level;
+    }
+
+    /** Level counted from the opened date and expected life. */
+    public function getEstimatedLevelAttribute(): string
     {
         $days = $this->days_left;
 
@@ -85,9 +146,15 @@ class Tracker extends Model
         };
     }
 
-    /** Estimated remaining life as 0–100, based purely on elapsed time. */
+    /** Rough 0–100 for the bar: from the tag's reading if usable, else from elapsed time. */
     public function getBatteryPercentAttribute(): ?int
     {
+        if ($this->hasUsableSyncedReading()) {
+            return match (strtoupper($this->synced_battery_level)) {
+                'FULL' => 100, 'HIGH' => 80, 'MEDIUM' => 50, 'LOW' => 20, 'VERY_LOW' => 8, default => 0,
+            };
+        }
+
         if ($this->days_left === null || $this->battery_life_days < 1) {
             return null;
         }

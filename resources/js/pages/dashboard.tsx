@@ -15,11 +15,8 @@ import {
     LevelBadge,
     StatusBadge,
 } from '@/components/inventory/badges';
-import {
-    BatteryBar,
-    daysText,
-    formatDate,
-} from '@/components/inventory/battery';
+import { BatteryBar, formatDate } from '@/components/inventory/battery';
+import { batteryText } from '@/components/inventory/tracker-bits';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { RentalRow } from '@/components/inventory/rental-row';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
@@ -175,7 +172,7 @@ export default function Dashboard({
                                 <div className="flex-1">
                                     <BatteryBar tracker={t} className="h-2.5" />
                                     <p className="mt-1 text-xs text-muted-foreground">
-                                        {daysText(t.days_left)}
+                                        {batteryText(t)}
                                     </p>
                                 </div>
                                 <ReplaceBatteryDialog tracker={t} />

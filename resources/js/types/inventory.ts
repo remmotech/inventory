@@ -30,7 +30,21 @@ export type Tracker = {
     model: string;
     identifier: string | null;
     item_id: number | null;
-    item?: { id: number; name: string } | null;
+    item?: {
+        id: number;
+        name: string;
+        status?: string;
+        rentals?: { id: number; customer_name: string; due_at: string }[];
+    } | null;
+    smartthings_device_id: string | null;
+    smartthings_label: string | null;
+    synced_battery_level: string | null;
+    synced_battery_at: string | null;
+    last_seen_at: string | null;
+    synced_at: string | null;
+    is_synced: boolean;
+    battery_source: 'synced' | 'estimate' | 'none';
+    estimated_level: BatteryLevel;
     battery_type: string;
     battery_opened_at: string | null;
     battery_life_days: number;

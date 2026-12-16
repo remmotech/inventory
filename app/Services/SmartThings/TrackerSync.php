@@ -1,0 +1,168 @@
+<?php
+
+namespace App\Services\SmartThings;
+
+use App\Models\Tracker;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+/**
+ * Pulls SmartTags from SmartThings with a token the user pastes in.
+ * The token is used for this one request and never stored or logged.
+ *
+ * Existing trackers are matched by SmartThings device id, then by serial number;
+ * tags we don't have yet are added. Only the battery reading, last-seen time and
+ * names are saved — never the tag's encryption keys.
+ */
+class TrackerSync
+{
+    private const API = 'https://api.smartthings.com/v1/';
+
+    private const MAX_PAGES = 20;
+
+    /** @return array{created: list<string>, updated: list<string>, total: int} */
+    public function run(string $token): array
+    {
+        $created = $updated = [];
+
+        foreach ($this->tags($token) as $device) {
+            $deviceId = (string) $device['deviceId'];
+            $meta = $device['bleD2D']['metadata'] ?? [];
+            $serial = $device['bleD2D']['identifier'] ?? null;
+            $stName = trim((string) ($device['label'] ?? '')) ?: trim((string) ($device['name'] ?? 'SmartTag'));
+
+            $tracker = Tracker::where('smartthings_device_id', $deviceId)->first()
+                ?? ($serial ? Tracker::whereNull('smartthings_device_id')->where('identifier', $serial)->first() : null);
+            $isNew = $tracker === null;
+
+            $tracker ??= new Tracker([
+                'label' => $stName,
+                'model' => 'Galaxy SmartTag',
+                'battery_type' => 'CR2032',
+                'battery_life_days' => 365,
+                'warn_days_before' => 30,
+            ]);
+
+            $battery = $meta['battery'] ?? null;
+            $seen = $meta['lastKnownConnection']['updated'] ?? null;
+
+            $tracker->forceFill([
+                'smartthings_device_id' => $deviceId,
+                'smartthings_label' => $stName,
+                'identifier' => $tracker->identifier ?: $serial,
+                'last_seen_at' => $this->time($seen) ?? $tracker->last_seen_at,
+                'synced_at' => now(),
+            ]);
+
+            // Tags only report a battery level when a phone was near them recently;
+            // keep the previous reading when this sync has none.
+            if (is_array($battery) && ! empty($battery['level'])) {
+                $tracker->forceFill([
+                    'synced_battery_level' => strtoupper((string) $battery['level']),
+                    'synced_battery_at' => $this->time($battery['updated'] ?? null) ?? now(),
+                ]);
+            }
+
+            $tracker->save();
+
+            if ($isNew) {
+                $created[] = $tracker->label;
+            } else {
+                $updated[] = $tracker->label;
+            }
+        }
+
+        Cache::forever('smartthings-last-sync', now()->toIso8601String());
+
+        return ['created' => $created, 'updated' => $updated, 'total' => count($created) + count($updated)];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function tags(string $token): array
+    {
+        $tags = [];
+        $url = self::API.'devices';
+        $pages = 0;
+
+        while ($url && $pages++ < self::MAX_PAGES) {
+            $res = $this->get($token, $url);
+
+            foreach ($res->json('items') ?? [] as $device) {
+                if ($this->isTag($device)) {
+                    $tags[] = $device;
+                }
+            }
+
+            $next = $res->json('_links.next.href');
+            // Only ever send the token to SmartThings itself.
+            $url = is_string($next) && str_starts_with($next, self::API) ? $next : null;
+        }
+
+        return $tags;
+    }
+
+    /** @param  array<string, mixed>  $device */
+    private function isTag(array $device): bool
+    {
+        if (empty($device['deviceId'])) {
+            return false;
+        }
+
+        if (($device['type'] ?? null) === 'BLE_D2D' && isset($device['bleD2D'])) {
+            return true;
+        }
+
+        foreach ($device['components'] ?? [] as $component) {
+            foreach ($component['categories'] ?? [] as $category) {
+                if (($category['name'] ?? null) === 'BluetoothTracker') {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private function get(string $token, string $url): Response
+    {
+        try {
+            $res = Http::withToken($token)->acceptJson()->timeout(20)->connectTimeout(10)->get($url);
+        } catch (ConnectionException) {
+            throw new RuntimeException('Could not reach SmartThings. Check the internet connection and try again.');
+        }
+
+        if ($res->successful()) {
+            return $res;
+        }
+
+        throw new RuntimeException(match ($res->status()) {
+            401 => 'SmartThings didn’t accept that token — it may have expired (tokens last 24 hours). Make a new one and paste it again.',
+            403 => 'That token can’t read devices. When you make the token, tick “Devices → See all devices” (r:devices:*).',
+            429 => 'SmartThings is limiting requests right now.'.($this->retryText($res) ?? ' Try again in a minute.'),
+            default => 'SmartThings answered with error '.$res->status().'. Try again in a minute.',
+        });
+    }
+
+    private function retryText(Response $res): ?string
+    {
+        $after = $res->header('Retry-After');
+
+        return is_numeric($after) ? ' Try again after '.now()->addSeconds((int) $after)->format('g:i A T').'.' : null;
+    }
+
+    /** SmartThings sends seconds or milliseconds since 1970. */
+    private function time(mixed $value): ?CarbonImmutable
+    {
+        if (! is_numeric($value) || (int) $value <= 0) {
+            return null;
+        }
+
+        $ts = (int) $value > 100_000_000_000 ? intdiv((int) $value, 1000) : (int) $value;
+
+        return CarbonImmutable::createFromTimestamp($ts);
+    }
+}

@@ -50,6 +50,7 @@ export default function TrackerForm({
         battery_life_days: String(tracker?.battery_life_days ?? 365),
         warn_days_before: String(tracker?.warn_days_before ?? 30),
         notes: tracker?.notes ?? '',
+        unlink_smartthings: false,
     });
 
     const submit = (e: React.FormEvent) => {
@@ -137,13 +138,16 @@ export default function TrackerForm({
                                 label="Attached to item"
                                 htmlFor="item_id"
                                 error={form.errors.item_id}
+                                hint="Leave as “spare” if the tag is sitting in inventory, not on anything."
                             >
                                 <NativeSelect
                                     id="item_id"
                                     value={form.data.item_id}
                                     onChange={set('item_id')}
                                 >
-                                    <option value="">— Not attached —</option>
+                                    <option value="">
+                                        — Spare (in inventory) —
+                                    </option>
                                     {items.map((i) => (
                                         <option key={i.id} value={i.id}>
                                             {i.name}
@@ -242,6 +246,43 @@ export default function TrackerForm({
                             </div>
                         )}
                     </Panel>
+
+                    {tracker?.is_synced && (
+                        <Panel title="SmartThings">
+                            <div className="space-y-3 p-4 text-sm">
+                                <p className="text-muted-foreground">
+                                    Linked to “
+                                    {tracker.smartthings_label ?? 'SmartTag'}”
+                                    in SmartThings. Syncing updates its battery
+                                    and last-seen time; your label, item and
+                                    notes here are kept.
+                                </p>
+                                <label className="flex items-start gap-2">
+                                    <input
+                                        type="checkbox"
+                                        className="mt-0.5 size-4"
+                                        checked={form.data.unlink_smartthings}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'unlink_smartthings',
+                                                e.target.checked,
+                                            )
+                                        }
+                                    />
+                                    <span>
+                                        Unlink from SmartThings
+                                        <span className="block text-xs text-muted-foreground">
+                                            Clears the synced battery and
+                                            last-seen data. A later sync links
+                                            it again by its serial number — to
+                                            stop syncing a tag for good, remove
+                                            it from SmartThings.
+                                        </span>
+                                    </span>
+                                </label>
+                            </div>
+                        </Panel>
+                    )}
 
                     <Panel title="Notes">
                         <div className="p-4">

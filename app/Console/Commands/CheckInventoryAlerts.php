@@ -88,9 +88,12 @@ class CheckInventoryAlerts extends Command
             }
 
             $days = $tracker->days_left;
-            $detail = $level === Tracker::LEVEL_OVERDUE
+            $detail = $tracker->battery_source === 'synced'
+                ? 'the tag reports its battery is '.str_replace('_', ' ', strtolower($tracker->synced_battery_level))
+                    .' (as of '.$tracker->synced_battery_at->format('M j').')'
+                : ($level === Tracker::LEVEL_OVERDUE
                 ? 'battery overdue by '.abs($days).' '.str('day')->plural(abs($days))." (due {$tracker->battery_due_at})"
-                : "battery due in {$days} ".str('day')->plural($days)." ({$tracker->battery_due_at})";
+                : "battery due in {$days} ".str('day')->plural($days)." ({$tracker->battery_due_at})");
 
             $lines[] = [
                 'kind' => 'battery',
