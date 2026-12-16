@@ -55,6 +55,9 @@ export default function ItemForm({
             ? { source: prefill?.source ?? null, category: p.category ?? null }
             : null,
     );
+    const [fullName, setFullName] = useState<string | null>(
+        p?.full_name ?? null,
+    );
     const [remoteImage, setRemoteImage] = useState<string | null>(
         p?.image_url ?? null,
     );
@@ -159,6 +162,10 @@ export default function ItemForm({
             }
 
             setAutoFill({ source: r.source, category: fill.category });
+
+            if (!form.data.name) {
+                setFullName(fill.full_name);
+            }
         } catch (e) {
             setScanNote(e instanceof Error ? e.message : 'Lookup failed.');
         } finally {
@@ -239,6 +246,28 @@ export default function ItemForm({
                                 htmlFor="name"
                                 error={form.errors.name}
                                 className="sm:col-span-2"
+                                hint={
+                                    fullName && fullName !== form.data.name ? (
+                                        <>
+                                            Shortened from the online name.{' '}
+                                            <button
+                                                type="button"
+                                                className="underline"
+                                                onClick={() =>
+                                                    form.setData(
+                                                        'name',
+                                                        fullName.slice(0, 255),
+                                                    )
+                                                }
+                                            >
+                                                Use full name
+                                            </button>
+                                            <span className="mt-1 line-clamp-2 block">
+                                                “{fullName}”
+                                            </span>
+                                        </>
+                                    ) : undefined
+                                }
                             >
                                 <Input
                                     id="name"

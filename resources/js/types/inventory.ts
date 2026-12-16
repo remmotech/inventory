@@ -101,7 +101,10 @@ export type AppNotification = {
 };
 
 export type LookupProduct = {
+    /** Shortened name (what goes in the Name field). */
     name: string | null;
+    /** The full title as the online source had it. */
+    full_name: string | null;
     brand: string | null;
     model_number: string | null;
     description: string | null;

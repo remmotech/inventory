@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Category;
 use App\Models\Item;
+use App\Support\ProductName;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -34,7 +35,7 @@ class ProductLookup
      *     existing: array{id: int, name: string, quantity: int, url: string}|null,
      *     found: bool,
      *     source: string|null,
-     *     product: array{name: ?string, brand: ?string, model_number: ?string, description: ?string, image_url: ?string, category: ?string, category_id: ?int, link: ?string},
+     *     product: array{name: ?string, full_name: ?string, brand: ?string, model_number: ?string, description: ?string, image_url: ?string, category: ?string, category_id: ?int, link: ?string},
      *     message: string|null
      * }
      */
@@ -66,7 +67,7 @@ class ProductLookup
         if ($online && ($online['found'] ?? false)) {
             $result['found'] = true;
             $result['source'] = $online['source'];
-            $result['product'] = array_merge($this->emptyProduct(), $online['product']);
+            $result['product'] = $this->withShortName(array_merge($this->emptyProduct(), $online['product']));
         } elseif ($online && isset($online['message'])) {
             $result['message'] = $online['message'];
         }
@@ -95,7 +96,7 @@ class ProductLookup
             return null;
         }
 
-        $product = array_merge($this->emptyProduct(), $hit['product']);
+        $product = $this->withShortName(array_merge($this->emptyProduct(), $hit['product']));
         $product['category_id'] = $this->matchCategory($product['category']);
 
         return ['source' => $hit['source'], 'product' => $product];
@@ -469,6 +470,28 @@ class ProductLookup
         return $last ? $this->clean(Str::after($last, ':')) : null;
     }
 
+    /**
+     * Online titles are often 20+ words of keywords. Keep a short name and the full one.
+     *
+     * @param  array<string, mixed>  $product
+     * @return array<string, mixed>
+     */
+    private function withShortName(array $product): array
+    {
+        $full = $product['name'] ?? null;
+        $short = ProductName::shorten($full, $product['brand'] ?? null);
+
+        $product['full_name'] = $full;
+        $product['name'] = $short ?? $full;
+
+        // Nothing else describes it? Keep the full title in the notes so no detail is lost.
+        if (empty($product['description']) && $full && $short !== $full) {
+            $product['description'] = $full;
+        }
+
+        return $product;
+    }
+
     /** Find one of your categories whose name matches the suggested one. */
     private function matchCategory(?string $suggested): ?int
     {
@@ -503,7 +526,7 @@ class ProductLookup
     private function emptyProduct(): array
     {
         return [
-            'name' => null, 'brand' => null, 'model_number' => null, 'description' => null,
+            'name' => null, 'full_name' => null, 'brand' => null, 'model_number' => null, 'description' => null,
             'image_url' => null, 'category' => null, 'category_id' => null, 'link' => null,
         ];
     }

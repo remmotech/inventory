@@ -9,7 +9,7 @@ import {
     RotateCcw,
     SearchX,
 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pill } from '@/components/inventory/badges';
 import { PageShell, Panel } from '@/components/inventory/page';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
@@ -25,6 +25,26 @@ type Phase =
 export default function ScanPage() {
     const [phase, setPhase] = useState<Phase>({ step: 'scanning' });
     const [added, setAdded] = useState<string | null>(null);
+    const resultRef = useRef<HTMLDivElement>(null);
+
+    // After a scan, bring the result into view (the camera shrinks to a strip).
+    useEffect(() => {
+        if (phase.step === 'scanning') {
+            // Back to the camera: bring it into view again.
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+
+            return;
+        }
+
+        const t = window.setTimeout(() => {
+            resultRef.current?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+            });
+        }, 50);
+
+        return () => window.clearTimeout(t);
+    }, [phase.step]);
 
     const handleCode = useCallback(async (code: string) => {
         setAdded(null);
@@ -87,51 +107,55 @@ export default function ScanPage() {
                     paused={phase.step !== 'scanning'}
                 />
 
-                {phase.step === 'looking' && (
-                    <Panel>
-                        <div className="flex items-center gap-3 p-4 text-sm">
-                            <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                            <div className="min-w-0">
-                                <p className="font-medium">Looking it up…</p>
-                                <p className="truncate font-mono text-xs text-muted-foreground">
-                                    {phase.code}
-                                </p>
+                <div ref={resultRef} className="scroll-mt-20 space-y-4">
+                    {phase.step === 'looking' && (
+                        <Panel>
+                            <div className="flex items-center gap-3 p-4 text-sm">
+                                <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                                <div className="min-w-0">
+                                    <p className="font-medium">
+                                        Looking it up…
+                                    </p>
+                                    <p className="truncate font-mono text-xs text-muted-foreground">
+                                        {phase.code}
+                                    </p>
+                                </div>
                             </div>
-                        </div>
-                    </Panel>
-                )}
+                        </Panel>
+                    )}
 
-                {phase.step === 'error' && (
-                    <Panel>
-                        <div className="space-y-3 p-4">
-                            <p className="text-sm">{phase.message}</p>
-                            <div className="grid grid-cols-2 gap-2">
-                                <Button
-                                    variant="outline"
-                                    className="h-11"
-                                    onClick={again}
-                                >
-                                    <RotateCcw /> Scan again
-                                </Button>
-                                <Button className="h-11" asChild>
-                                    <Link
-                                        href={`/items/create?barcode=${encodeURIComponent(phase.code)}`}
+                    {phase.step === 'error' && (
+                        <Panel>
+                            <div className="space-y-3 p-4">
+                                <p className="text-sm">{phase.message}</p>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <Button
+                                        variant="outline"
+                                        className="h-11"
+                                        onClick={again}
                                     >
-                                        <Plus /> Add manually
-                                    </Link>
-                                </Button>
+                                        <RotateCcw /> Scan again
+                                    </Button>
+                                    <Button className="h-11" asChild>
+                                        <Link
+                                            href={`/items/create?barcode=${encodeURIComponent(phase.code)}`}
+                                        >
+                                            <Plus /> Add manually
+                                        </Link>
+                                    </Button>
+                                </div>
                             </div>
-                        </div>
-                    </Panel>
-                )}
+                        </Panel>
+                    )}
 
-                {phase.step === 'result' && (
-                    <ResultCard
-                        result={phase.result}
-                        onAgain={again}
-                        onAddOne={addOne}
-                    />
-                )}
+                    {phase.step === 'result' && (
+                        <ResultCard
+                            result={phase.result}
+                            onAgain={again}
+                            onAddOne={addOne}
+                        />
+                    )}
+                </div>
             </PageShell>
         </>
     );
@@ -208,9 +232,14 @@ function ResultCard({
                             <Pill color="blue">
                                 Found online · {result.source}
                             </Pill>
-                            <p className="leading-snug font-semibold">
+                            <p className="text-lg leading-snug font-semibold">
                                 {p.name}
                             </p>
+                            {p.full_name && p.full_name !== p.name && (
+                                <p className="line-clamp-2 text-xs text-muted-foreground">
+                                    Full name: {p.full_name}
+                                </p>
+                            )}
                             <p className="text-sm text-muted-foreground">
                                 {[p.brand, p.model_number]
                                     .filter(Boolean)

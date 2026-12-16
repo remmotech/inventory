@@ -13,8 +13,40 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { LookupResult } from '@/types';
 
-/** Product barcodes, QR codes and the common warehouse 1D/2D codes. */
-const FORMATS = [
+/*
+ * How scanning works
+ * ------------------
+ * There is no "right moment": the camera streams video, and every frame the
+ * decoder is free, we copy the part of the picture inside the aiming box to a
+ * canvas at full camera resolution and try to read a code from it. Every few
+ * frames we also try the whole picture, in case the code is outside the box.
+ * The first valid read wins (codes without a built-in checksum must be read
+ * twice in a row, so a blurry frame can't produce a wrong number).
+ *
+ * Decoders:
+ *  - Android Chrome has a built-in, very fast barcode reader (BarcodeDetector) — used when present.
+ *  - Everywhere else (iPhone, desktop) we use ZXing compiled to WebAssembly, tuned for hard images.
+ */
+
+type Hit = { text: string; format: string };
+type Decoder = (
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+) => Promise<Hit | null>;
+
+const ZXING_FORMATS = [
+    'QRCode',
+    'EAN13',
+    'EAN8',
+    'UPCA',
+    'UPCE',
+    'Code128',
+    'Code39',
+    'Code93',
+    'ITF',
+    'DataMatrix',
+] as const;
+const NATIVE_FORMATS = [
     'qr_code',
     'ean_13',
     'ean_8',
@@ -25,36 +57,94 @@ const FORMATS = [
     'code_93',
     'itf',
     'data_matrix',
-] as const;
+];
 
-type Detector = {
-    detect: (source: ImageBitmapSource) => Promise<{ rawValue: string }[]>;
+/** Formats with no mandatory check digit — require two identical reads. */
+const NEEDS_CONFIRM = /code_?39|code_?93|itf/i;
+
+type NativeDetector = {
+    detect: (
+        src: CanvasImageSource,
+    ) => Promise<{ rawValue: string; format: string }[]>;
+};
+type NativeDetectorCtor = {
+    new (opts: { formats: string[] }): NativeDetector;
+    getSupportedFormats?: () => Promise<string[]>;
 };
 
-let detectorPromise: Promise<Detector> | null = null;
+let decoderPromise: Promise<Decoder> | null = null;
 
-/**
- * Loads the decoder once. It runs in the browser (WebAssembly), so scanning
- * works the same on iPhone, Android and desktop, and the .wasm file is served
- * by this app rather than a CDN.
- */
-function getDetector(): Promise<Detector> {
-    if (!detectorPromise) {
-        detectorPromise = import('barcode-detector/ponyfill').then(
-            ({ BarcodeDetector, prepareZXingModule }) => {
-                prepareZXingModule({
-                    overrides: {
-                        locateFile: (path: string, prefix: string) =>
-                            path.endsWith('.wasm') ? wasmUrl : prefix + path,
-                    },
+function getDecoder(): Promise<Decoder> {
+    if (!decoderPromise) {
+        decoderPromise = (async () => {
+            // 1) Native detector (Android Chrome). Only if it supports the retail codes.
+            const Native = (
+                window as unknown as { BarcodeDetector?: NativeDetectorCtor }
+            ).BarcodeDetector;
+
+            if (Native) {
+                try {
+                    const supported =
+                        (await Native.getSupportedFormats?.()) ?? [];
+                    const formats = NATIVE_FORMATS.filter((f) =>
+                        supported.includes(f),
+                    );
+
+                    if (
+                        formats.includes('ean_13') &&
+                        formats.includes('qr_code')
+                    ) {
+                        const detector = new Native({ formats });
+
+                        return async (canvas) => {
+                            const found = await detector.detect(canvas);
+
+                            return found[0]?.rawValue
+                                ? {
+                                      text: found[0].rawValue,
+                                      format: found[0].format,
+                                  }
+                                : null;
+                        };
+                    }
+                } catch {
+                    // fall through to ZXing
+                }
+            }
+
+            // 2) ZXing (WebAssembly), served by this app — no CDN.
+            const { readBarcodes, prepareZXingModule } =
+                await import('zxing-wasm/reader');
+            prepareZXingModule({
+                overrides: {
+                    locateFile: (path: string, prefix: string) =>
+                        path.endsWith('.wasm') ? wasmUrl : prefix + path,
+                },
+            });
+
+            return async (canvas, ctx) => {
+                const image = ctx.getImageData(
+                    0,
+                    0,
+                    canvas.width,
+                    canvas.height,
+                );
+                const results = await readBarcodes(image, {
+                    formats: [...ZXING_FORMATS],
+                    tryHarder: true,
+                    tryRotate: true,
+                    tryInvert: false,
+                    tryDownscale: true,
+                    maxNumberOfSymbols: 1,
                 });
+                const r = results.find((x) => x.isValid && x.text);
 
-                return new BarcodeDetector({ formats: [...FORMATS] });
-            },
-        );
+                return r ? { text: r.text, format: String(r.format) } : null;
+            };
+        })();
     }
 
-    return detectorPromise;
+    return decoderPromise;
 }
 
 export async function lookupCode(code: string): Promise<LookupResult> {
@@ -85,10 +175,15 @@ type CameraState =
     | 'unavailable'
     | 'off';
 
-/**
- * Camera view that reports the first code it reads.
- * Also offers: take a photo (works without HTTPS), and type / USB scanner input.
- */
+type TrackCaps = MediaTrackCapabilities & {
+    torch?: boolean;
+    zoom?: { min: number; max: number; step?: number };
+    focusMode?: string[];
+};
+
+/** Longest side of the full-frame fallback image (keeps decoding fast). */
+const FULL_FRAME_MAX = 1280;
+
 export function Scanner({
     onCode,
     paused = false,
@@ -99,11 +194,21 @@ export function Scanner({
     className?: string;
 }) {
     const videoRef = useRef<HTMLVideoElement>(null);
+    const aimRef = useRef<HTMLDivElement>(null);
     const streamRef = useRef<MediaStream | null>(null);
     const fileRef = useRef<HTMLInputElement>(null);
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const onCodeRef = useRef(onCode);
+
     const [state, setState] = useState<CameraState>('starting');
     const [torch, setTorch] = useState<boolean | null>(null);
+    const [zoom, setZoom] = useState<{
+        value: number;
+        min: number;
+        max: number;
+    } | null>(null);
+    const [hint, setHint] = useState(false);
+    const [flash, setFlash] = useState(false);
     const [manual, setManual] = useState('');
     const [showManual, setShowManual] = useState(false);
     const [photoBusy, setPhotoBusy] = useState(false);
@@ -120,7 +225,9 @@ export function Scanner({
             return;
         }
 
-        navigator.vibrate?.(60);
+        navigator.vibrate?.(80);
+        setFlash(true);
+        window.setTimeout(() => setFlash(false), 400);
         onCodeRef.current(value);
     }, []);
 
@@ -128,9 +235,10 @@ export function Scanner({
         streamRef.current?.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
         setTorch(null);
+        setZoom(null);
     }, []);
 
-    // Start/stop the camera.
+    // Start / stop the camera.
     useEffect(() => {
         if (paused) {
             stop();
@@ -153,14 +261,18 @@ export function Scanner({
 
         let cancelled = false;
         setState('starting');
+        setHint(false);
+        void getDecoder(); // start loading the decoder while the camera warms up
 
         navigator.mediaDevices
             .getUserMedia({
                 audio: false,
                 video: {
                     facingMode: { ideal: 'environment' },
-                    width: { ideal: 1280 },
-                    height: { ideal: 720 },
+                    // High resolution = more pixels per barcode line = far better reads.
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 },
+                    frameRate: { ideal: 30 },
                 },
             })
             .then(async (stream) => {
@@ -171,6 +283,38 @@ export function Scanner({
                 }
 
                 streamRef.current = stream;
+                const track = stream.getVideoTracks()[0];
+                const caps = (track?.getCapabilities?.() ?? {}) as TrackCaps;
+
+                // Keep refocusing as you move (Android; iPhone does this by itself).
+                if (caps.focusMode?.includes('continuous')) {
+                    await track
+                        .applyConstraints({
+                            advanced: [
+                                {
+                                    focusMode: 'continuous',
+                                } as MediaTrackConstraintSet,
+                            ],
+                        })
+                        .catch(() => {});
+                }
+
+                setTorch(caps.torch ? false : null);
+
+                if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+                    const current =
+                        (
+                            track.getSettings() as MediaTrackSettings & {
+                                zoom?: number;
+                            }
+                        ).zoom ?? caps.zoom.min;
+                    setZoom({
+                        value: current,
+                        min: caps.zoom.min,
+                        max: caps.zoom.max,
+                    });
+                }
+
                 const video = videoRef.current;
 
                 if (video) {
@@ -178,24 +322,17 @@ export function Scanner({
                     await video.play().catch(() => {});
                 }
 
-                const track = stream.getVideoTracks()[0];
-                const caps = track?.getCapabilities?.() as
-                    | (MediaTrackCapabilities & { torch?: boolean })
-                    | undefined;
-                setTorch(caps?.torch ? false : null);
                 setState('running');
             })
             .catch((err: DOMException) => {
-                if (cancelled) {
-                    return;
+                if (!cancelled) {
+                    setState(
+                        err?.name === 'NotAllowedError' ||
+                            err?.name === 'SecurityError'
+                            ? 'denied'
+                            : 'unavailable',
+                    );
                 }
-
-                setState(
-                    err?.name === 'NotAllowedError' ||
-                        err?.name === 'SecurityError'
-                        ? 'denied'
-                        : 'unavailable',
-                );
             });
 
         return () => {
@@ -204,45 +341,116 @@ export function Scanner({
         };
     }, [paused, stop]);
 
-    // Read frames while the camera runs.
+    // Read frames as fast as the decoder allows.
     useEffect(() => {
         if (state !== 'running' || paused) {
             return;
         }
 
         let stopped = false;
-        let timer: number | undefined;
+        let frame = 0;
+        let last: { text: string; at: number } | null = null;
+        const startedAt = Date.now();
+        const video = videoRef.current as
+            | (HTMLVideoElement & {
+                  requestVideoFrameCallback?: (cb: () => void) => number;
+              })
+            | null;
 
-        const tick = async () => {
-            const video = videoRef.current;
+        if (!canvasRef.current) {
+            canvasRef.current = document.createElement('canvas');
+        }
 
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        const next = () => {
             if (stopped || !video) {
                 return;
             }
 
-            if (video.readyState >= 2 && video.videoWidth > 0) {
-                try {
-                    const detector = await getDetector();
-                    const found = await detector.detect(video);
-
-                    if (!stopped && found[0]?.rawValue) {
-                        emit(found[0].rawValue);
-
-                        return; // parent pauses us; don't keep firing
-                    }
-                } catch {
-                    // a bad frame — keep going
-                }
+            if (video.requestVideoFrameCallback) {
+                video.requestVideoFrameCallback(() => void tick());
+            } else {
+                window.setTimeout(() => void tick(), 60);
             }
-
-            timer = window.setTimeout(tick, 180);
         };
 
-        void tick();
+        const tick = async () => {
+            if (stopped || !video || !ctx) {
+                return;
+            }
+
+            if (Date.now() - startedAt > 7000) {
+                setHint(true);
+            }
+
+            const vw = video.videoWidth;
+            const vh = video.videoHeight;
+
+            if (video.readyState < 2 || !vw || !vh) {
+                next();
+
+                return;
+            }
+
+            frame++;
+            // Mostly read the aiming box; every 4th frame try the whole picture.
+            const useAim = frame % 4 !== 0;
+            const region = useAim ? aimRegion(video, aimRef.current) : null;
+
+            if (region) {
+                canvas.width = region.w;
+                canvas.height = region.h;
+                ctx.drawImage(
+                    video,
+                    region.x,
+                    region.y,
+                    region.w,
+                    region.h,
+                    0,
+                    0,
+                    region.w,
+                    region.h,
+                );
+            } else {
+                const scale = Math.min(1, FULL_FRAME_MAX / Math.max(vw, vh));
+                canvas.width = Math.round(vw * scale);
+                canvas.height = Math.round(vh * scale);
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            }
+
+            try {
+                const decode = await getDecoder();
+                const hit = await decode(canvas, ctx);
+
+                if (!stopped && hit) {
+                    const now = Date.now();
+                    const confirmed =
+                        !NEEDS_CONFIRM.test(hit.format) ||
+                        (last !== null &&
+                            last.text === hit.text &&
+                            now - last.at < 1500);
+
+                    if (confirmed) {
+                        emit(hit.text);
+
+                        return; // parent pauses us
+                    }
+
+                    last = { text: hit.text, at: now };
+                }
+            } catch {
+                // unreadable frame — keep going
+            }
+
+            next();
+        };
+
+        next();
 
         return () => {
             stopped = true;
-            window.clearTimeout(timer);
         };
     }, [state, paused, emit]);
 
@@ -263,21 +471,50 @@ export function Scanner({
         }
     };
 
+    const setZoomLevel = async (value: number) => {
+        const track = streamRef.current?.getVideoTracks()[0];
+
+        if (!track || !zoom) {
+            return;
+        }
+
+        const v = Math.min(zoom.max, Math.max(zoom.min, value));
+
+        try {
+            await track.applyConstraints({
+                advanced: [{ zoom: v } as MediaTrackConstraintSet],
+            });
+            setZoom({ ...zoom, value: v });
+        } catch {
+            setZoom(null);
+        }
+    };
+
     const readPhoto = async (file: File) => {
         setPhotoBusy(true);
         setPhotoError(null);
 
         try {
-            const detector = await getDetector();
             const bitmap = await createImageBitmap(file);
-            const found = await detector.detect(bitmap);
+            const scale = Math.min(
+                1,
+                2000 / Math.max(bitmap.width, bitmap.height),
+            );
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(bitmap.width * scale);
+            canvas.height = Math.round(bitmap.height * scale);
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            ctx?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
             bitmap.close?.();
 
-            if (found[0]?.rawValue) {
-                emit(found[0].rawValue);
+            const decode = await getDecoder();
+            const hit = ctx ? await decode(canvas, ctx) : null;
+
+            if (hit) {
+                emit(hit.text);
             } else {
                 setPhotoError(
-                    'No code found in that photo. Get closer and keep it sharp.',
+                    'No code found in that photo. Fill the picture with the code and keep it sharp.',
                 );
             }
         } catch {
@@ -298,9 +535,18 @@ export function Scanner({
         unavailable: 'No camera found. Use “Take photo” or type the code.',
     };
 
+    const zoomSteps = zoom
+        ? [1, 2, 3].filter((z) => z >= zoom.min && z <= zoom.max)
+        : [];
+
     return (
         <div className={cn('flex flex-col gap-3', className)}>
-            <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl bg-black sm:aspect-video">
+            <div
+                className={cn(
+                    'relative w-full overflow-hidden rounded-2xl bg-black transition-[height]',
+                    paused ? 'h-14' : 'aspect-square sm:aspect-video',
+                )}
+            >
                 <video
                     ref={videoRef}
                     className={cn(
@@ -309,33 +555,69 @@ export function Scanner({
                     )}
                     playsInline
                     muted
+                    autoPlay
                 />
 
                 {state === 'running' && (
                     <>
-                        {/* aiming frame */}
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                            <div className="relative h-2/5 w-4/5 max-w-sm rounded-xl border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]">
+                            <div
+                                ref={aimRef}
+                                className={cn(
+                                    'relative h-[42%] w-[86%] max-w-md rounded-xl border-2 shadow-[0_0_0_9999px_rgba(0,0,0,0.35)] transition-colors',
+                                    flash
+                                        ? 'border-green-400'
+                                        : 'border-white/90',
+                                )}
+                            >
                                 <div className="absolute inset-x-3 top-1/2 h-0.5 animate-pulse bg-red-500/80" />
                             </div>
                         </div>
-                        <p className="absolute inset-x-0 bottom-3 text-center text-sm font-medium text-white drop-shadow">
-                            Point at a barcode or QR code
+
+                        <p className="absolute inset-x-0 bottom-3 px-4 text-center text-sm font-medium text-white drop-shadow">
+                            {hint
+                                ? 'Tip: hold the phone 15–25 cm away, avoid glare, try zoom or the light'
+                                : 'Fit the code inside the box and hold still'}
                         </p>
-                        {torch !== null && (
-                            <Button
-                                type="button"
-                                size="icon"
-                                variant="secondary"
-                                className="absolute top-3 right-3 rounded-full"
-                                onClick={toggleTorch}
-                                aria-label={
-                                    torch ? 'Turn light off' : 'Turn light on'
-                                }
-                                aria-pressed={torch}
-                            >
-                                <Flashlight />
-                            </Button>
+
+                        <div className="absolute top-3 right-3 flex flex-col gap-2">
+                            {torch !== null && (
+                                <Button
+                                    type="button"
+                                    size="icon"
+                                    variant={torch ? 'default' : 'secondary'}
+                                    className="rounded-full"
+                                    onClick={toggleTorch}
+                                    aria-label={
+                                        torch
+                                            ? 'Turn light off'
+                                            : 'Turn light on'
+                                    }
+                                    aria-pressed={torch}
+                                >
+                                    <Flashlight />
+                                </Button>
+                            )}
+                        </div>
+
+                        {zoomSteps.length > 1 && (
+                            <div className="absolute top-3 left-3 flex gap-1 rounded-full bg-black/50 p-1">
+                                {zoomSteps.map((z) => (
+                                    <button
+                                        key={z}
+                                        type="button"
+                                        onClick={() => void setZoomLevel(z)}
+                                        className={cn(
+                                            'rounded-full px-2.5 py-1 text-xs font-semibold text-white',
+                                            Math.abs((zoom?.value ?? 1) - z) <
+                                                0.25 && 'bg-white text-black',
+                                        )}
+                                        aria-label={`Zoom ${z}x`}
+                                    >
+                                        {z}×
+                                    </button>
+                                ))}
+                            </div>
                         )}
                     </>
                 )}
@@ -346,92 +628,148 @@ export function Scanner({
                     </div>
                 )}
 
-                {(state === 'off' || cameraMessage[state]) && (
+                {state === 'off' && (
+                    <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white/80">
+                        <Camera className="size-4" /> Camera paused
+                    </div>
+                )}
+
+                {cameraMessage[state] && (
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-white/90">
-                        {state === 'off' ? (
-                            <Camera className="size-8 opacity-70" />
-                        ) : (
-                            <CameraOff className="size-8 opacity-70" />
-                        )}
-                        <p className="max-w-xs">
-                            {cameraMessage[state] ?? 'Camera paused'}
-                        </p>
+                        <CameraOff className="size-8 opacity-70" />
+                        <p className="max-w-xs">{cameraMessage[state]}</p>
                     </div>
                 )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    className="h-11"
-                    onClick={() => fileRef.current?.click()}
-                    disabled={photoBusy}
-                >
-                    {photoBusy ? (
-                        <Loader2 className="animate-spin" />
-                    ) : (
-                        <ImageUp />
-                    )}
-                    Take photo
-                </Button>
-                <Button
-                    type="button"
-                    variant="outline"
-                    className="h-11"
-                    onClick={() => setShowManual((v) => !v)}
-                    aria-expanded={showManual}
-                >
-                    <Keyboard /> Type code
-                </Button>
-            </div>
-            <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => {
-                    const f = e.target.files?.[0];
+            {!paused && (
+                <>
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="h-11"
+                            onClick={() => fileRef.current?.click()}
+                            disabled={photoBusy}
+                        >
+                            {photoBusy ? (
+                                <Loader2 className="animate-spin" />
+                            ) : (
+                                <ImageUp />
+                            )}
+                            Take photo
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            className="h-11"
+                            onClick={() => setShowManual((v) => !v)}
+                            aria-expanded={showManual}
+                        >
+                            <Keyboard /> Type code
+                        </Button>
+                    </div>
+                    <input
+                        ref={fileRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => {
+                            const f = e.target.files?.[0];
 
-                    if (f) {
-                        void readPhoto(f);
-                    }
-                }}
-            />
-            {photoError && (
-                <p className="text-sm text-red-600 dark:text-red-400">
-                    {photoError}
-                </p>
-            )}
-
-            {showManual && (
-                <form
-                    className="flex gap-2"
-                    onSubmit={(e) => {
-                        e.preventDefault();
-                        emit(manual);
-                        setManual('');
-                    }}
-                >
-                    <Input
-                        autoFocus
-                        value={manual}
-                        onChange={(e) => setManual(e.target.value)}
-                        placeholder="Type it, or scan with a USB scanner"
-                        inputMode="text"
-                        enterKeyHint="search"
-                        className="h-11"
+                            if (f) {
+                                void readPhoto(f);
+                            }
+                        }}
                     />
-                    <Button
-                        type="submit"
-                        className="h-11"
-                        disabled={!manual.trim()}
-                    >
-                        Look up
-                    </Button>
-                </form>
+                    {photoError && (
+                        <p className="text-sm text-red-600 dark:text-red-400">
+                            {photoError}
+                        </p>
+                    )}
+
+                    {showManual && (
+                        <form
+                            className="flex gap-2"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                emit(manual);
+                                setManual('');
+                            }}
+                        >
+                            <Input
+                                autoFocus
+                                value={manual}
+                                onChange={(e) => setManual(e.target.value)}
+                                placeholder="Type it, or scan with a USB scanner"
+                                inputMode="text"
+                                enterKeyHint="search"
+                                className="h-11"
+                            />
+                            <Button
+                                type="submit"
+                                className="h-11"
+                                disabled={!manual.trim()}
+                            >
+                                Look up
+                            </Button>
+                        </form>
+                    )}
+                </>
             )}
         </div>
     );
+}
+
+/**
+ * Where the on-screen aiming box falls in the camera's full-resolution frame.
+ * The video is shown with object-fit: cover, so we undo that scaling/cropping.
+ * Adds a margin so codes slightly outside the box still read.
+ */
+function aimRegion(
+    video: HTMLVideoElement,
+    aim: HTMLElement | null,
+): { x: number; y: number; w: number; h: number } | null {
+    if (!aim) {
+        return null;
+    }
+
+    const vr = video.getBoundingClientRect();
+    const ar = aim.getBoundingClientRect();
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+
+    if (!vr.width || !vr.height) {
+        return null;
+    }
+
+    const scale = Math.max(vr.width / vw, vr.height / vh); // css px per video px
+    const offsetX = (vw * scale - vr.width) / 2;
+    const offsetY = (vh * scale - vr.height) / 2;
+    const margin = 0.15;
+
+    let x = (ar.left - vr.left + offsetX) / scale;
+    let y = (ar.top - vr.top + offsetY) / scale;
+    let w = ar.width / scale;
+    let h = ar.height / scale;
+
+    x -= w * margin;
+    y -= h * margin;
+    w *= 1 + margin * 2;
+    h *= 1 + margin * 2;
+
+    x = Math.max(0, x);
+    y = Math.max(0, y);
+    w = Math.min(vw - x, w);
+    h = Math.min(vh - y, h);
+
+    return w > 20 && h > 20
+        ? {
+              x: Math.round(x),
+              y: Math.round(y),
+              w: Math.round(w),
+              h: Math.round(h),
+          }
+        : null;
 }

@@ -73,6 +73,20 @@ class ScanTest extends TestCase
             ->assertJsonPath('product.category_id', Category::first()->id);
     }
 
+    public function test_long_online_titles_are_shortened_and_the_full_title_kept()
+    {
+        $title = 'Brand New Apple AirTag 4 Pack - Bluetooth Tracker for Keys, Wallet, Luggage [2024 Newest]';
+        Http::fake([
+            'api.upcitemdb.com/*' => Http::response(['code' => 'OK', 'items' => [['title' => $title, 'brand' => 'Apple']]]),
+            '*' => Http::response('', 404),
+        ]);
+
+        $this->getJson('/scan/lookup?code=0194253397168')
+            ->assertJsonPath('product.name', 'Apple AirTag 4 Pack')
+            ->assertJsonPath('product.full_name', $title)
+            ->assertJsonPath('product.description', $title); // no description online → full title kept in notes
+    }
+
     public function test_lookups_are_cached_so_rescans_do_not_use_the_daily_quota()
     {
         $this->fakeUpcItemDb();
@@ -105,7 +119,8 @@ class ScanTest extends TestCase
         $this->getJson('/scan/lookup?code=3017620422003')
             ->assertJsonPath('found', true)
             ->assertJsonPath('source', 'Open Food Facts')
-            ->assertJsonPath('product.name', 'Sparkling Water (500 ml)')
+            ->assertJsonPath('product.name', 'Acme Sparkling Water 500 ml')
+            ->assertJsonPath('product.full_name', 'Sparkling Water (500 ml)')
             ->assertJsonPath('product.brand', 'Acme');
     }
 
