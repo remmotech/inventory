@@ -48,6 +48,16 @@ export type Tracker = {
     estimated_due_at: string | null;
     archived_at: string | null;
     is_archived: boolean;
+    location_lat: number | null;
+    location_lng: number | null;
+    location_accuracy_m: number | null;
+    location_at: string | null;
+    location_checked_at: string | null;
+    location_source: 'tag' | 'phone' | null;
+    home_name: string | null;
+    room_name: string | null;
+    home_lat: number | null;
+    home_lng: number | null;
     readings?: { id: number; level: string; reported_at: string }[];
     battery_type: string;
     battery_opened_at: string | null;

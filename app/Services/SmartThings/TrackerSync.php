@@ -82,6 +82,8 @@ class TrackerSync
                 ]);
             }
 
+            $this->applyLocation($token, $device, $tracker);
+
             $tracker->save();
 
             if ($tracker->synced_battery_level && $tracker->synced_battery_at) {
@@ -150,6 +152,96 @@ class TrackerSync
         }
 
         return collect($res->json('items') ?? [])->pluck('name')->filter()->map(fn ($n) => (string) $n)->values()->all();
+    }
+
+    /** @var array<string, array<string, mixed>|null> per-sync cache of homes and rooms */
+    private array $places = [];
+
+    /**
+     * Where is the tag? Tried in order:
+     *  1. the tag's own position (SmartTags usually don't share it — SmartThings Find keeps it);
+     *  2. the phone that last saw the tag, if that phone reported a position within an hour of it;
+     *  3. always recorded as well: the SmartThings home and room the tag is assigned to.
+     * Failures here never stop the sync.
+     *
+     * @param  array<string, mixed>  $device
+     */
+    private function applyLocation(string $token, array $device, Tracker $tracker): void
+    {
+        $tracker->location_checked_at = now();
+        $seen = $device['bleD2D']['metadata']['lastKnownConnection'] ?? [];
+
+        if ($pos = $this->position($token, (string) $device['deviceId'])) {
+            $tracker->forceFill($pos + ['location_source' => 'tag']);
+        } elseif (! empty($seen['connectedDevice']['id']) && ($seenAt = $this->time($seen['updated'] ?? null))
+            && ($pos = $this->position($token, (string) $seen['connectedDevice']['id']))
+            && abs($pos['location_at']->diffInMinutes($seenAt)) <= 60) {
+            $tracker->forceFill($pos + ['location_source' => 'phone']);
+        }
+
+        // Assigned home / room (needs "Locations → See all locations" on the token).
+        $home = ! empty($device['locationId']) ? $this->place($token, 'locations/'.rawurlencode((string) $device['locationId'])) : null;
+        $room = $home && ! empty($device['roomId'])
+            ? $this->place($token, 'locations/'.rawurlencode((string) $device['locationId']).'/rooms/'.rawurlencode((string) $device['roomId']))
+            : null;
+
+        if ($home) {
+            $tracker->forceFill([
+                'home_name' => $home['name'] ?? null,
+                'room_name' => $room['name'] ?? null,
+                'home_lat' => is_numeric($home['latitude'] ?? null) ? round((float) $home['latitude'], 7) : null,
+                'home_lng' => is_numeric($home['longitude'] ?? null) ? round((float) $home['longitude'], 7) : null,
+            ]);
+        }
+    }
+
+    /**
+     * A device's geolocation, or null when SmartThings has none (all nulls is the usual answer for tags).
+     *
+     * @return array{location_lat: float, location_lng: float, location_accuracy_m: ?int, location_at: CarbonImmutable}|null
+     */
+    private function position(string $token, string $deviceId): ?array
+    {
+        try {
+            $res = Http::withToken($token)->acceptJson()->timeout(10)
+                ->get(self::API.'devices/'.rawurlencode($deviceId).'/components/main/capabilities/geolocation/status');
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        $lat = $res->successful() ? $res->json('latitude.value') : null;
+        $lng = $res->successful() ? $res->json('longitude.value') : null;
+
+        if (! is_numeric($lat) || ! is_numeric($lng) || abs((float) $lat) > 90 || abs((float) $lng) > 180) {
+            return null;
+        }
+
+        $raw = $res->json('lastUpdateTime.value') ?? $res->json('latitude.timestamp');
+        $at = is_numeric($raw) ? $this->time($raw) : (is_string($raw) ? rescue(fn () => CarbonImmutable::parse($raw), null, false) : null);
+        $accuracy = $res->json('accuracy.value');
+
+        return [
+            'location_lat' => round((float) $lat, 7),
+            'location_lng' => round((float) $lng, 7),
+            'location_accuracy_m' => is_numeric($accuracy) ? (int) round((float) $accuracy) : null,
+            'location_at' => $at ?? CarbonImmutable::now(),
+        ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private function place(string $token, string $path): ?array
+    {
+        if (array_key_exists($path, $this->places)) {
+            return $this->places[$path];
+        }
+
+        try {
+            $res = Http::withToken($token)->acceptJson()->timeout(10)->get(self::API.$path);
+        } catch (ConnectionException) {
+            return $this->places[$path] = null;
+        }
+
+        return $this->places[$path] = $res->successful() ? $res->json() : null;
     }
 
     /** @param  array<string, mixed>  $device */

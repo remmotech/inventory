@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Archive, ArchiveRestore, Pencil, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, MapPin, Pencil, Trash2 } from 'lucide-react';
 import { LevelBadge } from '@/components/inventory/badges';
 import {
     BatteryBar,
@@ -17,6 +17,73 @@ import {
     timeAgo,
 } from '@/components/inventory/tracker-bits';
 import type { Tracker } from '@/types';
+
+const mapsUrl = (lat: number, lng: number) =>
+    `https://www.google.com/maps?q=${lat},${lng}`;
+
+/** Tag's own position → phone that last saw it → assigned home/room. */
+function TrackerLocation({ tracker: t }: { tracker: Tracker }) {
+    const hasPos = t.location_lat !== null && t.location_lng !== null;
+    const place = [t.home_name, t.room_name].filter(Boolean).join(' · ');
+
+    return (
+        <div className="space-y-1 text-sm">
+            {hasPos ? (
+                <p>
+                    <a
+                        href={mapsUrl(t.location_lat!, t.location_lng!)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-medium underline"
+                    >
+                        <MapPin className="size-4" />
+                        {t.location_source === 'phone'
+                            ? 'Near the phone that last saw it'
+                            : 'Tag’s position'}
+                    </a>{' '}
+                    <span className="text-muted-foreground">
+                        · {timeAgo(t.location_at)}
+                        {t.location_accuracy_m
+                            ? ` · ±${t.location_accuracy_m} m`
+                            : ''}
+                    </span>
+                </p>
+            ) : (
+                <p className="text-muted-foreground">
+                    {t.location_checked_at
+                        ? `No position shared — SmartThings keeps tag positions in SmartThings Find (checked ${timeAgo(t.location_checked_at)}).`
+                        : 'Not checked yet — sync to ask SmartThings.'}
+                </p>
+            )}
+            {place && (
+                <p className="text-muted-foreground">
+                    Assigned in SmartThings to{' '}
+                    {t.home_lat !== null && t.home_lng !== null ? (
+                        <a
+                            href={mapsUrl(t.home_lat, t.home_lng)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-medium text-foreground underline"
+                        >
+                            {place}
+                        </a>
+                    ) : (
+                        <span className="font-medium text-foreground">
+                            {place}
+                        </span>
+                    )}{' '}
+                    (the home/room it’s set to, not a live position)
+                </p>
+            )}
+            {!hasPos && t.last_seen_at && (
+                <p className="text-muted-foreground">
+                    Last seen by a phone {timeAgo(t.last_seen_at)} — open
+                    SmartThings Find for where.
+                </p>
+            )}
+        </div>
+    );
+}
 
 export default function TrackerShow({
     tracker,
@@ -193,6 +260,12 @@ export default function TrackerShow({
                                 <p className="text-xs text-muted-foreground">
                                     {formatDate(tracker.last_seen_at)}
                                 </p>
+                            </div>
+                            <div className="sm:col-span-3">
+                                <p className="text-sm text-muted-foreground">
+                                    Location
+                                </p>
+                                <TrackerLocation tracker={tracker} />
                             </div>
                             <div>
                                 <p className="text-sm text-muted-foreground">

@@ -73,6 +73,12 @@ class Tracker extends Model
             'last_seen_at' => 'datetime',
             'synced_at' => 'datetime',
             'archived_at' => 'datetime',
+            'location_at' => 'datetime',
+            'location_checked_at' => 'datetime',
+            'location_lat' => 'float',
+            'location_lng' => 'float',
+            'home_lat' => 'float',
+            'home_lng' => 'float',
         ];
     }
 

@@ -30,7 +30,7 @@ class SmartThingsTrackerSyncTest extends TestCase
     /** Shape of a real /v1/devices answer (three SmartTag2s), keys trimmed. */
     private function tag(string $id, string $label, string $serial, ?array $battery, int $seen): array
     {
-        $meta = ['lastKnownConnection' => ['updated' => $seen, 'nearby' => true], 'searchingStatus' => 'stop'];
+        $meta = ['lastKnownConnection' => ['updated' => $seen, 'nearby' => true, 'connectedDevice' => ['id' => 'phone-1']], 'searchingStatus' => 'stop'];
 
         if ($battery) {
             $meta['battery'] = $battery;
@@ -41,14 +41,22 @@ class SmartThingsTrackerSyncTest extends TestCase
             'name' => 'Tag2(UWB)',
             'label' => $label,
             'type' => 'BLE_D2D',
+            'locationId' => '6e72c1d4',
+            'roomId' => 'r1',
             'components' => [['id' => 'main', 'categories' => [['name' => 'BluetoothTracker']]]],
             'bleD2D' => ['encryptionKey' => 'SECRET-KEY-DO-NOT-STORE', 'identifier' => $serial, 'bleDeviceType' => 'TAG', 'metadata' => $meta],
         ];
     }
 
-    private function fakeDevices(): void
+    private const NO_POSITION = ['latitude' => ['value' => null], 'longitude' => ['value' => null], 'lastUpdateTime' => ['value' => null]];
+
+    /** @param  array<string, mixed>  $extra */
+    private function fakeDevices(array $extra = []): void
     {
-        Http::fake([
+        Http::fake($extra + [
+            'api.smartthings.com/v1/devices/*/geolocation/status' => Http::response(self::NO_POSITION),
+            'api.smartthings.com/v1/locations/*/rooms/*' => Http::response(['roomId' => 'r1', 'name' => 'Front desk']),
+            'api.smartthings.com/v1/locations/*' => Http::response(['locationId' => '6e72c1d4', 'name' => 'Remmo Office', 'latitude' => 40.6782, 'longitude' => -73.9442]),
             'api.smartthings.com/v1/locations' => Http::response(['items' => [['locationId' => '6e72c1d4', 'name' => 'Remmo Office']]]),
             'api.smartthings.com/v1/devices' => Http::response(['items' => [
                 $this->tag('51bd5752-5601-4488-b8b2-87118d248c58', 'white tag', 'Y54281030610', ['level' => 'LOW', 'updated' => 1793748274], 1793745115),
@@ -106,6 +114,62 @@ class SmartThingsTrackerSyncTest extends TestCase
         $this->assertSame('white tag', $mine->smartthings_label);
         $this->assertSame($camera->id, $mine->item_id);
         $this->assertSame('51bd5752-5601-4488-b8b2-87118d248c58', $mine->smartthings_device_id);
+    }
+
+    public function test_location_falls_back_to_the_assigned_home_when_tags_share_no_position()
+    {
+        $this->fakeDevices();
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $white = Tracker::where('identifier', 'Y54281030610')->sole();
+        $this->assertNull($white->location_lat);
+        $this->assertNotNull($white->location_checked_at);
+        $this->assertSame('Remmo Office', $white->home_name);
+        $this->assertSame('Front desk', $white->room_name);
+        $this->assertSame(40.6782, $white->home_lat);
+    }
+
+    public function test_tag_position_is_used_when_smartthings_shares_it()
+    {
+        $this->fakeDevices([
+            'api.smartthings.com/v1/devices/51bd5752-5601-4488-b8b2-87118d248c58/*' => Http::response([
+                'latitude' => ['value' => 40.7128], 'longitude' => ['value' => -74.006],
+                'accuracy' => ['value' => 12.4], 'lastUpdateTime' => ['value' => 1797450000],
+            ]),
+        ]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $white = Tracker::where('identifier', 'Y54281030610')->sole();
+        $this->assertSame('tag', $white->location_source);
+        $this->assertSame(40.7128, $white->location_lat);
+        $this->assertSame(12, $white->location_accuracy_m);
+    }
+
+    public function test_phone_position_is_not_used_if_it_is_from_long_after_the_tag_was_seen()
+    {
+        // The phone reports where it is now; the tags were last seen weeks ago.
+        $this->fakeDevices([
+            'api.smartthings.com/v1/devices/phone-1/*' => Http::response([
+                'latitude' => ['value' => 40.7], 'longitude' => ['value' => -74.0], 'lastUpdateTime' => ['value' => now()->timestamp],
+            ]),
+        ]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $this->assertNull(Tracker::where('identifier', 'Y54281030610')->value('location_lat'));
+    }
+
+    public function test_phone_position_is_used_when_it_was_there_when_it_saw_the_tag()
+    {
+        $this->fakeDevices([
+            'api.smartthings.com/v1/devices/phone-1/*' => Http::response([
+                'latitude' => ['value' => 40.7], 'longitude' => ['value' => -74.0], 'lastUpdateTime' => ['value' => 1793745115 + 600],
+            ]),
+        ]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $white = Tracker::where('identifier', 'Y54281030610')->sole();
+        $this->assertSame('phone', $white->location_source);
+        $this->assertSame(40.7, $white->location_lat);
     }
 
     public function test_a_reading_from_before_the_new_battery_is_ignored()
