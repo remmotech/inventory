@@ -1,7 +1,8 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     ImageIcon,
     Loader2,
+    Plus,
     ScanLine,
     Sparkles,
     Trash2,
@@ -55,6 +56,7 @@ export default function ItemForm({
             ? { source: prefill?.source ?? null, category: p.category ?? null }
             : null,
     );
+    const [addingCategory, setAddingCategory] = useState(false);
     const [fullName, setFullName] = useState<string | null>(
         p?.full_name ?? null,
     );
@@ -113,6 +115,61 @@ export default function ItemForm({
             >,
         ) =>
             form.setData(key, e.target.value as never);
+
+    /**
+     * Create the category the online source suggested and select it.
+     * If you already have one with that name, it's just selected.
+     */
+    const addCategory = (name: string) => {
+        const pick = (list: Category[]) =>
+            list.find(
+                (c) =>
+                    c.name.trim().toLowerCase() === name.trim().toLowerCase(),
+            );
+
+        const existing = pick(categories);
+
+        if (existing) {
+            form.setData('category_id', String(existing.id));
+
+            return;
+        }
+
+        const palette = [
+            'blue',
+            'green',
+            'violet',
+            'teal',
+            'orange',
+            'pink',
+            'indigo',
+            'amber',
+        ];
+        setAddingCategory(true);
+
+        router.post(
+            '/categories',
+            {
+                name: name.slice(0, 100),
+                color: palette[Math.floor(Math.random() * palette.length)],
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                onSuccess: (page) => {
+                    const created = pick(
+                        (page.props as unknown as { categories: Category[] })
+                            .categories ?? [],
+                    );
+
+                    if (created) {
+                        form.setData('category_id', String(created.id));
+                    }
+                },
+                onFinish: () => setAddingCategory(false),
+            },
+        );
+    };
 
     /** Scanned from the form: save the code and fill any empty fields from the lookup. */
     const onScanned = async (code: string) => {
@@ -309,16 +366,31 @@ export default function ItemForm({
                                 hint={
                                     autoFill?.category &&
                                     !form.data.category_id ? (
-                                        <>
-                                            Online category: “
-                                            {autoFill.category}”.{' '}
-                                            <Link
-                                                href="/categories"
-                                                className="underline"
+                                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            <span>
+                                                Online category: “
+                                                {autoFill.category}”
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="secondary"
+                                                className="h-7"
+                                                disabled={addingCategory}
+                                                onClick={() =>
+                                                    addCategory(
+                                                        autoFill.category as string,
+                                                    )
+                                                }
                                             >
-                                                Manage categories
-                                            </Link>
-                                        </>
+                                                {addingCategory ? (
+                                                    <Loader2 className="animate-spin" />
+                                                ) : (
+                                                    <Plus />
+                                                )}
+                                                Add as category
+                                            </Button>
+                                        </span>
                                     ) : (
                                         <Link
                                             href="/categories"
