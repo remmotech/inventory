@@ -1,14 +1,17 @@
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import {
     Box,
     Calculator,
     Cloud,
+    CloudOff,
     EyeOff,
     KeyRound,
     Loader2,
     Package,
     RefreshCw,
+    TrendingDown,
     Truck,
+    Unplug,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -22,7 +25,7 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { Tracker } from '@/types';
+import type { SmartThingsStatus, Tracker } from '@/types';
 import { Pill } from './badges';
 import { daysText, formatDate } from './battery';
 import { Field } from './fields';
@@ -78,14 +81,45 @@ const levelWords: Record<string, string> = {
 export const syncedLevelText = (level: string | null) =>
     level ? (levelWords[level] ?? level.replace(/_/g, ' ').toLowerCase()) : '—';
 
-/** One line under the battery bar: the reading or the countdown. */
+/** One line under the battery bar: the reading and/or the countdown. */
 export function batteryText(t: Tracker): string {
     if (t.battery_source === 'synced') {
-        return `Tag reports ${syncedLevelText(t.synced_battery_level).toLowerCase()} battery`;
+        return `Tag reports ${syncedLevelText(t.synced_battery_level).toLowerCase()} · ${daysText(t.days_left).toLowerCase()} (predicted)`;
+    }
+
+    if (t.battery_source === 'predicted') {
+        return `${daysText(t.days_left)} (predicted)`;
     }
 
     return daysText(t.days_left);
 }
+
+/** "in 23 h", "in 40 min", or "expired". */
+export function timeUntil(iso: string | null | undefined): string {
+    if (!iso) {
+        return '';
+    }
+
+    const min = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
+
+    if (min <= 0) {
+        return 'expired';
+    }
+
+    return min < 60
+        ? `in ${min} min`
+        : `in ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+}
+
+export const dateTime = (iso: string | null | undefined) =>
+    iso
+        ? new Date(iso).toLocaleString([], {
+              month: 'short',
+              day: 'numeric',
+              hour: 'numeric',
+              minute: '2-digit',
+          })
+        : '—';
 
 /** Where the level comes from, and how fresh it is. */
 export function BatterySourceTag({ tracker: t }: { tracker: Tracker }) {
@@ -94,6 +128,15 @@ export function BatterySourceTag({ tracker: t }: { tracker: Tracker }) {
             <Pill color="blue" className="whitespace-nowrap">
                 <Cloud className="size-3" /> Synced ·{' '}
                 {timeAgo(t.synced_battery_at)}
+            </Pill>
+        );
+    }
+
+    if (t.battery_source === 'predicted') {
+        return (
+            <Pill color="indigo" className="whitespace-nowrap">
+                <TrendingDown className="size-3" /> Predicted · from{' '}
+                {formatDate(t.synced_battery_at)} reading
             </Pill>
         );
     }
@@ -169,17 +212,31 @@ export function LastSeenTag({
     );
 }
 
+function localInput(d: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** Paste a SmartThings token (lasts 24 h) to refresh every tag and add new ones. */
 export function SmartThingsSyncDialog({
-    lastSync,
+    status,
+    label = 'Paste token',
 }: {
-    lastSync: string | null;
+    status: SmartThingsStatus;
+    label?: string;
 }) {
     const [open, setOpen] = useState(false);
-    const form = useForm({ token: '' });
+    const form = useForm({ token: '', expires_at: '' });
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
+        form.transform((d) => ({
+            token: d.token,
+            expires_at: d.expires_at
+                ? new Date(d.expires_at).toISOString()
+                : '',
+        }));
         form.post('/trackers/smartthings/sync', {
             preserveScroll: true,
             onSuccess: () => {
@@ -196,27 +253,30 @@ export function SmartThingsSyncDialog({
             onOpenChange={(o) => {
                 setOpen(o);
 
-                if (!o) {
+                if (o) {
+                    form.setData(
+                        'expires_at',
+                        localInput(new Date(Date.now() + 24 * 3600 * 1000)),
+                    );
+                } else {
                     form.reset();
                     form.clearErrors();
                 }
             }}
         >
             <DialogTrigger asChild>
-                <Button variant="outline">
-                    <RefreshCw /> Sync SmartThings
+                <Button variant={status.connected ? 'outline' : 'default'}>
+                    <KeyRound /> {label}
                 </Button>
             </DialogTrigger>
             <DialogContent>
                 <form onSubmit={submit} className="space-y-4">
                     <DialogHeader>
-                        <DialogTitle>Sync SmartTags</DialogTitle>
+                        <DialogTitle>Connect SmartThings</DialogTitle>
                         <DialogDescription>
                             Updates every tag’s battery and last-seen time, and
-                            adds tags you don’t have yet.
-                            {lastSync
-                                ? ` Last synced ${timeAgo(lastSync)}.`
-                                : ''}
+                            adds tags you don’t have yet. While the token is
+                            valid the app re-syncs every hour.
                         </DialogDescription>
                     </DialogHeader>
                     <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
@@ -233,15 +293,19 @@ export function SmartThingsSyncDialog({
                             and make a token.
                         </li>
                         <li>
-                            Tick only{' '}
+                            Tick{' '}
                             <b className="text-foreground">
                                 Devices → See all devices
                             </b>
-                            .
+                            , and{' '}
+                            <b className="text-foreground">
+                                Locations → See all locations
+                            </b>{' '}
+                            to show your home’s name here.
                         </li>
                         <li>
-                            Paste it here. It works for 24 hours and isn’t
-                            saved.
+                            Paste it below. It’s stored encrypted and deleted
+                            when it expires.
                         </li>
                     </ol>
                     <Field
@@ -266,6 +330,22 @@ export function SmartThingsSyncDialog({
                             />
                         </div>
                     </Field>
+                    <Field
+                        label="Token expires"
+                        htmlFor="st-expires"
+                        error={form.errors.expires_at}
+                        hint="New tokens last 24 hours from when you made them. If you made it earlier, set the time shown on the tokens page."
+                    >
+                        <Input
+                            id="st-expires"
+                            type="datetime-local"
+                            value={form.data.expires_at}
+                            onChange={(e) =>
+                                form.setData('expires_at', e.target.value)
+                            }
+                            className="h-11"
+                        />
+                    </Field>
                     <DialogFooter>
                         <Button
                             type="submit"
@@ -276,11 +356,128 @@ export function SmartThingsSyncDialog({
                             ) : (
                                 <RefreshCw />
                             )}{' '}
-                            Sync now
+                            Connect &amp; sync
                         </Button>
                     </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>
+    );
+}
+
+/** Banner on the Trackers page: linked or not, which home, how many tags, when the token expires. */
+export function SmartThingsStatusBar({
+    status,
+}: {
+    status: SmartThingsStatus;
+}) {
+    const [busy, setBusy] = useState(false);
+    const home = status.homes.length ? status.homes.join(', ') : null;
+
+    const syncNow = () =>
+        router.post(
+            '/trackers/smartthings/sync',
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setBusy(true),
+                onFinish: () => setBusy(false),
+            },
+        );
+
+    if (!status.connected && !status.last_sync) {
+        return (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3 text-sm">
+                <CloudOff className="size-5 text-muted-foreground" />
+                <p className="min-w-0 flex-1 text-muted-foreground">
+                    SmartThings not connected. Paste a token to pull your
+                    SmartTags’ battery and last-seen times.
+                </p>
+                <SmartThingsSyncDialog
+                    status={status}
+                    label="Connect SmartThings"
+                />
+            </div>
+        );
+    }
+
+    return (
+        <div
+            className={
+                status.connected
+                    ? 'flex flex-wrap items-start gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-900 dark:bg-blue-950'
+                    : 'flex flex-wrap items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950'
+            }
+        >
+            {status.connected ? (
+                <Cloud className="mt-0.5 size-5 shrink-0 text-blue-600" />
+            ) : (
+                <CloudOff className="mt-0.5 size-5 shrink-0 text-amber-600" />
+            )}
+            <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="font-medium">
+                    {status.connected
+                        ? 'SmartThings connected'
+                        : 'SmartThings token expired'}
+                    {home && (
+                        <span className="font-normal text-muted-foreground">
+                            {' '}
+                            · {home}
+                        </span>
+                    )}
+                </p>
+                <p className="text-muted-foreground">
+                    {status.linked}{' '}
+                    {status.linked === 1 ? 'tracker' : 'trackers'} linked · last
+                    synced {timeAgo(status.last_sync)}
+                </p>
+                <p
+                    className={
+                        status.connected
+                            ? 'text-muted-foreground'
+                            : 'text-amber-800 dark:text-amber-200'
+                    }
+                >
+                    {status.connected
+                        ? `Token expires ${dateTime(status.expires_at)} (${timeUntil(status.expires_at)}) · re-syncs hourly until then`
+                        : `Showing data from the last sync. Paste a new token to update.${status.last_error ? ` (${status.last_error})` : ''}`}
+                </p>
+            </div>
+            <div className="flex gap-2">
+                {status.connected && (
+                    <>
+                        <Button size="sm" onClick={syncNow} disabled={busy}>
+                            {busy ? (
+                                <Loader2 className="animate-spin" />
+                            ) : (
+                                <RefreshCw />
+                            )}{' '}
+                            Sync now
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label="Disconnect SmartThings"
+                            onClick={() =>
+                                confirm(
+                                    'Remove the stored SmartThings token? Synced readings are kept.',
+                                ) &&
+                                router.delete('/trackers/smartthings', {
+                                    preserveScroll: true,
+                                })
+                            }
+                        >
+                            <Unplug />
+                        </Button>
+                    </>
+                )}
+                {!status.connected && (
+                    <SmartThingsSyncDialog
+                        status={status}
+                        label="Paste new token"
+                    />
+                )}
+            </div>
+        </div>
     );
 }

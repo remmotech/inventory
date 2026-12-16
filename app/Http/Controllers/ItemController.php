@@ -21,7 +21,7 @@ class ItemController extends Controller
 
         $items = Item::query()
             ->with(['category:id,name,color', 'location:id,name'])
-            ->withCount('trackers')
+            ->withCount(['trackers' => fn ($q) => $q->whereNull('archived_at')])
             ->when($filters['search'] ?? null, function ($q, $search) {
                 $q->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
@@ -93,7 +93,7 @@ class ItemController extends Controller
 
     public function show(Item $item): Response
     {
-        $item->load(['category:id,name,color', 'location', 'trackers', 'photos']);
+        $item->load(['category:id,name,color', 'location', 'trackers' => fn ($q) => $q->whereNull('archived_at'), 'photos']);
 
         $rentals = $item->rentals()
             ->orderByRaw('returned_at is null desc')

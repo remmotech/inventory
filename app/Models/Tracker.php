@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -44,7 +45,21 @@ class Tracker extends Model
 
     protected $appends = [
         'battery_due_at', 'days_left', 'battery_level', 'battery_percent',
-        'estimated_level', 'battery_source', 'is_synced',
+        'estimated_level', 'battery_source', 'is_synced', 'estimated_due_at', 'is_archived',
+    ];
+
+    /**
+     * Rough share of the battery left at each level a tag reports.
+     * Tags only report coarse levels, so predictions from them are approximate.
+     */
+    public const REMAINING = [
+        'FULL' => 1.0,
+        'HIGH' => 0.75,
+        'MEDIUM' => 0.45,
+        'LOW' => 0.2,
+        'VERY_LOW' => 0.05,
+        'CRITICAL' => 0.02,
+        'EMPTY' => 0.0,
     ];
 
     protected function casts(): array
@@ -57,6 +72,7 @@ class Tracker extends Model
             'synced_battery_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'synced_at' => 'datetime',
+            'archived_at' => 'datetime',
         ];
     }
 
@@ -66,15 +82,92 @@ class Tracker extends Model
         return $this->belongsTo(Item::class);
     }
 
+    /** @return HasMany<TrackerBatteryReading, $this> */
+    public function readings(): HasMany
+    {
+        return $this->hasMany(TrackerBatteryReading::class)->latest('reported_at');
+    }
+
+    /** Not archived. */
+    public function scopeActive(Builder $query): void
+    {
+        $query->whereNull('archived_at');
+    }
+
+    public function getIsArchivedAttribute(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
     /** @return HasMany<BatteryChange, $this> */
     public function batteryChanges(): HasMany
     {
         return $this->hasMany(BatteryChange::class)->latest('opened_at')->latest('id');
     }
 
+    /** Due date: predicted from the tag's last reading when we have one, else counted from the opened date. */
     public function dueDate(): ?CarbonInterface
     {
+        return $this->predictedDueDate() ?? $this->estimatedDueDate();
+    }
+
+    /** Opened date + expected life. */
+    public function estimatedDueDate(): ?CarbonInterface
+    {
         return $this->battery_opened_at?->toImmutable()->addDays($this->battery_life_days);
+    }
+
+    public function getEstimatedDueAtAttribute(): ?string
+    {
+        return $this->estimatedDueDate()?->toDateString();
+    }
+
+    /** Did the tag report a level for the battery that's in it now? */
+    public function hasReadingForCurrentBattery(): bool
+    {
+        if (! $this->synced_battery_level || ! $this->synced_battery_at
+            || ! array_key_exists(strtoupper($this->synced_battery_level), self::REMAINING)) {
+            return false;
+        }
+
+        return ! $this->battery_opened_at
+            || $this->synced_battery_at->gte($this->battery_opened_at->toImmutable()->startOfDay());
+    }
+
+    /**
+     * When the battery should run out, from the tag's last reading.
+     *
+     * - If we know when the battery went in and it has clearly been used, we
+     *   measure how fast *this* tag uses battery: e.g. LOW (~20% left) after
+     *   300 days → about 375 days in total.
+     * - Otherwise: the share left at that level × the expected life, from the
+     *   reading date (LOW ≈ 20% × 365 ≈ 73 days after the reading).
+     *
+     * The reading is remembered, so this keeps counting down after syncing stops.
+     */
+    public function predictedDueDate(): ?CarbonInterface
+    {
+        if (! $this->hasReadingForCurrentBattery()) {
+            return null;
+        }
+
+        $left = self::REMAINING[strtoupper($this->synced_battery_level)];
+        $readAt = $this->synced_battery_at->toImmutable()->startOfDay();
+
+        if ($this->battery_opened_at) {
+            $opened = $this->battery_opened_at->toImmutable()->startOfDay();
+            $daysUsed = $opened->diffInDays($readAt);
+            $used = 1 - $left;
+
+            if ($daysUsed >= 14 && $used >= 0.2) {
+                $total = (int) round($daysUsed / $used);
+                $total = max(30, min($total, $this->battery_life_days * 3));
+
+                return $opened->addDays(max($total, (int) $daysUsed));
+            }
+        }
+
+        return $readAt->addDays((int) round($left * $this->battery_life_days));
     }
 
     public function getBatteryDueAtAttribute(): ?string
@@ -95,49 +188,45 @@ class Tracker extends Model
         return $this->smartthings_device_id !== null;
     }
 
-    /**
-     * Is the tag's own battery reading usable? Only if it was reported after the
-     * last battery change and isn't too old (config inventory.trackers.synced_valid_days).
-     */
-    public function hasUsableSyncedReading(): bool
+    /** The tag's reading is recent enough to trust its level as-is. */
+    public function hasFreshReading(): bool
     {
-        if (! $this->synced_battery_level || ! $this->synced_battery_at
-            || ! array_key_exists(strtoupper($this->synced_battery_level), self::SYNCED_LEVELS)) {
-            return false;
-        }
-
-        if ($this->battery_opened_at && $this->synced_battery_at->lt($this->battery_opened_at->toImmutable()->startOfDay())) {
-            return false; // reading is from the old battery
-        }
-
-        return $this->synced_battery_at->gte(now()->subDays((int) config('inventory.trackers.synced_valid_days', 60)));
+        return $this->hasReadingForCurrentBattery()
+            && $this->synced_battery_at->gte(now()->subDays((int) config('inventory.trackers.synced_valid_days', 60)));
     }
 
-    /** "synced" = level comes from the tag's own reading, "estimate" = from the opened date. */
+    /**
+     * synced    = the tag reported its level recently;
+     * predicted = counting down from an older tag reading;
+     * estimate  = counting down from the opened date only.
+     */
     public function getBatterySourceAttribute(): string
     {
         return match (true) {
-            $this->hasUsableSyncedReading() => 'synced',
+            $this->hasFreshReading() => 'synced',
+            $this->hasReadingForCurrentBattery() => 'predicted',
             $this->battery_opened_at !== null => 'estimate',
             default => 'none',
         };
     }
 
-    /** Level from the tag's reading when we have a recent one, otherwise our estimate. */
+    /** From the due date; with a fresh reading, also never better than what the tag says. */
     public function getBatteryLevelAttribute(): string
     {
-        if ($this->hasUsableSyncedReading()) {
-            return self::SYNCED_LEVELS[strtoupper($this->synced_battery_level)];
+        $level = $this->levelForDays($this->days_left);
+
+        if ($this->hasFreshReading()) {
+            $reported = self::SYNCED_LEVELS[strtoupper($this->synced_battery_level)] ?? self::LEVEL_UNKNOWN;
+            $rank = [self::LEVEL_UNKNOWN => 0, self::LEVEL_OK => 1, self::LEVEL_DUE_SOON => 2, self::LEVEL_OVERDUE => 3];
+
+            return $rank[$reported] > $rank[$level] ? $reported : $level;
         }
 
-        return $this->estimated_level;
+        return $level;
     }
 
-    /** Level counted from the opened date and expected life. */
-    public function getEstimatedLevelAttribute(): string
+    private function levelForDays(?int $days): string
     {
-        $days = $this->days_left;
-
         return match (true) {
             $days === null => self::LEVEL_UNKNOWN,
             $days < 0 => self::LEVEL_OVERDUE,
@@ -146,20 +235,31 @@ class Tracker extends Model
         };
     }
 
-    /** Rough 0–100 for the bar: from the tag's reading if usable, else from elapsed time. */
+    /** Level counted from the opened date and expected life only. */
+    public function getEstimatedLevelAttribute(): string
+    {
+        $due = $this->estimatedDueDate();
+
+        return $this->levelForDays($due ? (int) Carbon::today()->diffInDays($due->startOfDay(), false) : null);
+    }
+
+    /** Rough 0–100 for the bar: the tag's level if fresh, else days left ÷ expected total. */
     public function getBatteryPercentAttribute(): ?int
     {
-        if ($this->hasUsableSyncedReading()) {
-            return match (strtoupper($this->synced_battery_level)) {
-                'FULL' => 100, 'HIGH' => 80, 'MEDIUM' => 50, 'LOW' => 20, 'VERY_LOW' => 8, default => 0,
-            };
+        if ($this->hasFreshReading()) {
+            return (int) round(self::REMAINING[strtoupper($this->synced_battery_level)] * 100);
         }
 
-        if ($this->days_left === null || $this->battery_life_days < 1) {
+        $due = $this->dueDate();
+
+        if (! $due || $this->days_left === null) {
             return null;
         }
 
-        return (int) max(0, min(100, round($this->days_left / $this->battery_life_days * 100)));
+        $start = $this->battery_opened_at?->toImmutable()->startOfDay();
+        $total = $start ? max(1, $start->diffInDays($due)) : $this->battery_life_days;
+
+        return (int) max(0, min(100, round($this->days_left / $total * 100)));
     }
 
     /**

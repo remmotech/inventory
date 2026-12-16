@@ -46,6 +46,9 @@ Route::middleware(['auth'])->group(function () {
     Route::get('autotask/customers/{customer}/contracts', [AutotaskController::class, 'contracts'])->middleware('throttle:30,1')->name('autotask.contracts');
 
     Route::post('trackers/smartthings/sync', [TrackerController::class, 'syncSmartThings'])->middleware('throttle:10,1')->name('trackers.smartthings');
+    Route::delete('trackers/smartthings', [TrackerController::class, 'disconnectSmartThings'])->name('trackers.smartthings.disconnect');
+    Route::post('trackers/{tracker}/archive', [TrackerController::class, 'archive'])->name('trackers.archive');
+    Route::post('trackers/{tracker}/restore', [TrackerController::class, 'restore'])->name('trackers.restore');
     Route::resource('trackers', TrackerController::class);
     Route::post('trackers/{tracker}/battery', [TrackerController::class, 'replaceBattery'])->name('trackers.battery');
 

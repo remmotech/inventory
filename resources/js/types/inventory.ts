@@ -43,8 +43,12 @@ export type Tracker = {
     last_seen_at: string | null;
     synced_at: string | null;
     is_synced: boolean;
-    battery_source: 'synced' | 'estimate' | 'none';
+    battery_source: 'synced' | 'predicted' | 'estimate' | 'none';
     estimated_level: BatteryLevel;
+    estimated_due_at: string | null;
+    archived_at: string | null;
+    is_archived: boolean;
+    readings?: { id: number; level: string; reported_at: string }[];
     battery_type: string;
     battery_opened_at: string | null;
     battery_life_days: number;
@@ -273,4 +277,14 @@ export type Sale = {
     total_profit: string;
     notes: string | null;
     charge?: Charge | null;
+};
+
+export type SmartThingsStatus = {
+    connected: boolean;
+    expires_at: string | null;
+    last_sync: string | null;
+    homes: string[];
+    linked: number;
+    last_error: string | null;
+    notSeenDays: number;
 };

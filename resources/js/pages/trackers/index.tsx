@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Plus, Radar, Search } from 'lucide-react';
+import { Archive, Plus, Radar, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LevelBadge, levelLabel } from '@/components/inventory/badges';
 import { BatteryBar, formatDate } from '@/components/inventory/battery';
@@ -17,16 +17,15 @@ import {
     batteryText,
     LastSeenTag,
     PlacementTag,
-    SmartThingsSyncDialog,
+    SmartThingsStatusBar,
     syncedLevelText,
-    timeAgo,
 } from '@/components/inventory/tracker-bits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import type { BatteryLevel, Tracker } from '@/types';
+import type { BatteryLevel, SmartThingsStatus, Tracker } from '@/types';
 
-type Filters = { search?: string; level?: string };
+type Filters = { search?: string; level?: string; archived?: string };
 
 const levels: (BatteryLevel | '')[] = [
     '',
@@ -40,11 +39,14 @@ export default function TrackersIndex({
     trackers,
     filters,
     smartthings,
+    archivedCount,
 }: {
     trackers: Tracker[];
     filters: Filters;
-    smartthings: { lastSync: string | null; notSeenDays: number };
+    smartthings: SmartThingsStatus;
+    archivedCount: number;
 }) {
+    const showingArchived = !!filters.archived;
     const [search, setSearch] = useState(filters.search ?? '');
     const first = useRef(true);
 
@@ -79,15 +81,12 @@ export default function TrackersIndex({
                 <PageHeader
                     title="Trackers"
                     description={
-                        smartthings.lastSync
-                            ? `Battery from SmartThings where the tag reported one, otherwise counted from the day you opened it. SmartThings last synced ${timeAgo(smartthings.lastSync)}.`
-                            : 'Smart tracker batteries, counted down from the day you opened them. SmartTags can sync from SmartThings.'
+                        showingArchived
+                            ? 'Archived trackers — hidden from the list, dashboard and alerts.'
+                            : 'Battery from the tag’s own reading where SmartThings has one, otherwise counted from the day you opened it.'
                     }
                     actions={
                         <>
-                            <SmartThingsSyncDialog
-                                lastSync={smartthings.lastSync}
-                            />
                             <Button asChild>
                                 <Link href="/trackers/create">
                                     <Plus /> Add tracker
@@ -96,6 +95,10 @@ export default function TrackersIndex({
                         </>
                     }
                 />
+
+                {!showingArchived && (
+                    <SmartThingsStatusBar status={smartthings} />
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="relative w-full flex-1 sm:w-auto sm:min-w-56">
@@ -124,6 +127,17 @@ export default function TrackersIndex({
                             </button>
                         ))}
                     </div>
+                    {(archivedCount > 0 || showingArchived) && (
+                        <Button
+                            variant={showingArchived ? 'default' : 'outline'}
+                            size="sm"
+                            onClick={() =>
+                                apply({ archived: showingArchived ? '' : '1' })
+                            }
+                        >
+                            <Archive /> Archived ({archivedCount})
+                        </Button>
+                    )}
                 </div>
 
                 <Panel>

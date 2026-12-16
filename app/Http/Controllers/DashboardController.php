@@ -12,7 +12,7 @@ class DashboardController extends Controller
 {
     public function __invoke(): Response
     {
-        $trackers = Tracker::with('item:id,name')->get();
+        $trackers = Tracker::active()->with('item:id,name')->get();
 
         $attention = $trackers
             ->filter(fn (Tracker $t) => in_array($t->battery_level, [Tracker::LEVEL_DUE_SOON, Tracker::LEVEL_OVERDUE, Tracker::LEVEL_UNKNOWN], true))

@@ -8,6 +8,7 @@ use App\Models\Tracker;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -48,6 +49,7 @@ class SmartThingsTrackerSyncTest extends TestCase
     private function fakeDevices(): void
     {
         Http::fake([
+            'api.smartthings.com/v1/locations' => Http::response(['items' => [['locationId' => '6e72c1d4', 'name' => 'Remmo Office']]]),
             'api.smartthings.com/v1/devices' => Http::response(['items' => [
                 $this->tag('51bd5752-5601-4488-b8b2-87118d248c58', 'white tag', 'Y54281030610', ['level' => 'LOW', 'updated' => 1793748274], 1793745115),
                 $this->tag('6ad696ea-ca59-4379-a8b2-49fc15b6f117', 'tracker', 'Y38017053308', null, 1751044872),
@@ -73,6 +75,9 @@ class SmartThingsTrackerSyncTest extends TestCase
         $this->assertSame('2026-11-03', $white->last_seen_at->toDateString());
         $this->assertSame('synced', $white->battery_source);
         $this->assertSame(Tracker::LEVEL_DUE_SOON, $white->battery_level);
+        // No opened date: LOW ≈ 20% of 365 days ≈ 73 days after the Nov 3 reading.
+        $this->assertSame('2027-01-15', $white->battery_due_at);
+        $this->assertSame(1, $white->readings()->count());
 
         $old = Tracker::where('identifier', 'Y38017053308')->sole();
         $this->assertNull($old->synced_battery_level);
@@ -116,14 +121,86 @@ class SmartThingsTrackerSyncTest extends TestCase
         $this->assertSame(Tracker::LEVEL_OK, $white->battery_level);
     }
 
-    public function test_old_readings_fall_back_to_the_estimate()
+    public function test_an_old_reading_keeps_predicting_after_syncing_stops()
     {
         $t = Tracker::create(['label' => 'x', 'model' => 'Galaxy SmartTag', 'battery_type' => 'CR2032',
             'battery_opened_at' => now()->subDays(100)->toDateString(), 'battery_life_days' => 365, 'warn_days_before' => 30]);
         $t->forceFill(['synced_battery_level' => 'VERY_LOW', 'synced_battery_at' => now()->subDays(90)])->save();
 
-        $this->assertSame('estimate', $t->fresh()->battery_source);
-        $this->assertSame(Tracker::LEVEL_OK, $t->fresh()->battery_level);
+        $t->refresh();
+        $this->assertSame('predicted', $t->battery_source);
+        $this->assertSame(Tracker::LEVEL_OVERDUE, $t->battery_level);
+        $this->assertSame(Tracker::LEVEL_OK, $t->estimated_level); // the date alone would say fine
+    }
+
+    public function test_prediction_learns_how_fast_this_tag_uses_battery()
+    {
+        $t = Tracker::create(['label' => 'x', 'model' => 'Galaxy SmartTag', 'battery_type' => 'CR2032',
+            'battery_opened_at' => now()->subDays(300)->toDateString(), 'battery_life_days' => 365, 'warn_days_before' => 30]);
+        $t->forceFill(['synced_battery_level' => 'LOW', 'synced_battery_at' => now()])->save();
+
+        $t->refresh();
+        // 80% used in 300 days → ~375 days in total.
+        $this->assertSame(now()->subDays(300)->addDays(375)->toDateString(), $t->battery_due_at);
+        $this->assertSame(75, $t->days_left);
+        $this->assertSame(Tracker::LEVEL_DUE_SOON, $t->battery_level); // the tag itself says LOW
+    }
+
+    public function test_token_is_kept_encrypted_until_it_expires_and_sync_now_reuses_it()
+    {
+        $this->fakeDevices();
+        $expires = now()->addHours(20)->startOfMinute();
+
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN, 'expires_at' => $expires->toIso8601String()]);
+
+        $this->assertNotSame(self::TOKEN, Cache::get('smartthings-token'));
+        $this->assertStringNotContainsString(self::TOKEN, (string) Cache::get('smartthings-token'));
+
+        $this->get('/trackers')->assertInertia(fn ($page) => $page
+            ->where('smartthings.connected', true)
+            ->where('smartthings.linked', 3)
+            ->where('smartthings.homes', ['Remmo Office'])
+            ->where('smartthings.expires_at', $expires->toIso8601String()));
+
+        // "Sync now" — no token in the request.
+        $this->post('/trackers/smartthings/sync')->assertRedirect('/trackers')->assertSessionHasNoErrors();
+        $this->artisan('trackers:sync-smartthings')->assertSuccessful();
+
+        $this->travel(21)->hours();
+        $this->get('/trackers')->assertInertia(fn ($page) => $page->where('smartthings.connected', false));
+        $this->post('/trackers/smartthings/sync')->assertSessionHasErrors('token');
+    }
+
+    public function test_disconnect_forgets_the_token_but_keeps_readings()
+    {
+        $this->fakeDevices();
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $this->delete('/trackers/smartthings')->assertRedirect();
+
+        $this->assertNull(Cache::get('smartthings-token'));
+        $this->assertSame('LOW', Tracker::where('identifier', 'Y54281030610')->value('synced_battery_level'));
+    }
+
+    public function test_archived_trackers_are_hidden_and_can_be_restored()
+    {
+        $this->fakeDevices();
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+        $white = Tracker::where('identifier', 'Y54281030610')->sole();
+
+        $this->post("/trackers/{$white->id}/archive")->assertRedirect('/trackers');
+
+        $this->get('/trackers')->assertInertia(fn ($page) => $page->has('trackers', 2)->where('archivedCount', 1));
+        $this->get('/trackers?archived=1')->assertInertia(fn ($page) => $page->has('trackers', 1)->where('trackers.0.is_archived', true));
+        $this->get('/dashboard')->assertOk();
+
+        // A sync updates it but doesn't un-archive it or duplicate it.
+        $this->post('/trackers/smartthings/sync');
+        $this->assertSame(3, Tracker::count());
+        $this->assertTrue($white->fresh()->is_archived);
+
+        $this->post("/trackers/{$white->id}/restore");
+        $this->assertFalse($white->fresh()->is_archived);
     }
 
     public function test_expired_token_shows_a_clear_error_and_changes_nothing()
@@ -134,17 +211,19 @@ class SmartThingsTrackerSyncTest extends TestCase
             ->assertSessionHasErrors(['token' => 'SmartThings didn’t accept that token — it may have expired (tokens last 24 hours). Make a new one and paste it again.']);
 
         $this->assertSame(0, Tracker::count());
+        $this->assertNull(Cache::get('smartthings-token'));
     }
 
     public function test_token_is_never_sent_outside_smartthings()
     {
         Http::fake([
+            'api.smartthings.com/v1/locations' => Http::response(['items' => []]),
             'api.smartthings.com/v1/devices' => Http::response(['items' => [], '_links' => ['next' => ['href' => 'https://evil.example/steal']]]),
         ]);
 
         $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN])->assertRedirect('/trackers');
 
-        Http::assertSentCount(1);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'evil.example'));
     }
 
     public function test_trackers_page_shows_where_each_tracker_is()

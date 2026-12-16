@@ -71,7 +71,7 @@ class CheckInventoryAlerts extends Command
             $rentalsToMark[] = [$rental, $level];
         }
 
-        foreach (Tracker::with('item:id,name')->get() as $tracker) {
+        foreach (Tracker::active()->with('item:id,name')->get() as $tracker) {
             $level = $tracker->battery_level;
 
             if (! in_array($level, [Tracker::LEVEL_DUE_SOON, Tracker::LEVEL_OVERDUE], true)) {
@@ -88,12 +88,17 @@ class CheckInventoryAlerts extends Command
             }
 
             $days = $tracker->days_left;
-            $detail = $tracker->battery_source === 'synced'
-                ? 'the tag reports its battery is '.str_replace('_', ' ', strtolower($tracker->synced_battery_level))
-                    .' (as of '.$tracker->synced_battery_at->format('M j').')'
-                : ($level === Tracker::LEVEL_OVERDUE
-                ? 'battery overdue by '.abs($days).' '.str('day')->plural(abs($days))." (due {$tracker->battery_due_at})"
-                : "battery due in {$days} ".str('day')->plural($days)." ({$tracker->battery_due_at})");
+            $when = $days < 0
+                ? 'overdue by '.abs($days).' '.str('day')->plural(abs($days))." (due {$tracker->battery_due_at})"
+                : "due in {$days} ".str('day')->plural($days)." ({$tracker->battery_due_at})";
+
+            $detail = match ($tracker->battery_source) {
+                'synced' => 'the tag reports its battery is '.str_replace('_', ' ', strtolower($tracker->synced_battery_level))
+                    .' (as of '.$tracker->synced_battery_at->format('M j').") — predicted to run out {$tracker->battery_due_at}",
+                'predicted' => "battery {$when}, predicted from the tag's ".strtolower($tracker->synced_battery_level)
+                    .' reading on '.$tracker->synced_battery_at->format('M j'),
+                default => "battery {$when}",
+            };
 
             $lines[] = [
                 'kind' => 'battery',

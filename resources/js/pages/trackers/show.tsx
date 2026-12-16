@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Pencil, Trash2 } from 'lucide-react';
 import { LevelBadge } from '@/components/inventory/badges';
 import {
     BatteryBar,
@@ -78,11 +78,38 @@ export default function TrackerShow({
                     }
                     actions={
                         <>
-                            <ReplaceBatteryDialog
-                                tracker={tracker}
-                                size="default"
-                                variant="default"
-                            />
+                            {!tracker.is_archived && (
+                                <ReplaceBatteryDialog
+                                    tracker={tracker}
+                                    size="default"
+                                    variant="default"
+                                />
+                            )}
+                            {tracker.is_archived ? (
+                                <Button
+                                    onClick={() =>
+                                        router.post(
+                                            `/trackers/${tracker.id}/restore`,
+                                        )
+                                    }
+                                >
+                                    <ArchiveRestore /> Restore
+                                </Button>
+                            ) : (
+                                <Button
+                                    variant="outline"
+                                    onClick={() =>
+                                        confirm(
+                                            `Archive “${tracker.label}”? It’s hidden from the list, dashboard and alerts, but kept with its history. You can restore it any time.`,
+                                        ) &&
+                                        router.post(
+                                            `/trackers/${tracker.id}/archive`,
+                                        )
+                                    }
+                                >
+                                    <Archive /> Archive
+                                </Button>
+                            )}
                             <Button variant="outline" asChild>
                                 <Link href={`/trackers/${tracker.id}/edit`}>
                                     <Pencil /> Edit
@@ -99,6 +126,37 @@ export default function TrackerShow({
                         </>
                     }
                 />
+
+                {tracker.is_archived && (
+                    <div className="rounded-lg border border-dashed px-4 py-3 text-sm text-muted-foreground">
+                        Archived {formatDate(tracker.archived_at)} — not shown
+                        in lists or alerts. SmartThings syncs still update it.
+                    </div>
+                )}
+
+                {(tracker.battery_source === 'synced' ||
+                    tracker.battery_source === 'predicted') && (
+                    <div className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
+                        <p className="font-medium">
+                            Predicted to run out around{' '}
+                            {formatDate(tracker.battery_due_at)} (
+                            {daysText(tracker.days_left).toLowerCase()})
+                        </p>
+                        <p className="text-muted-foreground">
+                            From the tag’s{' '}
+                            {syncedLevelText(
+                                tracker.synced_battery_level,
+                            ).toLowerCase()}{' '}
+                            reading on {formatDate(tracker.synced_battery_at)}
+                            {tracker.battery_opened_at
+                                ? ` and how fast it has used its battery since ${formatDate(tracker.battery_opened_at)}`
+                                : ` (no opened date, so it assumes a ${tracker.battery_life_days}-day battery)`}
+                            . Tags only report rough levels, so treat this as an
+                            estimate. The reading is kept, so this keeps
+                            counting down even when SmartThings isn’t synced.
+                        </p>
+                    </div>
+                )}
 
                 {tracker.is_synced && (
                     <Panel
@@ -146,17 +204,38 @@ export default function TrackerShow({
                             </div>
                             <p className="text-xs text-muted-foreground sm:col-span-3">
                                 {tracker.battery_source === 'synced'
-                                    ? 'The status above uses this reading.'
-                                    : `This reading isn’t used: it’s older than ${syncedValidDays} days or from before the last battery change, so the status uses the estimate below.`}
+                                    ? 'The status uses this reading and the prediction from it.'
+                                    : tracker.battery_source === 'predicted'
+                                      ? `This reading is older than ${syncedValidDays} days, so the status uses only the prediction from it.`
+                                      : 'This reading is from before the last battery change, so it isn’t used.'}
                             </p>
+                            {!!tracker.readings?.length && (
+                                <div className="sm:col-span-3">
+                                    <p className="mb-1 text-sm text-muted-foreground">
+                                        Readings the tag has reported
+                                    </p>
+                                    <ul className="flex flex-wrap gap-1.5">
+                                        {tracker.readings.map((r) => (
+                                            <li
+                                                key={r.id}
+                                                className="rounded-full bg-muted px-2.5 py-0.5 text-xs"
+                                            >
+                                                {syncedLevelText(r.level)} ·{' '}
+                                                {formatDate(r.reported_at)}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            )}
                         </div>
                     </Panel>
                 )}
 
                 <Panel
                     title={
-                        tracker.battery_source === 'synced'
-                            ? 'Estimate from the opened date (for reference)'
+                        tracker.battery_source === 'synced' ||
+                        tracker.battery_source === 'predicted'
+                            ? 'Battery'
                             : 'Battery (estimated from the opened date)'
                     }
                 >
@@ -174,6 +253,14 @@ export default function TrackerShow({
                             <p className="text-lg font-medium">
                                 {formatDate(tracker.battery_due_at)}
                             </p>
+                            {tracker.estimated_due_at &&
+                                tracker.estimated_due_at !==
+                                    tracker.battery_due_at && (
+                                    <p className="text-xs text-muted-foreground">
+                                        By opened date alone:{' '}
+                                        {formatDate(tracker.estimated_due_at)}
+                                    </p>
+                                )}
                         </div>
                         <div>
                             <p className="text-sm text-muted-foreground">
@@ -189,7 +276,9 @@ export default function TrackerShow({
                                 <p className="mt-1.5 text-xs text-muted-foreground">
                                     {tracker.battery_source === 'synced'
                                         ? 'Bar shows the level the tag reported.'
-                                        : `~${tracker.battery_percent}% of expected life left (estimated from the date only)`}
+                                        : tracker.battery_source === 'predicted'
+                                          ? `~${tracker.battery_percent}% left (predicted from the tag's last reading)`
+                                          : `~${tracker.battery_percent}% of expected life left (estimated from the date only)`}
                                 </p>
                             )}
                         </div>

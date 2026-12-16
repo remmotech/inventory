@@ -3,16 +3,16 @@
 namespace App\Services\SmartThings;
 
 use App\Models\Tracker;
+use App\Models\TrackerBatteryReading;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 /**
  * Pulls SmartTags from SmartThings with a token the user pastes in.
- * The token is used for this one request and never stored or logged.
+ * The token is never logged; Connection keeps it encrypted until it expires.
  *
  * Existing trackers are matched by SmartThings device id, then by serial number;
  * tags we don't have yet are added. Only the battery reading, last-seen time and
@@ -24,12 +24,27 @@ class TrackerSync
 
     private const MAX_PAGES = 20;
 
+    public function __construct(private Connection $connection) {}
+
     /** @return array{created: list<string>, updated: list<string>, total: int} */
     public function run(string $token): array
     {
         $created = $updated = [];
 
-        foreach ($this->tags($token) as $device) {
+        try {
+            $tags = $this->tags($token);
+        } catch (TokenRejected $e) {
+            $this->connection->markExpired();
+            $this->connection->updateStatus(['last_error' => $e->getMessage()]);
+
+            throw $e;
+        } catch (RuntimeException $e) {
+            $this->connection->updateStatus(['last_error' => $e->getMessage()]);
+
+            throw $e;
+        }
+
+        foreach ($tags as $device) {
             $deviceId = (string) $device['deviceId'];
             $meta = $device['bleD2D']['metadata'] ?? [];
             $serial = $device['bleD2D']['identifier'] ?? null;
@@ -69,6 +84,13 @@ class TrackerSync
 
             $tracker->save();
 
+            if ($tracker->synced_battery_level && $tracker->synced_battery_at) {
+                TrackerBatteryReading::firstOrCreate(
+                    ['tracker_id' => $tracker->id, 'reported_at' => $tracker->synced_battery_at],
+                    ['level' => $tracker->synced_battery_level],
+                );
+            }
+
             if ($isNew) {
                 $created[] = $tracker->label;
             } else {
@@ -76,7 +98,11 @@ class TrackerSync
             }
         }
 
-        Cache::forever('smartthings-last-sync', now()->toIso8601String());
+        $this->connection->updateStatus([
+            'last_sync' => now()->toIso8601String(),
+            'last_error' => null,
+            'homes' => $this->homes($token) ?? ($this->connection->rawStatus()['homes'] ?? []),
+        ]);
 
         return ['created' => $created, 'updated' => $updated, 'total' => count($created) + count($updated)];
     }
@@ -103,6 +129,27 @@ class TrackerSync
         }
 
         return $tags;
+    }
+
+    /**
+     * Names of the SmartThings homes ("locations") on the account, to show which account is linked.
+     * Needs the token's "Locations → See all locations" permission; quietly skipped without it.
+     *
+     * @return list<string>|null
+     */
+    private function homes(string $token): ?array
+    {
+        try {
+            $res = Http::withToken($token)->acceptJson()->timeout(10)->get(self::API.'locations');
+        } catch (ConnectionException) {
+            return null;
+        }
+
+        if (! $res->successful()) {
+            return null;
+        }
+
+        return collect($res->json('items') ?? [])->pluck('name')->filter()->map(fn ($n) => (string) $n)->values()->all();
     }
 
     /** @param  array<string, mixed>  $device */
@@ -139,8 +186,11 @@ class TrackerSync
             return $res;
         }
 
+        if ($res->status() === 401) {
+            throw new TokenRejected('SmartThings didn’t accept that token — it may have expired (tokens last 24 hours). Make a new one and paste it again.');
+        }
+
         throw new RuntimeException(match ($res->status()) {
-            401 => 'SmartThings didn’t accept that token — it may have expired (tokens last 24 hours). Make a new one and paste it again.',
             403 => 'That token can’t read devices. When you make the token, tick “Devices → See all devices” (r:devices:*).',
             429 => 'SmartThings is limiting requests right now.'.($this->retryText($res) ?? ' Try again in a minute.'),
             default => 'SmartThings answered with error '.$res->status().'. Try again in a minute.',
