@@ -89,6 +89,63 @@ export default function Dashboard({
 }: Props) {
     const batteryAlerts = stats.due_soon + stats.overdue;
 
+    // On phones, batteries that need attention move up right under the stats.
+    const trackersFirst = attentionTrackers.length > 0;
+
+    const trackerPanel = (
+        <Panel
+            title="Tracker batteries"
+            action={
+                <Link
+                    href="/trackers"
+                    className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                    All trackers →
+                </Link>
+            }
+        >
+            {attentionTrackers.length === 0 ? (
+                <div className="flex items-center gap-3 px-4 py-4 text-sm text-muted-foreground">
+                    <CheckCircle2 className="size-5 text-green-600" />
+                    All tracker batteries are fine.
+                </div>
+            ) : (
+                <ul className="divide-y">
+                    {attentionTrackers.slice(0, 5).map((t) => (
+                        <li key={t.id} className="space-y-2 px-4 py-3">
+                            <div className="flex items-start justify-between gap-3">
+                                <Link
+                                    href={`/trackers/${t.id}`}
+                                    className="min-w-0"
+                                >
+                                    <p className="truncate font-medium">
+                                        {t.label}
+                                    </p>
+                                    <p className="truncate text-xs text-muted-foreground">
+                                        {t.item?.name ?? 'Not attached'} ·{' '}
+                                        {t.battery_due_at
+                                            ? `due ${formatDate(t.battery_due_at)}`
+                                            : 'set the battery date'}
+                                    </p>
+                                </Link>
+                                <LevelBadge level={t.battery_level} />
+                            </div>
+                            <div className="flex items-center gap-3">
+                                <div className="flex-1">
+                                    <BatteryBar tracker={t} className="h-2.5" />
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                        {daysText(t.days_left)}
+                                    </p>
+                                </div>
+                                <ReplaceBatteryDialog tracker={t} />
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </Panel>
+    );
+
     return (
         <>
             <Head title="Dashboard" />
@@ -153,6 +210,10 @@ export default function Dashboard({
                         href="/trackers"
                     />
                 </div>
+
+                {trackersFirst && (
+                    <div className="md:hidden">{trackerPanel}</div>
+                )}
 
                 <div className="grid gap-6 lg:grid-cols-5">
                     <Panel
@@ -265,60 +326,10 @@ export default function Dashboard({
                     </Panel>
                 </div>
 
-                <Panel
-                    title="Tracker batteries"
-                    action={
-                        <Link
-                            href="/trackers"
-                            className="text-sm text-muted-foreground hover:text-foreground"
-                        >
-                            All trackers →
-                        </Link>
-                    }
-                >
-                    {attentionTrackers.length === 0 ? (
-                        <div className="flex items-center gap-3 px-4 py-4 text-sm text-muted-foreground">
-                            <CheckCircle2 className="size-5 text-green-600" />
-                            All tracker batteries are fine.
-                        </div>
-                    ) : (
-                        <ul className="divide-y">
-                            {attentionTrackers.slice(0, 5).map((t) => (
-                                <li
-                                    key={t.id}
-                                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5"
-                                >
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-2">
-                                            <Link
-                                                href={`/trackers/${t.id}`}
-                                                className="truncate text-sm font-medium hover:underline"
-                                            >
-                                                {t.label}
-                                            </Link>
-                                            <LevelBadge
-                                                level={t.battery_level}
-                                            />
-                                        </div>
-                                        <p className="truncate text-xs text-muted-foreground">
-                                            {t.item?.name ?? 'Not attached'} ·{' '}
-                                            {t.battery_due_at
-                                                ? `due ${formatDate(t.battery_due_at)}`
-                                                : 'set the battery date'}
-                                        </p>
-                                    </div>
-                                    <div className="w-32">
-                                        <BatteryBar tracker={t} />
-                                        <p className="mt-1 text-xs text-muted-foreground">
-                                            {daysText(t.days_left)}
-                                        </p>
-                                    </div>
-                                    <ReplaceBatteryDialog tracker={t} />
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </Panel>
+                {/* Desktop: always at the bottom. Phones: at the bottom only when nothing needs attention. */}
+                <div className={trackersFirst ? 'hidden md:block' : undefined}>
+                    {trackerPanel}
+                </div>
             </PageShell>
         </>
     );

@@ -39,15 +39,27 @@ class ProductLookup
      *     message: string|null
      * }
      */
-    public function lookup(string $code): array
+    public function lookup(string $code, bool $fresh = false, ?int $ignoreItemId = null): array
     {
         $code = $this->normalize($code);
         $type = $this->typeOf($code);
 
+        // "Refresh info" on an item: ask the online sources again, and don't
+        // report the item being edited as "already in your inventory".
+        if ($fresh) {
+            Cache::forget($this->cacheKey($code));
+        }
+
+        $existing = $this->findExisting($code);
+
+        if ($existing && $existing['id'] === $ignoreItemId) {
+            $existing = null;
+        }
+
         $result = [
             'code' => $code,
             'type' => $type,
-            'existing' => $this->findExisting($code),
+            'existing' => $existing,
             'found' => false,
             'source' => null,
             'product' => $this->emptyProduct(),

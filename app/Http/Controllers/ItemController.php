@@ -112,7 +112,7 @@ class ItemController extends Controller
         return Inertia::render('items/form', $this->formOptions() + ['item' => $item]);
     }
 
-    public function update(Request $request, Item $item): RedirectResponse
+    public function update(Request $request, Item $item, ProductLookup $lookup): RedirectResponse
     {
         $data = $this->validated($request, $item);
 
@@ -126,6 +126,18 @@ class ItemController extends Controller
                 Storage::disk('public')->delete($item->photo_path);
             }
             $data['photo_path'] = $path;
+        }
+
+        // "Refresh info" chose the online photo: download it and replace the old one.
+        if (! $request->hasFile('photo') && $request->boolean('import_photo') && ! empty($data['barcode'])) {
+            $imageUrl = $lookup->cachedOnly($data['barcode'])['product']['image_url'] ?? null;
+
+            if ($imageUrl && ($path = $lookup->downloadImage($imageUrl))) {
+                if ($item->photo_path) {
+                    Storage::disk('public')->delete($item->photo_path);
+                }
+                $data['photo_path'] = $path;
+            }
         }
 
         $item->update($data);

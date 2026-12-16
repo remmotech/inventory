@@ -147,8 +147,21 @@ function getDecoder(): Promise<Decoder> {
     return decoderPromise;
 }
 
-export async function lookupCode(code: string): Promise<LookupResult> {
-    const res = await fetch(`/scan/lookup?code=${encodeURIComponent(code)}`, {
+export async function lookupCode(
+    code: string,
+    options: { fresh?: boolean; itemId?: number } = {},
+): Promise<LookupResult> {
+    const params = new URLSearchParams({ code });
+
+    if (options.fresh) {
+        params.set('fresh', '1');
+    }
+
+    if (options.itemId) {
+        params.set('item', String(options.itemId));
+    }
+
+    const res = await fetch(`/scan/lookup?${params.toString()}`, {
         headers: {
             Accept: 'application/json',
             'X-Requested-With': 'XMLHttpRequest',

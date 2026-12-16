@@ -1,12 +1,15 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
+    ImageDown,
     ImageIcon,
     Loader2,
     Plus,
+    RefreshCw,
     ScanLine,
     Sparkles,
     Trash2,
     TriangleAlert,
+    Undo2,
 } from 'lucide-react';
 import { useState } from 'react';
 import { StatusLabel } from '@/components/inventory/badges';
@@ -69,6 +72,13 @@ export default function ItemForm({
     const [scanOpen, setScanOpen] = useState(false);
     const [scanBusy, setScanBusy] = useState(false);
     const [scanNote, setScanNote] = useState<string | null>(null);
+    const [refreshBusy, setRefreshBusy] = useState(false);
+    const [undo, setUndo] = useState<{
+        data: typeof form.data;
+        preview: string | null;
+        fullName: string | null;
+        autoFill: typeof autoFill;
+    } | null>(null);
 
     const form = useForm({
         name: item?.name ?? p?.name ?? '',
@@ -115,6 +125,96 @@ export default function ItemForm({
             >,
         ) =>
             form.setData(key, e.target.value as never);
+
+    /**
+     * Editing: look the barcode up online again and refresh the product info.
+     * Name (short by default), brand, model, category and an empty notes field
+     * are replaced; quantity, location, status, SKU, serial and prices stay.
+     */
+    const refreshInfo = async () => {
+        const code = form.data.barcode.trim();
+
+        if (!code) {
+            return;
+        }
+
+        setRefreshBusy(true);
+        setScanNote(null);
+
+        try {
+            const r = await lookupCode(code, { fresh: true, itemId: item?.id });
+
+            if (r.existing) {
+                setScanNote(`“${r.existing.name}” already has this code.`);
+
+                return;
+            }
+
+            if (!r.found) {
+                setScanNote(r.message ?? 'Nothing found online for this code.');
+
+                return;
+            }
+
+            const fill = r.product;
+            setUndo({ data: { ...form.data }, preview, fullName, autoFill });
+
+            const takeOnlinePhoto = !preview && !!fill.image_url;
+
+            form.setData((d) => ({
+                ...d,
+                barcode: r.code,
+                name: fill.name || d.name,
+                brand: fill.brand || d.brand,
+                model_number: fill.model_number || d.model_number,
+                category_id: fill.category_id
+                    ? String(fill.category_id)
+                    : d.category_id,
+                notes: d.notes || fill.description || '',
+                import_photo: takeOnlinePhoto,
+                remove_photo: takeOnlinePhoto ? false : d.remove_photo,
+            }));
+
+            setFullName(fill.full_name);
+            setRemoteImage(fill.image_url);
+
+            if (takeOnlinePhoto && fill.image_url) {
+                setPreview(fill.image_url);
+            }
+
+            setAutoFill({ source: r.source, category: fill.category });
+        } catch (e) {
+            setScanNote(e instanceof Error ? e.message : 'Lookup failed.');
+        } finally {
+            setRefreshBusy(false);
+        }
+    };
+
+    const undoRefresh = () => {
+        if (!undo) {
+            return;
+        }
+
+        form.setData(undo.data);
+        setPreview(undo.preview);
+        setFullName(undo.fullName);
+        setAutoFill(undo.autoFill);
+        setUndo(null);
+    };
+
+    const applyOnlinePhoto = () => {
+        if (!remoteImage) {
+            return;
+        }
+
+        form.setData((d) => ({
+            ...d,
+            photo: null,
+            remove_photo: false,
+            import_photo: true,
+        }));
+        setPreview(remoteImage);
+    };
 
     /**
      * Create the category the online source suggested and select it.
@@ -198,7 +298,7 @@ export default function ItemForm({
             }
 
             const fill = r.product;
-            const useOnlinePhoto =
+            const takeOnlinePhoto =
                 !editing && !form.data.photo && !preview && !!fill.image_url;
             form.setData((d) => ({
                 ...d,
@@ -210,10 +310,10 @@ export default function ItemForm({
                 category_id:
                     d.category_id ||
                     (fill.category_id ? String(fill.category_id) : ''),
-                import_photo: useOnlinePhoto,
+                import_photo: takeOnlinePhoto,
             }));
 
-            if (useOnlinePhoto && fill.image_url) {
+            if (takeOnlinePhoto && fill.image_url) {
                 setRemoteImage(fill.image_url);
                 setPreview(fill.image_url);
             }
@@ -243,23 +343,50 @@ export default function ItemForm({
                     }
                 />
 
-                {autoFill && (
+                {undo ? (
                     <div className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
-                        <Sparkles className="mt-0.5 size-4 shrink-0" />
-                        <div>
+                        <RefreshCw className="mt-0.5 size-4 shrink-0" />
+                        <div className="min-w-0 flex-1">
                             <p className="font-medium">
-                                Filled in automatically
-                                {autoFill.source
+                                Info refreshed
+                                {autoFill?.source
                                     ? ` from ${autoFill.source}`
                                     : ''}
                                 .
                             </p>
                             <p className="opacity-80">
-                                Check the details before saving — online data
-                                isn't always right.
+                                Quantity, location, status and your own notes
+                                were kept. Check it, then save.
                             </p>
                         </div>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={undoRefresh}
+                        >
+                            <Undo2 /> Undo
+                        </Button>
                     </div>
+                ) : (
+                    autoFill && (
+                        <div className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
+                            <Sparkles className="mt-0.5 size-4 shrink-0" />
+                            <div>
+                                <p className="font-medium">
+                                    Filled in automatically
+                                    {autoFill.source
+                                        ? ` from ${autoFill.source}`
+                                        : ''}
+                                    .
+                                </p>
+                                <p className="opacity-80">
+                                    Check the details before saving — online
+                                    data isn't always right.
+                                </p>
+                            </div>
+                        </div>
+                    )
                 )}
 
                 <form onSubmit={submit} className="space-y-6">
@@ -297,6 +424,22 @@ export default function ItemForm({
                                         Scan
                                     </Button>
                                 </div>
+                                {editing && form.data.barcode.trim() !== '' && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="h-11 w-full"
+                                        onClick={() => void refreshInfo()}
+                                        disabled={refreshBusy}
+                                    >
+                                        {refreshBusy ? (
+                                            <Loader2 className="animate-spin" />
+                                        ) : (
+                                            <RefreshCw />
+                                        )}
+                                        Refresh info from online
+                                    </Button>
+                                )}
                             </Field>
                             <Field
                                 label="Name"
@@ -365,7 +508,14 @@ export default function ItemForm({
                                 error={form.errors.category_id}
                                 hint={
                                     autoFill?.category &&
-                                    !form.data.category_id ? (
+                                    categories
+                                        .find(
+                                            (c) =>
+                                                String(c.id) ===
+                                                form.data.category_id,
+                                        )
+                                        ?.name.toLowerCase() !==
+                                        autoFill.category.toLowerCase() ? (
                                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                             <span>
                                                 Online category: “
@@ -388,7 +538,9 @@ export default function ItemForm({
                                                 ) : (
                                                     <Plus />
                                                 )}
-                                                Add as category
+                                                {form.data.category_id
+                                                    ? 'Use this category'
+                                                    : 'Add as category'}
                                             </Button>
                                         </span>
                                     ) : (
@@ -545,6 +697,16 @@ export default function ItemForm({
                                             saved with the item.
                                         </p>
                                     )}
+                                {remoteImage && preview !== remoteImage && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="secondary"
+                                        onClick={applyOnlinePhoto}
+                                    >
+                                        <ImageDown /> Use online photo
+                                    </Button>
+                                )}
                                 {form.errors.photo && (
                                     <p className="text-sm text-red-600">
                                         {form.errors.photo}

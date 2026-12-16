@@ -218,6 +218,25 @@ class ScanTest extends TestCase
         Storage::disk('public')->assertExists($item->photo_path);
     }
 
+    public function test_refresh_from_the_edit_form_asks_online_again_and_ignores_the_item_itself()
+    {
+        $this->fakeUpcItemDb();
+        $item = Item::create(['name' => 'Old long name', 'barcode' => '0885909950805', 'quantity' => 7, 'status' => 'available']);
+
+        // Normal scan: finds the existing item, no online call.
+        $this->getJson('/scan/lookup?code=0885909950805')->assertJsonPath('existing.id', $item->id);
+        Http::assertSentCount(0);
+
+        // Refresh while editing that item: goes online, twice in a row (cache skipped).
+        $this->getJson("/scan/lookup?code=0885909950805&fresh=1&item={$item->id}")
+            ->assertJsonPath('existing', null)
+            ->assertJsonPath('found', true)
+            ->assertJsonPath('product.name', 'Apple AirTag 4 Pack');
+        $this->getJson("/scan/lookup?code=0885909950805&fresh=1&item={$item->id}")->assertOk();
+
+        Http::assertSentCount(2);
+    }
+
     public function test_two_items_cannot_share_a_barcode()
     {
         Item::create(['name' => 'A', 'barcode' => '12345678', 'quantity' => 1, 'status' => 'available']);
