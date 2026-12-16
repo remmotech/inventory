@@ -11,4 +11,9 @@ return [
         // Time of day the daily check runs (server time).
         'daily_at' => env('INVENTORY_ALERTS_AT', '08:00'),
     ],
+
+    'lookup' => [
+        // Never let a scanned QR link make the server fetch addresses on your own network.
+        'block_private_networks' => true,
+    ],
 ];

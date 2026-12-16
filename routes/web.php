@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ScanController;
 use App\Http\Controllers\TrackerController;
 use Illuminate\Support\Facades\Route;
 
@@ -12,6 +13,9 @@ Route::redirect('/', '/dashboard')->name('home');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
+
+    Route::get('scan', [ScanController::class, 'index'])->name('scan');
+    Route::get('scan/lookup', [ScanController::class, 'lookup'])->middleware('throttle:60,1')->name('scan.lookup');
 
     Route::resource('items', ItemController::class);
     Route::post('items/{item}/adjust', [ItemController::class, 'adjust'])->name('items.adjust');

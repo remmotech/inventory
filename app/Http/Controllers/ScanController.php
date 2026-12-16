@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\ProductLookup;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class ScanController extends Controller
+{
+    public function index(): Response
+    {
+        return Inertia::render('scan/index');
+    }
+
+    /**
+     * Called by the scanner after a code is read.
+     */
+    public function lookup(Request $request, ProductLookup $lookup): JsonResponse
+    {
+        $data = $request->validate(['code' => ['required', 'string', 'max:2000']]);
+
+        return response()->json($lookup->lookup($data['code']));
+    }
+}

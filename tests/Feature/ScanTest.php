@@ -1,0 +1,213 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Category;
+use App\Models\Item;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class ScanTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->actingAs(User::factory()->create());
+        Cache::flush();
+    }
+
+    /** @param  array<string, mixed>  $extra */
+    private function fakeUpcItemDb(array $extra = []): void
+    {
+        Http::fake($extra + [
+            'api.upcitemdb.com/*' => Http::response([
+                'code' => 'OK',
+                'total' => 1,
+                'items' => [[
+                    'ean' => '0885909950805',
+                    'title' => 'Apple AirTag 4 Pack',
+                    'brand' => 'Apple',
+                    'model' => 'MX542AM/A',
+                    'description' => 'Keep track of your items.',
+                    'category' => 'Electronics > GPS Trackers',
+                    'images' => ['http://insecure.example/a.jpg', 'https://images.example/airtag.jpg'],
+                ]],
+            ]),
+            '*' => Http::response('', 404),
+        ]);
+    }
+
+    public function test_scan_page_loads()
+    {
+        $this->get('/scan')->assertOk();
+    }
+
+    public function test_barcode_found_online_fills_product_details()
+    {
+        $this->fakeUpcItemDb();
+        Category::create(['name' => 'Trackers', 'color' => 'teal']);
+
+        $this->getJson('/scan/lookup?code=0885909950805')
+            ->assertOk()
+            ->assertJson([
+                'type' => 'barcode',
+                'found' => true,
+                'existing' => null,
+                'source' => 'UPCitemdb',
+                'product' => [
+                    'name' => 'Apple AirTag 4 Pack',
+                    'brand' => 'Apple',
+                    'model_number' => 'MX542AM/A',
+                    'image_url' => 'https://images.example/airtag.jpg',
+                    'category' => 'GPS Trackers',
+                ],
+            ])
+            ->assertJsonPath('product.category_id', Category::first()->id);
+    }
+
+    public function test_lookups_are_cached_so_rescans_do_not_use_the_daily_quota()
+    {
+        $this->fakeUpcItemDb();
+
+        $this->getJson('/scan/lookup?code=0885909950805')->assertOk();
+        $this->getJson('/scan/lookup?code=0885909950805')->assertOk();
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_spaces_and_dashes_in_a_typed_barcode_are_ignored()
+    {
+        $this->fakeUpcItemDb();
+
+        $this->getJson('/scan/lookup?code='.urlencode('0 885909-950805'))
+            ->assertJsonPath('code', '0885909950805');
+    }
+
+    public function test_falls_back_to_open_food_facts()
+    {
+        Http::fake([
+            'api.upcitemdb.com/*' => Http::response(['code' => 'OK', 'total' => 0, 'items' => []]),
+            'world.openfoodfacts.org/*' => Http::response([
+                'status' => 1,
+                'product' => ['product_name' => 'Sparkling Water', 'brands' => 'Acme, Other', 'quantity' => '500 ml'],
+            ]),
+            '*' => Http::response('', 404),
+        ]);
+
+        $this->getJson('/scan/lookup?code=3017620422003')
+            ->assertJsonPath('found', true)
+            ->assertJsonPath('source', 'Open Food Facts')
+            ->assertJsonPath('product.name', 'Sparkling Water (500 ml)')
+            ->assertJsonPath('product.brand', 'Acme');
+    }
+
+    public function test_daily_limit_is_reported_and_not_cached()
+    {
+        Http::fake([
+            'api.upcitemdb.com/*' => Http::response(['code' => 'EXCEED_LIMIT'], 429),
+            '*' => Http::response('', 404),
+        ]);
+
+        $this->getJson('/scan/lookup?code=0885909950805')
+            ->assertJsonPath('found', false)
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'daily lookup limit'));
+
+        $this->assertNull(Cache::get('product-lookup:'.sha1('0885909950805')));
+    }
+
+    public function test_scanning_a_known_barcode_finds_the_existing_item_without_going_online()
+    {
+        Http::fake();
+        $item = Item::create(['name' => 'Drill', 'barcode' => '12345678', 'quantity' => 2, 'status' => 'available']);
+
+        $this->getJson('/scan/lookup?code=12345678')
+            ->assertJsonPath('existing.id', $item->id)
+            ->assertJsonPath('existing.quantity', 2);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_scanning_this_apps_own_qr_label_finds_the_item()
+    {
+        Http::fake();
+        $item = Item::create(['name' => 'Tripod', 'quantity' => 1, 'status' => 'available']);
+
+        $this->getJson('/scan/lookup?code='.urlencode("https://inventory.test/items/{$item->id}"))
+            ->assertJsonPath('existing.id', $item->id);
+    }
+
+    public function test_plain_text_qr_becomes_the_suggested_name()
+    {
+        Http::fake();
+
+        $this->getJson('/scan/lookup?code='.urlencode('Tripod T-200'))
+            ->assertJsonPath('type', 'text')
+            ->assertJsonPath('product.name', 'Tripod T-200');
+    }
+
+    public function test_qr_links_to_private_addresses_are_not_fetched()
+    {
+        Http::fake();
+
+        $this->getJson('/scan/lookup?code='.urlencode('http://127.0.0.1/admin'))
+            ->assertJsonPath('type', 'url')
+            ->assertJsonPath('found', false);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_create_form_is_prefilled_from_the_cached_lookup()
+    {
+        $this->fakeUpcItemDb();
+        $this->getJson('/scan/lookup?code=0885909950805');
+
+        $this->get('/items/create?barcode=0885909950805')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('items/form')
+                ->where('prefill.barcode', '0885909950805')
+                ->where('prefill.source', 'UPCitemdb')
+                ->where('prefill.product.name', 'Apple AirTag 4 Pack'));
+
+        Http::assertSentCount(1); // only the scan itself; the form reused the cached result
+    }
+
+    public function test_saving_downloads_the_online_photo()
+    {
+        Storage::fake('public');
+        config(['inventory.lookup.block_private_networks' => false]); // test host names don't resolve
+        $png = UploadedFile::fake()->image('a.png', 10, 10)->getContent();
+        $this->fakeUpcItemDb([
+            'images.example/*' => Http::response($png, 200, ['Content-Type' => 'image/png']),
+        ]);
+        $this->getJson('/scan/lookup?code=0885909950805');
+
+        $this->post('/items', [
+            'name' => 'Apple AirTag 4 Pack',
+            'barcode' => '0885909950805',
+            'quantity' => 4,
+            'status' => 'available',
+            'import_photo' => '1',
+        ])->assertRedirect();
+
+        $item = Item::firstWhere('barcode', '0885909950805');
+        $this->assertNotNull($item->photo_path);
+        Storage::disk('public')->assertExists($item->photo_path);
+    }
+
+    public function test_two_items_cannot_share_a_barcode()
+    {
+        Item::create(['name' => 'A', 'barcode' => '12345678', 'quantity' => 1, 'status' => 'available']);
+
+        $this->post('/items', ['name' => 'B', 'barcode' => '12345678', 'quantity' => 1, 'status' => 'available'])
+            ->assertSessionHasErrors('barcode');
+    }
+}

@@ -1,5 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Bell, Boxes, LayoutGrid, MapPin, Radar, Tags } from 'lucide-react';
+import {
+    Bell,
+    Boxes,
+    LayoutGrid,
+    MapPin,
+    Radar,
+    ScanLine,
+    Tags,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -20,6 +28,7 @@ import type { NavItem } from '@/types';
 
 const inventoryNav: NavItem[] = [
     { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+    { title: 'Scan', href: '/scan', icon: ScanLine },
     { title: 'Items', href: '/items', icon: Boxes },
     { title: 'Trackers', href: '/trackers', icon: Radar },
 ];

@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Item;
 use App\Models\Location;
-use App\Models\Tracker;
+use App\Services\ProductLookup;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -26,6 +26,8 @@ class ItemController extends Controller
                 $q->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
                         ->orWhere('sku', 'like', "%{$search}%")
+                        ->orWhere('barcode', 'like', "%{$search}%")
+                        ->orWhere('brand', 'like', "%{$search}%")
                         ->orWhere('serial_number', 'like', "%{$search}%");
                 });
             })
@@ -46,15 +48,47 @@ class ItemController extends Controller
         ]);
     }
 
-    public function create(): Response
+    /**
+     * New item form. After a scan, ?barcode=… pre-fills it from the lookup
+     * the scanner just did (read from cache — no second online request).
+     */
+    public function create(Request $request, ProductLookup $lookup): Response
     {
-        return Inertia::render('items/form', $this->formOptions() + ['item' => null]);
+        $barcode = $request->filled('barcode') ? $lookup->normalize((string) $request->query('barcode')) : null;
+        $prefill = null;
+
+        if ($barcode) {
+            $hit = $lookup->cachedOnly($barcode);
+            $prefill = [
+                // Save whatever was scanned (UPC, QR text or QR link) so a re-scan finds this item.
+                'barcode' => mb_strlen($barcode) <= 191 ? $barcode : null,
+                'source' => $hit['source'] ?? null,
+                'product' => $hit['product'] ?? null,
+            ];
+
+            // Plain-text QR codes: suggest the text as the name.
+            if (! $hit && $lookup->typeOf($barcode) === 'text') {
+                $prefill['product'] = ['name' => $barcode];
+            }
+        }
+
+        return Inertia::render('items/form', $this->formOptions() + [
+            'item' => null,
+            'prefill' => $prefill,
+        ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, ProductLookup $lookup): RedirectResponse
     {
         $data = $this->validated($request);
         $data['photo_path'] = $this->storePhoto($request);
+
+        // No photo uploaded but the scan found one online? Download it.
+        // We only use the image URL from our own cached lookup, never one sent by the browser.
+        if (! $data['photo_path'] && $request->boolean('import_photo') && ! empty($data['barcode'])) {
+            $imageUrl = $lookup->cachedOnly($data['barcode'])['product']['image_url'] ?? null;
+            $data['photo_path'] = $imageUrl ? $lookup->downloadImage($imageUrl) : null;
+        }
 
         $item = Item::create($data);
 
@@ -153,6 +187,9 @@ class ItemController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100', Rule::unique('items', 'sku')->ignore($item?->id)],
+            'barcode' => ['nullable', 'string', 'max:191', Rule::unique('items', 'barcode')->ignore($item?->id)],
+            'brand' => ['nullable', 'string', 'max:255'],
+            'model_number' => ['nullable', 'string', 'max:255'],
             'category_id' => ['nullable', 'exists:categories,id'],
             'location_id' => ['nullable', 'exists:locations,id'],
             'quantity' => ['required', 'integer', 'min:0'],
@@ -164,9 +201,12 @@ class ItemController extends Controller
             'notes' => ['nullable', 'string', 'max:5000'],
             'photo' => ['nullable', 'image', 'max:5120'],
             'remove_photo' => ['nullable', 'boolean'],
+            'import_photo' => ['nullable', 'boolean'],
+        ], [
+            'barcode.unique' => 'Another item already has this barcode.',
         ]);
 
-        unset($data['photo'], $data['remove_photo']);
+        unset($data['photo'], $data['remove_photo'], $data['import_photo']);
 
         return $data;
     }

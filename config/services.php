@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    // Barcode lookups. Works without a key (free plan, 100 lookups a day).
+    // With a paid key, set UPCITEMDB_KEY in .env.
+    'upcitemdb' => [
+        'key' => env('UPCITEMDB_KEY'),
+        'key_type' => env('UPCITEMDB_KEY_TYPE', '3scale'),
+    ],
+
 ];

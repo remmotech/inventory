@@ -1,0 +1,305 @@
+import { Head, Link, router } from '@inertiajs/react';
+import {
+    CheckCircle2,
+    ExternalLink,
+    ImageIcon,
+    Loader2,
+    PackagePlus,
+    Plus,
+    RotateCcw,
+    SearchX,
+} from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { Pill } from '@/components/inventory/badges';
+import { PageShell, Panel } from '@/components/inventory/page';
+import { lookupCode, Scanner } from '@/components/inventory/scanner';
+import { Button } from '@/components/ui/button';
+import type { LookupResult } from '@/types';
+
+type Phase =
+    | { step: 'scanning' }
+    | { step: 'looking'; code: string }
+    | { step: 'result'; result: LookupResult }
+    | { step: 'error'; code: string; message: string };
+
+export default function ScanPage() {
+    const [phase, setPhase] = useState<Phase>({ step: 'scanning' });
+    const [added, setAdded] = useState<string | null>(null);
+
+    const handleCode = useCallback(async (code: string) => {
+        setAdded(null);
+        setPhase({ step: 'looking', code });
+
+        try {
+            const result = await lookupCode(code);
+            setPhase({ step: 'result', result });
+        } catch (e) {
+            setPhase({
+                step: 'error',
+                code,
+                message: e instanceof Error ? e.message : 'Lookup failed.',
+            });
+        }
+    }, []);
+
+    const again = () => {
+        setAdded(null);
+        setPhase({ step: 'scanning' });
+    };
+
+    const addOne = (id: number, name: string) =>
+        router.post(
+            `/items/${id}/adjust`,
+            { delta: 1 },
+            {
+                preserveScroll: true,
+                preserveState: true,
+                onSuccess: () => {
+                    setAdded(name);
+                    setPhase({ step: 'scanning' });
+                },
+            },
+        );
+
+    return (
+        <>
+            <Head title="Scan" />
+            <PageShell className="max-w-xl gap-4">
+                <div>
+                    <h1 className="text-2xl font-semibold tracking-tight">
+                        Scan
+                    </h1>
+                    <p className="text-sm text-muted-foreground">
+                        Scan a new product to add it, or an existing one to find
+                        it.
+                    </p>
+                </div>
+
+                {added && (
+                    <div className="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
+                        <CheckCircle2 className="size-4 shrink-0" />
+                        Added 1 to “{added}”. Ready for the next scan.
+                    </div>
+                )}
+
+                <Scanner
+                    onCode={handleCode}
+                    paused={phase.step !== 'scanning'}
+                />
+
+                {phase.step === 'looking' && (
+                    <Panel>
+                        <div className="flex items-center gap-3 p-4 text-sm">
+                            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                            <div className="min-w-0">
+                                <p className="font-medium">Looking it up…</p>
+                                <p className="truncate font-mono text-xs text-muted-foreground">
+                                    {phase.code}
+                                </p>
+                            </div>
+                        </div>
+                    </Panel>
+                )}
+
+                {phase.step === 'error' && (
+                    <Panel>
+                        <div className="space-y-3 p-4">
+                            <p className="text-sm">{phase.message}</p>
+                            <div className="grid grid-cols-2 gap-2">
+                                <Button
+                                    variant="outline"
+                                    className="h-11"
+                                    onClick={again}
+                                >
+                                    <RotateCcw /> Scan again
+                                </Button>
+                                <Button className="h-11" asChild>
+                                    <Link
+                                        href={`/items/create?barcode=${encodeURIComponent(phase.code)}`}
+                                    >
+                                        <Plus /> Add manually
+                                    </Link>
+                                </Button>
+                            </div>
+                        </div>
+                    </Panel>
+                )}
+
+                {phase.step === 'result' && (
+                    <ResultCard
+                        result={phase.result}
+                        onAgain={again}
+                        onAddOne={addOne}
+                    />
+                )}
+            </PageShell>
+        </>
+    );
+}
+
+function ResultCard({
+    result,
+    onAgain,
+    onAddOne,
+}: {
+    result: LookupResult;
+    onAgain: () => void;
+    onAddOne: (id: number, name: string) => void;
+}) {
+    const createHref = `/items/create?barcode=${encodeURIComponent(result.code)}`;
+
+    // Already in inventory.
+    if (result.existing) {
+        const e = result.existing;
+
+        return (
+            <Panel>
+                <div className="space-y-4 p-4">
+                    <div>
+                        <Pill color="green">Already in your inventory</Pill>
+                        <p className="mt-2 text-lg font-semibold">{e.name}</p>
+                        <p className="text-sm text-muted-foreground">
+                            {e.quantity} in stock
+                        </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button
+                            className="h-11"
+                            onClick={() => onAddOne(e.id, e.name)}
+                        >
+                            <Plus /> Add 1 to stock
+                        </Button>
+                        <Button variant="outline" className="h-11" asChild>
+                            <Link href={e.url}>Open item</Link>
+                        </Button>
+                    </div>
+                    <Button
+                        variant="ghost"
+                        className="h-11 w-full"
+                        onClick={onAgain}
+                    >
+                        <RotateCcw /> Scan something else
+                    </Button>
+                </div>
+            </Panel>
+        );
+    }
+
+    const p = result.product;
+
+    // Found online.
+    if (result.found) {
+        return (
+            <Panel>
+                <div className="space-y-4 p-4">
+                    <div className="flex gap-4">
+                        <div className="flex size-24 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
+                            {p.image_url ? (
+                                <img
+                                    src={p.image_url}
+                                    alt=""
+                                    className="size-full object-contain"
+                                />
+                            ) : (
+                                <ImageIcon className="size-6 text-muted-foreground" />
+                            )}
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                            <Pill color="blue">
+                                Found online · {result.source}
+                            </Pill>
+                            <p className="leading-snug font-semibold">
+                                {p.name}
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                                {[p.brand, p.model_number]
+                                    .filter(Boolean)
+                                    .join(' · ') || '—'}
+                            </p>
+                            {p.category && (
+                                <p className="text-xs text-muted-foreground">
+                                    Category: {p.category}
+                                </p>
+                            )}
+                        </div>
+                    </div>
+                    {p.description && (
+                        <p className="line-clamp-3 text-sm text-muted-foreground">
+                            {p.description}
+                        </p>
+                    )}
+                    <p className="font-mono text-xs text-muted-foreground">
+                        {result.code}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button
+                            variant="outline"
+                            className="h-11"
+                            onClick={onAgain}
+                        >
+                            <RotateCcw /> Scan again
+                        </Button>
+                        <Button className="h-11" asChild>
+                            <Link href={createHref}>
+                                <PackagePlus /> Review & add
+                            </Link>
+                        </Button>
+                    </div>
+                    {p.link && (
+                        <a
+                            href={p.link}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-xs text-muted-foreground underline"
+                        >
+                            View source page <ExternalLink className="size-3" />
+                        </a>
+                    )}
+                </div>
+            </Panel>
+        );
+    }
+
+    // Nothing found.
+    return (
+        <Panel>
+            <div className="space-y-4 p-4">
+                <div className="flex items-start gap-3">
+                    <SearchX className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0">
+                        <p className="font-medium">
+                            {result.type === 'text'
+                                ? 'Code read'
+                                : 'No details found online'}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                            {result.message ??
+                                'You can still add it — the code will be saved so the next scan finds it.'}
+                        </p>
+                        <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
+                            {result.code}
+                        </p>
+                    </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                    <Button
+                        variant="outline"
+                        className="h-11"
+                        onClick={onAgain}
+                    >
+                        <RotateCcw /> Scan again
+                    </Button>
+                    <Button className="h-11" asChild>
+                        <Link href={createHref}>
+                            <Plus /> Add item
+                        </Link>
+                    </Button>
+                </div>
+            </div>
+        </Panel>
+    );
+}
+
+ScanPage.layout = {
+    breadcrumbs: [{ title: 'Scan', href: '/scan' }],
+};

@@ -52,6 +52,9 @@ export type Item = {
     id: number;
     name: string;
     sku: string | null;
+    barcode: string | null;
+    brand: string | null;
+    model_number: string | null;
     category_id: number | null;
     location_id: number | null;
     category?: Category | null;
@@ -95,4 +98,30 @@ export type AppNotification = {
     data: { summary: string; lines: AlertLine[] };
     read_at: string | null;
     created_at: string;
+};
+
+export type LookupProduct = {
+    name: string | null;
+    brand: string | null;
+    model_number: string | null;
+    description: string | null;
+    image_url: string | null;
+    category: string | null;
+    category_id: number | null;
+    link: string | null;
+};
+
+export type LookupResult = {
+    code: string;
+    type: 'barcode' | 'url' | 'text';
+    existing: {
+        id: number;
+        name: string;
+        quantity: number;
+        url: string;
+    } | null;
+    found: boolean;
+    source: string | null;
+    product: LookupProduct;
+    message: string | null;
 };

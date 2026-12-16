@@ -6,6 +6,7 @@ import {
     PackageCheck,
     PackageMinus,
     Plus,
+    ScanLine,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import {
@@ -98,6 +99,11 @@ export default function Dashboard({
                     actions={
                         <>
                             <Button variant="outline" asChild>
+                                <Link href="/scan">
+                                    <ScanLine /> Scan
+                                </Link>
+                            </Button>
+                            <Button variant="outline" asChild>
                                 <Link href="/items">
                                     <Boxes /> All items
                                 </Link>
@@ -181,7 +187,7 @@ export default function Dashboard({
                                         </p>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                        <span className="text-sm tabular-nums text-muted-foreground">
+                                        <span className="text-sm text-muted-foreground tabular-nums">
                                             Qty{' '}
                                             <span className="font-semibold text-foreground">
                                                 {i.quantity}
@@ -295,8 +301,7 @@ export default function Dashboard({
                                             />
                                         </div>
                                         <p className="truncate text-xs text-muted-foreground">
-                                            {t.item?.name ?? 'Not attached'}{' '}
-                                            ·{' '}
+                                            {t.item?.name ?? 'Not attached'} ·{' '}
                                             {t.battery_due_at
                                                 ? `due ${formatDate(t.battery_due_at)}`
                                                 : 'set the battery date'}

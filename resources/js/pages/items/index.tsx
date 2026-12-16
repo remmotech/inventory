@@ -1,5 +1,13 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Boxes, ImageIcon, Plus, Radar, Search, X } from 'lucide-react';
+import {
+    Boxes,
+    ImageIcon,
+    Plus,
+    Radar,
+    ScanLine,
+    Search,
+    X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
     CategoryBadge,
@@ -82,21 +90,28 @@ export default function ItemsIndex({
                     title="Items"
                     description={`${items.total} item${items.total === 1 ? '' : 's'}`}
                     actions={
-                        <Button asChild>
-                            <Link href="/items/create">
-                                <Plus /> Add item
-                            </Link>
-                        </Button>
+                        <>
+                            <Button variant="outline" asChild>
+                                <Link href="/scan">
+                                    <ScanLine /> Scan
+                                </Link>
+                            </Button>
+                            <Button asChild>
+                                <Link href="/items/create">
+                                    <Plus /> Add item
+                                </Link>
+                            </Button>
+                        </>
                     }
                 />
 
                 <div className="flex flex-wrap items-center gap-2">
-                    <div className="relative min-w-56 flex-1">
+                    <div className="relative w-full flex-1 sm:w-auto sm:min-w-56">
                         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                         <Input
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Search name, SKU or serial…"
+                            placeholder="Search name, brand, barcode, SKU…"
                             className="pl-9"
                         />
                     </div>
@@ -183,103 +198,165 @@ export default function ItemsIndex({
                             }
                         />
                     ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <thead className="border-b bg-muted/40">
-                                    <tr>
-                                        <th className={th}>Item</th>
-                                        <th className={th}>Category</th>
-                                        <th className={th}>Location</th>
-                                        <th className={`${th} text-right`}>
-                                            Qty
-                                        </th>
-                                        <th className={th}>Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y">
-                                    {items.data.map((item) => (
-                                        <tr
-                                            key={item.id}
-                                            className="cursor-pointer hover:bg-muted/40"
-                                            onClick={() =>
-                                                router.visit(
-                                                    `/items/${item.id}`,
-                                                )
-                                            }
+                        <>
+                            {/* Phones: tappable cards */}
+                            <ul className="divide-y md:hidden">
+                                {items.data.map((item) => (
+                                    <li key={item.id}>
+                                        <Link
+                                            href={`/items/${item.id}`}
+                                            className="flex items-center gap-3 px-3 py-3 active:bg-muted/60"
                                         >
-                                            <td className={td}>
-                                                <div className="flex items-center gap-3">
-                                                    <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
-                                                        {item.photo_url ? (
-                                                            <img
-                                                                src={
-                                                                    item.photo_url
-                                                                }
-                                                                alt=""
-                                                                className="size-full object-cover"
-                                                            />
-                                                        ) : (
-                                                            <ImageIcon className="size-4 text-muted-foreground" />
-                                                        )}
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <Link
-                                                            href={`/items/${item.id}`}
-                                                            className="font-medium hover:underline"
-                                                            onClick={(e) =>
-                                                                e.stopPropagation()
+                                            <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted">
+                                                {item.photo_url ? (
+                                                    <img
+                                                        src={item.photo_url}
+                                                        alt=""
+                                                        className="size-full object-cover"
+                                                    />
+                                                ) : (
+                                                    <ImageIcon className="size-5 text-muted-foreground" />
+                                                )}
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                                <p className="truncate font-medium">
+                                                    {item.name}
+                                                </p>
+                                                <p className="truncate text-xs text-muted-foreground">
+                                                    {[
+                                                        item.brand,
+                                                        item.location?.name,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ') ||
+                                                        item.sku ||
+                                                        '—'}
+                                                </p>
+                                                <div className="mt-1 flex items-center gap-1.5">
+                                                    <StatusBadge
+                                                        status={item.status}
+                                                    />
+                                                    {item.category && (
+                                                        <CategoryBadge
+                                                            category={
+                                                                item.category
                                                             }
-                                                        >
-                                                            {item.name}
-                                                        </Link>
-                                                        <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                                                            {item.sku ??
-                                                                'No SKU'}
-                                                            {!!item.trackers_count && (
-                                                                <span className="inline-flex items-center gap-0.5">
-                                                                    <Radar className="size-3" />
-                                                                    {
-                                                                        item.trackers_count
-                                                                    }
-                                                                </span>
-                                                            )}
-                                                        </p>
-                                                    </div>
+                                                        />
+                                                    )}
                                                 </div>
-                                            </td>
-                                            <td className={td}>
-                                                <CategoryBadge
-                                                    category={item.category}
-                                                />
-                                            </td>
-                                            <td
-                                                className={`${td} text-muted-foreground`}
-                                            >
-                                                {item.location?.name ?? '—'}
-                                            </td>
-                                            <td
-                                                className={`${td} text-right tabular-nums`}
-                                            >
-                                                <span
-                                                    className={
-                                                        item.is_low_stock
-                                                            ? 'font-semibold text-amber-700 dark:text-amber-400'
-                                                            : ''
-                                                    }
+                                            </div>
+                                            <div className="shrink-0 text-right">
+                                                <p
+                                                    className={`text-lg font-semibold tabular-nums ${item.is_low_stock ? 'text-amber-700 dark:text-amber-400' : ''}`}
                                                 >
                                                     {item.quantity}
-                                                </span>
-                                            </td>
-                                            <td className={td}>
-                                                <StatusBadge
-                                                    status={item.status}
-                                                />
-                                            </td>
+                                                </p>
+                                                <p className="text-[10px] tracking-wide text-muted-foreground uppercase">
+                                                    qty
+                                                </p>
+                                            </div>
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                            <div className="hidden overflow-x-auto md:block">
+                                <table className="w-full text-sm">
+                                    <thead className="border-b bg-muted/40">
+                                        <tr>
+                                            <th className={th}>Item</th>
+                                            <th className={th}>Category</th>
+                                            <th className={th}>Location</th>
+                                            <th className={`${th} text-right`}>
+                                                Qty
+                                            </th>
+                                            <th className={th}>Status</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                                    </thead>
+                                    <tbody className="divide-y">
+                                        {items.data.map((item) => (
+                                            <tr
+                                                key={item.id}
+                                                className="cursor-pointer hover:bg-muted/40"
+                                                onClick={() =>
+                                                    router.visit(
+                                                        `/items/${item.id}`,
+                                                    )
+                                                }
+                                            >
+                                                <td className={td}>
+                                                    <div className="flex items-center gap-3">
+                                                        <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted">
+                                                            {item.photo_url ? (
+                                                                <img
+                                                                    src={
+                                                                        item.photo_url
+                                                                    }
+                                                                    alt=""
+                                                                    className="size-full object-cover"
+                                                                />
+                                                            ) : (
+                                                                <ImageIcon className="size-4 text-muted-foreground" />
+                                                            )}
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <Link
+                                                                href={`/items/${item.id}`}
+                                                                className="font-medium hover:underline"
+                                                                onClick={(e) =>
+                                                                    e.stopPropagation()
+                                                                }
+                                                            >
+                                                                {item.name}
+                                                            </Link>
+                                                            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                                                                {item.sku ??
+                                                                    'No SKU'}
+                                                                {!!item.trackers_count && (
+                                                                    <span className="inline-flex items-center gap-0.5">
+                                                                        <Radar className="size-3" />
+                                                                        {
+                                                                            item.trackers_count
+                                                                        }
+                                                                    </span>
+                                                                )}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td className={td}>
+                                                    <CategoryBadge
+                                                        category={item.category}
+                                                    />
+                                                </td>
+                                                <td
+                                                    className={`${td} text-muted-foreground`}
+                                                >
+                                                    {item.location?.name ?? '—'}
+                                                </td>
+                                                <td
+                                                    className={`${td} text-right tabular-nums`}
+                                                >
+                                                    <span
+                                                        className={
+                                                            item.is_low_stock
+                                                                ? 'font-semibold text-amber-700 dark:text-amber-400'
+                                                                : ''
+                                                        }
+                                                    >
+                                                        {item.quantity}
+                                                    </span>
+                                                </td>
+                                                <td className={td}>
+                                                    <StatusBadge
+                                                        status={item.status}
+                                                    />
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </>
                     )}
                     <Pagination page={items} />
                 </Panel>
