@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    CalendarClock,
     ImageIcon,
     Minus,
     Pencil,
@@ -22,14 +23,19 @@ import {
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
 import { Button } from '@/components/ui/button';
-import type { Item } from '@/types';
+import { RentalRow } from '@/components/inventory/rental-row';
+import type { Item, Rental } from '@/types';
 
 export default function ItemShow({
     item,
     locationPath,
+    rentals = [],
+    unitsOut = 0,
 }: {
     item: Item;
     locationPath: string | null;
+    rentals?: Rental[];
+    unitsOut?: number;
 }) {
     const url =
         typeof window !== 'undefined'
@@ -83,6 +89,11 @@ export default function ItemShow({
                     description={<StatusBadge status={item.status} />}
                     actions={
                         <>
+                            <Button asChild>
+                                <Link href={`/rentals/create?item=${item.id}`}>
+                                    <CalendarClock /> Rent out
+                                </Link>
+                            </Button>
                             <Button
                                 variant="outline"
                                 onClick={() => window.print()}
@@ -124,6 +135,16 @@ export default function ItemShow({
                                             'units in stock'
                                         )}
                                     </p>
+                                    {unitsOut > 0 && (
+                                        <p className="mt-1 text-sm font-medium text-blue-700 dark:text-blue-400">
+                                            {unitsOut} out on rental ·{' '}
+                                            {Math.max(
+                                                0,
+                                                item.quantity - unitsOut,
+                                            )}{' '}
+                                            on the shelf
+                                        </p>
+                                    )}
                                 </div>
                                 <div className="flex gap-2">
                                     <Button
@@ -165,6 +186,43 @@ export default function ItemShow({
                                 <p className="border-t px-4 py-3 text-sm whitespace-pre-line">
                                     {item.notes}
                                 </p>
+                            )}
+                        </Panel>
+
+                        <Panel
+                            title="Rentals"
+                            action={
+                                <Button size="sm" variant="outline" asChild>
+                                    <Link
+                                        href={`/rentals/create?item=${item.id}`}
+                                    >
+                                        <Plus /> Rent out
+                                    </Link>
+                                </Button>
+                            }
+                        >
+                            {rentals.length > 0 ? (
+                                <ul className="divide-y">
+                                    {rentals.map((r) => (
+                                        <RentalRow
+                                            key={r.id}
+                                            rental={{
+                                                ...r,
+                                                item: {
+                                                    id: item.id,
+                                                    name: item.name,
+                                                    sku: item.sku,
+                                                },
+                                            }}
+                                            compact
+                                        />
+                                    ))}
+                                </ul>
+                            ) : (
+                                <div className="flex items-center gap-3 px-4 py-6 text-sm text-muted-foreground">
+                                    <CalendarClock className="size-4" /> Never
+                                    rented out.
+                                </div>
                             )}
                         </Panel>
 

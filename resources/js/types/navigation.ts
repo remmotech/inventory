@@ -11,4 +11,6 @@ export type NavItem = {
     href: NonNullable<InertiaLinkProps['href']>;
     icon?: LucideIcon | null;
     isActive?: boolean;
+    /** Red count bubble (e.g. overdue rentals). Hidden when 0. */
+    badge?: number;
 };

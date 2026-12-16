@@ -1,6 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import {
     BatteryWarning,
+    CalendarClock,
     Boxes,
     CheckCircle2,
     PackageCheck,
@@ -20,10 +21,11 @@ import {
     formatDate,
 } from '@/components/inventory/battery';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { RentalRow } from '@/components/inventory/rental-row';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import type { Item, Tracker } from '@/types';
+import type { Item, Rental, Tracker } from '@/types';
 
 type Props = {
     stats: {
@@ -36,6 +38,8 @@ type Props = {
         overdue: number;
     };
     attentionTrackers: Tracker[];
+    rentalsDue: Rental[];
+    rentalStats: { out: number; overdue: number };
     lowStockItems: Pick<
         Item,
         'id' | 'name' | 'sku' | 'quantity' | 'min_quantity' | 'location'
@@ -84,10 +88,47 @@ function Stat({
 export default function Dashboard({
     stats,
     attentionTrackers,
+    rentalsDue,
+    rentalStats,
     lowStockItems,
     recentItems,
 }: Props) {
     const batteryAlerts = stats.due_soon + stats.overdue;
+
+    const rentalPanel = rentalsDue.length > 0 && (
+        <Panel
+            className={
+                rentalStats.overdue > 0
+                    ? 'border-red-300 dark:border-red-900'
+                    : undefined
+            }
+            title={
+                <span className="flex items-center gap-2">
+                    <CalendarClock className="size-4" />
+                    Rentals due back
+                    {rentalStats.overdue > 0 && (
+                        <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs text-white">
+                            {rentalStats.overdue} overdue
+                        </span>
+                    )}
+                </span>
+            }
+            action={
+                <Link
+                    href="/rentals"
+                    className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                    {rentalStats.out} out →
+                </Link>
+            }
+        >
+            <ul className="divide-y">
+                {rentalsDue.map((r) => (
+                    <RentalRow key={r.id} rental={r} />
+                ))}
+            </ul>
+        </Panel>
+    );
 
     // On phones, batteries that need attention move up right under the stats.
     const trackersFirst = attentionTrackers.length > 0;
@@ -210,6 +251,8 @@ export default function Dashboard({
                         href="/trackers"
                     />
                 </div>
+
+                {rentalPanel}
 
                 {trackersFirst && (
                     <div className="md:hidden">{trackerPanel}</div>

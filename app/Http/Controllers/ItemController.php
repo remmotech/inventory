@@ -101,9 +101,17 @@ class ItemController extends Controller
     {
         $item->load(['category:id,name,color', 'location', 'trackers']);
 
+        $rentals = $item->rentals()
+            ->orderByRaw('returned_at is null desc')
+            ->orderBy('due_at')
+            ->limit(10)
+            ->get();
+
         return Inertia::render('items/show', [
             'item' => $item,
             'locationPath' => $item->location?->path(),
+            'rentals' => $rentals,
+            'unitsOut' => (int) $item->rentals()->active()->sum('quantity'),
         ]);
     }
 

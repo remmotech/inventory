@@ -47,6 +47,12 @@ class Item extends Model
         return $this->hasMany(Tracker::class);
     }
 
+    /** @return HasMany<Rental, $this> */
+    public function rentals(): HasMany
+    {
+        return $this->hasMany(Rental::class);
+    }
+
     public function getPhotoUrlAttribute(): ?string
     {
         // Relative URL so it works on any host (localhost:8000, *.test, your VPS domain).

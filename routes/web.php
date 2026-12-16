@@ -5,6 +5,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\RentalController;
 use App\Http\Controllers\ScanController;
 use App\Http\Controllers\TrackerController;
 use Illuminate\Support\Facades\Route;
@@ -22,6 +23,10 @@ Route::middleware(['auth'])->group(function () {
 
     Route::resource('locations', LocationController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);
+
+    Route::resource('rentals', RentalController::class)->except(['show']);
+    Route::post('rentals/{rental}/return', [RentalController::class, 'markReturned'])->name('rentals.return');
+    Route::post('rentals/{rental}/reopen', [RentalController::class, 'reopen'])->name('rentals.reopen');
 
     Route::resource('trackers', TrackerController::class);
     Route::post('trackers/{tracker}/battery', [TrackerController::class, 'replaceBattery'])->name('trackers.battery');

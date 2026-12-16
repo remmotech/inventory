@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    CalendarClock,
     CheckCircle2,
     ExternalLink,
     ImageIcon,
@@ -194,6 +195,15 @@ function ResultCard({
                             <Plus /> Add 1 to stock
                         </Button>
                         <Button variant="outline" className="h-11" asChild>
+                            <Link href={`/rentals/create?item=${e.id}`}>
+                                <CalendarClock /> Rent out
+                            </Link>
+                        </Button>
+                        <Button
+                            variant="outline"
+                            className="col-span-2 h-11"
+                            asChild
+                        >
                             <Link href={e.url}>Open item</Link>
                         </Button>
                     </div>

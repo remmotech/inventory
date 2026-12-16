@@ -13,7 +13,7 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
 
 - **Scan to add** (made for phones) — tap the round **Scan** button, point the camera at a barcode or QR code, and the app looks the product up online and fills in the item form for you to check. Scanning something you already have finds it, with a one-tap **+1 to stock**.
 
-**Next phase:** rentals (customers, bookings, due-back dates, overdue alerts).
+- **Rentals** — record what's out, who has it and the date it must be back. You get an alert 2 days before (configurable), and once it's late an alert **every day until you tap _Mark returned_**. While anything is late, a red count stays on **Rentals** in the menu and the late rentals sit at the top of the dashboard. Renting out sets the item to _Rented_; returning it sets it back to _Available_. You can't rent out more units than are on the shelf.
 
 ---
 
@@ -158,6 +158,12 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 | Sidebar menu                               | `resources/js/components/app-sidebar.tsx`                                           |
 | Routes                                     | `routes/web.php`                                                                    |
 | Sample data                                | `database/seeders/DemoInventorySeeder.php`                                          |
+
+### How rental alerts work
+
+- **Due soon** = due back within `INVENTORY_RENTAL_WARN_DAYS` days (default 2), including the due day itself → one alert.
+- **Overdue** = the due date has passed and it isn't marked returned → an alert that day, then again every `INVENTORY_RENTAL_REPEAT_DAYS` days (default 1 = daily) until it's returned.
+- Changing a rental's due date restarts its alerts. _Reopen_ undoes an accidental _Mark returned_.
 
 ### How the battery countdown works
 

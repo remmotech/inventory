@@ -1,5 +1,11 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { BatteryWarning, Bell, CheckCheck, PackageMinus } from 'lucide-react';
+import {
+    BatteryWarning,
+    Bell,
+    CalendarClock,
+    CheckCheck,
+    PackageMinus,
+} from 'lucide-react';
 import {
     EmptyState,
     PageHeader,
@@ -120,7 +126,9 @@ export default function AlertsIndex({
                                             key={i}
                                             className="flex items-center gap-3 px-4 py-2.5 text-sm"
                                         >
-                                            {line.kind === 'battery' ? (
+                                            {line.kind === 'rental' ? (
+                                                <CalendarClock className="size-4 shrink-0 text-muted-foreground" />
+                                            ) : line.kind === 'battery' ? (
                                                 <BatteryWarning className="size-4 shrink-0 text-muted-foreground" />
                                             ) : (
                                                 <PackageMinus className="size-4 shrink-0 text-muted-foreground" />

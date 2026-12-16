@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Item;
+use App\Models\Rental;
 use App\Models\Tracker;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -18,6 +19,14 @@ class DashboardController extends Controller
             ->sortBy(fn (Tracker $t) => $t->days_left ?? PHP_INT_MIN)
             ->values();
 
+        // Rentals that are late or due back within the warning window.
+        $rentalsDue = Rental::active()
+            ->with('item:id,name,sku,photo_path')
+            ->whereDate('due_at', '<=', now()->addDays(Rental::warnDays()))
+            ->orderBy('due_at')
+            ->limit(10)
+            ->get();
+
         return Inertia::render('dashboard', [
             'stats' => [
                 'items' => Item::count(),
@@ -29,6 +38,11 @@ class DashboardController extends Controller
                 'overdue' => $trackers->where('battery_level', Tracker::LEVEL_OVERDUE)->count(),
             ],
             'attentionTrackers' => $attention->take(10),
+            'rentalsDue' => $rentalsDue,
+            'rentalStats' => [
+                'out' => Rental::active()->count(),
+                'overdue' => Rental::overdue()->count(),
+            ],
             'lowStockItems' => Item::lowStock()->with('location:id,name')->orderBy('name')->limit(10)
                 ->get(['id', 'name', 'sku', 'quantity', 'min_quantity', 'location_id']),
             'recentItems' => Item::with(['category:id,name,color', 'location:id,name'])->latest()->limit(8)

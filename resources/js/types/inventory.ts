@@ -86,7 +86,7 @@ export type Paginated<T> = {
 };
 
 export type AlertLine = {
-    kind: 'battery' | 'stock';
+    kind: 'battery' | 'stock' | 'rental';
     level: 'overdue' | 'due_soon' | 'low_stock';
     title: string;
     detail: string;
@@ -127,4 +127,40 @@ export type LookupResult = {
     source: string | null;
     product: LookupProduct;
     message: string | null;
+};
+
+export type RentalStatus = 'out' | 'due_soon' | 'overdue' | 'returned';
+
+export type Rental = {
+    id: number;
+    item_id: number;
+    item?: {
+        id: number;
+        name: string;
+        sku: string | null;
+        photo_url?: string | null;
+    } | null;
+    quantity: number;
+    customer_name: string;
+    customer_phone: string | null;
+    customer_email: string | null;
+    rented_at: string;
+    due_at: string;
+    returned_at: string | null;
+    price: string | null;
+    deposit: string | null;
+    notes: string | null;
+    status: RentalStatus;
+    days_left: number | null;
+};
+
+export type RentableItem = {
+    id: number;
+    name: string;
+    sku: string | null;
+    barcode: string | null;
+    quantity: number;
+    /** units currently out on open rentals */
+    out: number;
+    status: ItemStatus;
 };

@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use App\Models\Category;
 use App\Models\Item;
 use App\Models\Location;
+use App\Models\Rental;
 use App\Models\Tracker;
 use Illuminate\Database\Seeder;
 
@@ -83,6 +84,28 @@ class DemoInventorySeeder extends Seeder
                     'notes' => 'Initial battery',
                 ]);
             }
+        }
+
+        // Rentals: one late, one due tomorrow, one out for a while, one already back.
+        $rentals = [
+            ['LEN-002', 'Maya Cohen', '555-0101', -6, 1, null],
+            ['LGT-001', 'Northside Studio', '555-0102', -10, -3, null],
+            ['AUD-001', 'Daniel Park', null, -2, 12, null],
+            ['TLS-001', 'Ben Levi', '555-0104', -20, -14, -13],
+        ];
+
+        foreach ($rentals as [$sku, $customer, $phone, $from, $due, $returned]) {
+            Rental::create([
+                'item_id' => $created[$sku]->id,
+                'quantity' => 1,
+                'customer_name' => $customer,
+                'customer_phone' => $phone,
+                'rented_at' => now()->addDays($from)->toDateString(),
+                'due_at' => now()->addDays($due)->toDateString(),
+                'returned_at' => $returned === null ? null : now()->addDays($returned),
+                'price' => 75,
+            ]);
+            Rental::syncItemStatus($created[$sku]);
         }
     }
 }
