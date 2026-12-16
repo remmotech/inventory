@@ -82,9 +82,10 @@ class SmartThingsTrackerSyncTest extends TestCase
         $this->assertSame('2026-11-03', $white->synced_battery_at->toDateString());
         $this->assertSame('2026-11-03', $white->last_seen_at->toDateString());
         $this->assertSame('synced', $white->battery_source);
-        $this->assertSame(Tracker::LEVEL_DUE_SOON, $white->battery_level);
-        // No opened date: LOW ≈ 20% of 365 days ≈ 73 days after the Nov 3 reading.
-        $this->assertSame('2027-01-15', $white->battery_due_at);
+        // LOW on Nov 3 → expected to run out ~30 days later (Dec 3), so it's overdue now.
+        $this->assertSame('2026-12-03', $white->battery_due_at);
+        $this->assertSame(Tracker::LEVEL_OVERDUE, $white->battery_level);
+        $this->assertSame(Tracker::SMARTTAG_LIFE_DAYS, $white->battery_life_days);
         $this->assertSame(1, $white->readings()->count());
 
         $old = Tracker::where('identifier', 'Y38017053308')->sole();
@@ -184,7 +185,7 @@ class SmartThingsTrackerSyncTest extends TestCase
 
         $this->assertTrue($white->reading_before_opened);
         $this->assertSame('synced', $white->battery_source);
-        $this->assertSame(Tracker::LEVEL_DUE_SOON, $white->battery_level);
+        $this->assertSame(Tracker::LEVEL_OVERDUE, $white->battery_level);
         $this->assertSame(Tracker::LEVEL_OK, $white->estimated_level); // what the date alone would say
     }
 
@@ -214,14 +215,31 @@ class SmartThingsTrackerSyncTest extends TestCase
     public function test_prediction_learns_how_fast_this_tag_uses_battery()
     {
         $t = Tracker::create(['label' => 'x', 'model' => 'Galaxy SmartTag', 'battery_type' => 'CR2032',
-            'battery_opened_at' => now()->subDays(300)->toDateString(), 'battery_life_days' => 365, 'warn_days_before' => 30]);
-        $t->forceFill(['synced_battery_level' => 'LOW', 'synced_battery_at' => now()])->save();
+            'battery_opened_at' => now()->subDays(300)->toDateString(), 'battery_life_days' => 500, 'warn_days_before' => 30]);
+        $t->forceFill(['synced_battery_level' => 'MEDIUM', 'synced_battery_at' => now()])->save();
 
         $t->refresh();
-        // 80% used in 300 days → ~375 days in total.
-        $this->assertSame(now()->subDays(300)->addDays(375)->toDateString(), $t->battery_due_at);
-        $this->assertSame(75, $t->days_left);
-        $this->assertSame(Tracker::LEVEL_DUE_SOON, $t->battery_level); // the tag itself says LOW
+        // ~55% used in 300 days → ~545 days in total.
+        $this->assertSame(now()->subDays(300)->addDays(545)->toDateString(), $t->battery_due_at);
+        $this->assertSame(245, $t->days_left);
+        $this->assertSame(Tracker::LEVEL_OK, $t->battery_level);
+    }
+
+    public function test_low_and_very_low_count_a_fixed_number_of_days_from_the_reading()
+    {
+        $t = Tracker::create(['label' => 'x', 'model' => 'Galaxy SmartTag', 'battery_type' => 'CR2032',
+            'battery_opened_at' => now()->subDays(300)->toDateString(), 'battery_life_days' => 500, 'warn_days_before' => 30]);
+
+        $t->forceFill(['synced_battery_level' => 'LOW', 'synced_battery_at' => now()->subDays(5)])->save();
+        $this->assertSame(25, $t->fresh()->days_left);
+        $this->assertSame(Tracker::LEVEL_DUE_SOON, $t->fresh()->battery_level);
+
+        $t->forceFill(['synced_battery_level' => 'VERY_LOW', 'synced_battery_at' => now()->subDays(2)])->save();
+        $this->assertSame(5, $t->fresh()->days_left);
+        $this->assertSame(Tracker::LEVEL_OVERDUE, $t->fresh()->battery_level); // Very low = replace now
+
+        $t->forceFill(['synced_battery_level' => 'VERY_LOW', 'synced_battery_at' => now()->subDays(10)])->save();
+        $this->assertSame(Tracker::LEVEL_OVERDUE, $t->fresh()->battery_level);
     }
 
     public function test_token_is_kept_encrypted_until_it_expires_and_sync_now_reuses_it()

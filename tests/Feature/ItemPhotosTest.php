@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\TestImages;
 use Tests\TestCase;
 
 class ItemPhotosTest extends TestCase
@@ -29,7 +30,7 @@ class ItemPhotosTest extends TestCase
 
     private function photo(string $name = 'a.jpg'): UploadedFile
     {
-        return UploadedFile::fake()->image($name, 40, 40);
+        return TestImages::upload($name);
     }
 
     public function test_upload_several_photos_first_is_the_cover()

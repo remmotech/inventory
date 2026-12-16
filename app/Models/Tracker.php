@@ -19,6 +19,11 @@ class Tracker extends Model
 {
     public const MODELS = ['AirTag', 'Tile', 'Galaxy SmartTag', 'Chipolo', 'Pebblebee', 'Other'];
 
+    /** Samsung's figures for the Galaxy SmartTag2: 500 days normally, 700 in Power Saving Mode. */
+    public const SMARTTAG_LIFE_DAYS = 500;
+
+    public const SMARTTAG_POWER_SAVING_LIFE_DAYS = 700;
+
     public const LEVEL_OK = 'ok';
 
     public const LEVEL_DUE_SOON = 'due_soon';
@@ -57,8 +62,8 @@ class Tracker extends Model
         'FULL' => 1.0,
         'HIGH' => 0.75,
         'MEDIUM' => 0.45,
-        'LOW' => 0.2,
-        'VERY_LOW' => 0.05,
+        'LOW' => 0.1,
+        'VERY_LOW' => 0.03,
         'CRITICAL' => 0.02,
         'EMPTY' => 0.0,
     ];
@@ -159,14 +164,27 @@ class Tracker extends Model
         return $this->hasFreshReading() || ! $this->reading_before_opened;
     }
 
+    /** Days left after a Low / Very low reading (config), or null for higher levels. */
+    public static function daysLeftAfter(string $level): ?int
+    {
+        return match (strtoupper($level)) {
+            'LOW' => (int) config('inventory.trackers.days_left_when_low', 30),
+            'VERY_LOW' => (int) config('inventory.trackers.days_left_when_very_low', 7),
+            'CRITICAL' => 2,
+            'EMPTY' => 0,
+            default => null,
+        };
+    }
+
     /**
      * When the battery should run out, from the tag's last reading.
      *
      * - If we know when the battery went in and it has clearly been used, we
-     *   measure how fast *this* tag uses battery: e.g. LOW (~20% left) after
-     *   300 days → about 375 days in total.
+     *   measure how fast *this* tag uses battery: e.g. MEDIUM (~45% left) after
+     *   300 days → about 545 days in total.
      * - Otherwise: the share left at that level × the expected life, from the
-     *   reading date (LOW ≈ 20% × 365 ≈ 73 days after the reading).
+     *   reading date (MEDIUM ≈ 45% × 500 ≈ 225 days after the reading).
+     * - Low / Very low: a fixed number of days after the reading (30 / 7 by default).
      *
      * The reading is remembered, so this keeps counting down after syncing stops.
      */
@@ -176,8 +194,17 @@ class Tracker extends Model
             return null;
         }
 
-        $left = self::REMAINING[strtoupper($this->synced_battery_level)];
+        $level = strtoupper($this->synced_battery_level);
+        $left = self::REMAINING[$level];
         $readAt = $this->synced_battery_at->toImmutable()->startOfDay();
+
+        // Coin cells hold their voltage until near the end, then drop fast:
+        // once a tag says Low or worse, count a fixed number of days from that reading.
+        $fixed = self::daysLeftAfter($level);
+
+        if ($fixed !== null) {
+            return $readAt->addDays($fixed);
+        }
 
         if ($this->battery_opened_at && ! $this->reading_before_opened) {
             $opened = $this->battery_opened_at->toImmutable()->startOfDay();

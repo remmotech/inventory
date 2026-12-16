@@ -35,10 +35,12 @@ class CustomerSync
                 trim(($c['state'] ?? '').' '.($c['postalCode'] ?? '')),
             ]));
 
-            $customer = Customer::firstOrNew(['autotask_id' => $id]);
+            // autotask_id isn't mass-assignable, so look it up and set it explicitly.
+            $customer = Customer::where('autotask_id', $id)->first() ?? new Customer;
             $isNew = ! $customer->exists;
 
             $customer->forceFill([
+                'autotask_id' => $id,
                 'name' => trim((string) ($c['companyName'] ?? 'Company '.$id)),
                 'phone' => $c['phone'] ?? null,
                 'address' => $address !== '' ? $address : null,

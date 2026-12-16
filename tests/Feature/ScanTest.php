@@ -6,10 +6,10 @@ use App\Models\Category;
 use App\Models\Item;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\TestImages;
 use Tests\TestCase;
 
 class ScanTest extends TestCase
@@ -235,7 +235,7 @@ class ScanTest extends TestCase
     {
         Storage::fake('public');
         config(['inventory.lookup.block_private_networks' => false]); // test host names don't resolve
-        $png = UploadedFile::fake()->image('a.png', 10, 10)->getContent();
+        $png = TestImages::png();
         Http::fake([
             'api.upcitemdb.com/*' => Http::response(['code' => 'OK', 'items' => [[
                 'title' => 'Apple AirTag 4 Pack',

@@ -41,5 +41,10 @@ return [
 
         // Warn when no phone has seen a synced tag for this many days (0 = off).
         'not_seen_days' => (int) env('INVENTORY_TRACKER_NOT_SEEN_DAYS', 30),
+
+        // Coin cells drop fast at the end: once a tag reports Low / Very low,
+        // expect it to run out this many days after that reading.
+        'days_left_when_low' => (int) env('INVENTORY_TRACKER_DAYS_LEFT_LOW', 30),
+        'days_left_when_very_low' => (int) env('INVENTORY_TRACKER_DAYS_LEFT_VERY_LOW', 7),
     ],
 ];

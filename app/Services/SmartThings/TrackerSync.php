@@ -58,7 +58,7 @@ class TrackerSync
                 'label' => $stName,
                 'model' => 'Galaxy SmartTag',
                 'battery_type' => 'CR2032',
-                'battery_life_days' => 365,
+                'battery_life_days' => Tracker::SMARTTAG_LIFE_DAYS,
                 'warn_days_before' => 30,
             ]);
 
