@@ -193,7 +193,7 @@ The app gets its own subdomain (e.g. `inventory.shiyaswebsite.com`), its own ngi
 1. **DNS:** add an **A record** for the subdomain (e.g. `inventory`) pointing to the server's IP.
 2. **On the server**, as root:
     ```bash
-    curl -fsSLO https://raw.githubusercontent.com/remmotech/inventory/scan-to-add/deploy/linode-setup.sh   # or copy the file over
+    # copy deploy/linode-setup.sh to the server first, e.g. from your PC: scp deploy/linode-setup.sh root@SERVER_IP:
     sudo DOMAIN=inventory.shiyaswebsite.com LE_EMAIL=you@example.com bash linode-setup.sh
     ```
     It checks the server first (and stops without changing anything if Apache or something unexpected owns the web ports), installs PHP 8.4 / Node 22 / nginx / certbot, shows an SSH key to add as a **read-only Deploy key** on GitHub, then builds the app, gets an HTTPS certificate and sets up the scheduler. Run it again any time; finished steps are skipped.
