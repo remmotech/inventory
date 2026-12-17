@@ -4,9 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Item;
+use App\Models\ItemBarcode;
 use App\Models\Location;
+use App\Services\ItemDuplicates;
 use App\Services\ItemPhotos;
 use App\Services\ProductLookup;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -91,9 +94,9 @@ class ItemController extends Controller
         return to_route('items.show', $item);
     }
 
-    public function show(Item $item): Response
+    public function show(Item $item, ItemDuplicates $duplicates): Response
     {
-        $item->load(['category:id,name,color', 'location', 'trackers' => fn ($q) => $q->whereNull('archived_at'), 'photos']);
+        $item->load(['category:id,name,color', 'location', 'trackers' => fn ($q) => $q->whereNull('archived_at'), 'photos', 'barcodes:id,item_id,code']);
 
         $rentals = $item->rentals()
             ->orderByRaw('returned_at is null desc')
@@ -106,7 +109,75 @@ class ItemController extends Controller
             'locationPath' => $item->location?->path(),
             'rentals' => $rentals,
             'unitsOut' => (int) $item->rentals()->active()->sum('quantity'),
+            'possibleDuplicates' => $duplicates->similarTo($item->name, $item->id),
         ]);
+    }
+
+    /**
+     * "You may already have this": items with the same or nearly the same name.
+     * Used while adding/editing an item.
+     */
+    public function similar(Request $request, ItemDuplicates $duplicates): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'except' => ['nullable', 'integer'],
+            'search' => ['nullable', 'boolean'],
+        ]);
+
+        // search=1: plain search by name / SKU / barcode (for picking an item to merge).
+        $items = $request->boolean('search')
+            ? Item::query()
+                ->when($data['except'] ?? null, fn ($q, $id) => $q->whereKeyNot($id))
+                ->where(fn ($q) => $q->where('name', 'like', '%'.$data['name'].'%')
+                    ->orWhere('sku', $data['name'])->orWhere('barcode', $data['name']))
+                ->orderBy('name')->limit(10)->get()
+            : $duplicates->similarTo($data['name'], $data['except'] ?? null);
+
+        return response()->json([
+            'items' => $items
+                ->map(fn (Item $i) => $i->only(['id', 'name', 'quantity', 'barcode', 'sku', 'type', 'photo_url', 'similarity'])),
+        ]);
+    }
+
+    /** "Add to this item instead": bump its quantity and remember the scanned barcode. */
+    public function addStock(Request $request, Item $item, ItemDuplicates $duplicates): RedirectResponse
+    {
+        $data = $request->validate([
+            'quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
+            'barcode' => ['nullable', 'string', 'max:191'],
+        ]);
+
+        $item->increment('quantity', $data['quantity']);
+        $duplicates->addBarcode($item, $data['barcode'] ?? null);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Added {$data['quantity']} to {$item->name} — now {$item->quantity}."]);
+
+        return to_route('items.show', $item);
+    }
+
+    /** Fold another item (a duplicate) into this one. */
+    public function merge(Request $request, Item $item, ItemDuplicates $duplicates): RedirectResponse
+    {
+        $data = $request->validate([
+            'duplicate_id' => ['required', 'integer', 'exists:items,id', Rule::notIn([$item->id])],
+        ], ['duplicate_id.not_in' => 'Pick a different item to merge.']);
+
+        $duplicate = Item::findOrFail($data['duplicate_id']);
+        $name = $duplicate->name;
+        $duplicates->merge($item, $duplicate);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Merged “{$name}” into this item — quantity now {$item->fresh()->quantity}."]);
+
+        return to_route('items.show', $item);
+    }
+
+    public function removeBarcode(Item $item, ItemBarcode $barcode): RedirectResponse
+    {
+        abort_unless($barcode->item_id === $item->id, 404);
+        $barcode->delete();
+
+        return back();
     }
 
     public function edit(Item $item): Response
@@ -177,7 +248,8 @@ class ItemController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100', Rule::unique('items', 'sku')->ignore($item?->id)],
-            'barcode' => ['nullable', 'string', 'max:191', Rule::unique('items', 'barcode')->ignore($item?->id)],
+            'barcode' => ['nullable', 'string', 'max:191', Rule::unique('items', 'barcode')->ignore($item?->id),
+                Rule::unique('item_barcodes', 'code')->where(fn ($q) => $item ? $q->where('item_id', '!=', $item->id) : $q)],
             'brand' => ['nullable', 'string', 'max:255'],
             'model_number' => ['nullable', 'string', 'max:255'],
             'category_id' => ['nullable', 'exists:categories,id'],

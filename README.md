@@ -21,6 +21,8 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
     - **Archive** a tracker to hide it from the list, dashboard and alerts; **Restore** brings it back.
     - Your own label, item and notes are never overwritten by a sync. (A permanent automatic connection needs SmartThings' paid Developer Plan.)
 
+- **Duplicates** — when you add an item whose name matches one you already have, the form says so and offers **Add N to it instead** (which also saves the barcode you scanned on that item, so either barcode finds it next time). An item's page flags items with the same name, and **Merge duplicate** folds another item into it: quantities add up and its photos, barcodes, trackers, rentals and sales move over. Items can have extra barcodes (boxes often carry several).
+
 - **Item types** — every item is **Internal** (our own stock: just edit quantity), **Rentable** (can be rented out) or **Sellable** (can be sold to a customer). Only the matching buttons show up on the item, in the scan result and in the item pickers.
 
 - **Selling** — tap **Sell** on a sellable item. Enter the seller's price (before tax) and whether you bought it tax-exempt; the app adds the 13% markup and tells you what to put on the invoice:

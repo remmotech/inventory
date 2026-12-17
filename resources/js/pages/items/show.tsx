@@ -2,6 +2,7 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import {
     CalendarClock,
+    Copy,
     ImageIcon,
     Minus,
     Pencil,
@@ -10,6 +11,7 @@ import {
     Radar,
     ShoppingCart,
     Trash2,
+    X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -24,6 +26,8 @@ import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dia
 import { Button } from '@/components/ui/button';
 import { ItemTypeBadge } from '@/components/inventory/item-type';
 import { RentalRow } from '@/components/inventory/rental-row';
+import { MergeDialog } from '@/components/inventory/duplicates';
+import type { SimilarItem } from '@/components/inventory/duplicates';
 import type { Item, Rental } from '@/types';
 
 export default function ItemShow({
@@ -31,11 +35,13 @@ export default function ItemShow({
     locationPath,
     rentals = [],
     unitsOut = 0,
+    possibleDuplicates = [],
 }: {
     item: Item;
     locationPath: string | null;
     rentals?: Rental[];
     unitsOut?: number;
+    possibleDuplicates?: SimilarItem[];
 }) {
     // Up to 5 photos; older items may only have the single cover photo.
     const gallery = item.photos?.length
@@ -66,9 +72,37 @@ export default function ItemShow({
     const details: [string, React.ReactNode][] = [
         [
             'Barcode',
-            item.barcode ? (
-                <span key="b" className="font-mono break-all">
-                    {item.barcode}
+            item.barcode || item.barcodes?.length ? (
+                <span key="b" className="flex flex-col gap-1">
+                    {item.barcode && (
+                        <span className="font-mono break-all">
+                            {item.barcode}
+                        </span>
+                    )}
+                    {item.barcodes?.map((b) => (
+                        <span
+                            key={b.id}
+                            className="flex items-center gap-1.5 font-mono text-sm break-all text-muted-foreground"
+                        >
+                            {b.code}
+                            <button
+                                type="button"
+                                aria-label={`Remove barcode ${b.code}`}
+                                className="rounded p-0.5 hover:bg-accent"
+                                onClick={() =>
+                                    confirm(
+                                        `Remove the extra barcode ${b.code}? Scanning it won’t find this item any more.`,
+                                    ) &&
+                                    router.delete(
+                                        `/items/${item.id}/barcodes/${b.id}`,
+                                        { preserveScroll: true },
+                                    )
+                                }
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                        </span>
+                    ))}
                 </span>
             ) : (
                 '—'
@@ -131,6 +165,34 @@ export default function ItemShow({
                                     <Pencil /> Edit
                                 </Link>
                             </Button>
+                            <MergeDialog
+                                itemId={item.id}
+                                itemName={item.name}
+                                suggestions={possibleDuplicates}
+                            />
+
+                            {possibleDuplicates.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                                    <Copy className="size-4 shrink-0" />
+                                    <p className="min-w-0 flex-1">
+                                        Possible duplicate:{' '}
+                                        {possibleDuplicates.map((d, n) => (
+                                            <span key={d.id}>
+                                                {n > 0 && ', '}
+                                                <Link
+                                                    href={`/items/${d.id}`}
+                                                    className="font-medium underline"
+                                                >
+                                                    {d.name} (#{d.id}, qty{' '}
+                                                    {d.quantity})
+                                                </Link>
+                                            </span>
+                                        ))}
+                                        . Use <b>Merge duplicate</b> to combine
+                                        them.
+                                    </p>
+                                </div>
+                            )}
                             <Button
                                 variant="ghost"
                                 size="icon"

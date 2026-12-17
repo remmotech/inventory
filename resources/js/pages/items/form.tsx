@@ -29,6 +29,10 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import {
+    DuplicateWarning,
+    useSimilarItems,
+} from '@/components/inventory/duplicates';
 import { ItemTypePicker } from '@/components/inventory/item-type';
 import { lookupMessage } from '@/components/inventory/lookup-limit';
 import type { Category, Item, ItemType, LookupProduct, Option } from '@/types';
@@ -115,6 +119,7 @@ export default function ItemForm({
         purchase_price: item?.purchase_price ?? '',
         notes: item?.notes ?? p?.description ?? '',
     });
+    const similarItems = useSimilarItems(form.data.name, item?.id ?? null);
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -489,6 +494,15 @@ export default function ItemForm({
                                     placeholder="e.g. Sony A7 IV camera body"
                                 />
                             </Field>
+                            <DuplicateWarning
+                                items={similarItems}
+                                quantity={parseInt(
+                                    String(form.data.quantity),
+                                    10,
+                                )}
+                                barcode={String(form.data.barcode ?? '')}
+                                editing={editing}
+                            />
                             <Field
                                 label="Brand"
                                 htmlFor="brand"

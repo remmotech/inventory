@@ -51,6 +51,12 @@ class Item extends Model
         return $this->hasMany(Tracker::class);
     }
 
+    /** Extra barcodes that also find this item. @return HasMany<ItemBarcode, $this> */
+    public function barcodes(): HasMany
+    {
+        return $this->hasMany(ItemBarcode::class);
+    }
+
     /** Up to 5 photos; the first (position 0) is the cover. @return HasMany<ItemPhoto, $this> */
     public function photos(): HasMany
     {

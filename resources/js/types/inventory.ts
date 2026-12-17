@@ -85,6 +85,7 @@ export type Item = {
     name: string;
     sku: string | null;
     barcode: string | null;
+    barcodes?: { id: number; code: string }[];
     brand: string | null;
     model_number: string | null;
     category_id: number | null;

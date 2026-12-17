@@ -22,6 +22,9 @@ use Illuminate\Support\Facades\Storage;
  */
 class ItemPhotos
 {
+    /** Most photos an item can have. */
+    public const MAX = 5;
+
     public function __construct(private ProductLookup $lookup) {}
 
     public function sync(Item $item, Request $request): void
