@@ -191,7 +191,7 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 The app gets its own subdomain (e.g. `inventory.shiyaswebsite.com`), its own web-server site (nginx or Apache, whichever the server already runs), its own PHP-FPM pool and Linux user, so other sites on the server are left alone. It uses the server's PHP if it's 8.3+; otherwise it adds PHP 8.4 alongside without changing the server's default `php`.
 
 1. **DNS:** add an **A record** for the subdomain (e.g. `inventory`) pointing to the server's IP.
-2. **On the server**, as root:
+2. **On the server**, as root — either clone the repo where the app should live and run `sudo DOMAIN=… bash deploy/linode-setup.sh` from inside it, or copy just the script over and run it:
     ```bash
     # copy deploy/linode-setup.sh to the server first, e.g. from your PC: scp deploy/linode-setup.sh root@SERVER_IP:
     sudo DOMAIN=inventory.shiyaswebsite.com LE_EMAIL=you@example.com bash linode-setup.sh

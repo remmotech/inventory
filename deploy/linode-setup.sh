@@ -5,7 +5,8 @@
 # own PHP-FPM pool and its own Linux user.
 #
 #   sudo DOMAIN=inventory.shiyaswebsite.com LE_EMAIL=you@example.com bash linode-setup.sh
-#   (add APP_DIR=/path/to/folder to install somewhere other than /var/www/inventory)
+#   Or clone the repo where you want the app and run it from there:
+#   sudo DOMAIN=inventory.shiyaswebsite.com bash deploy/linode-setup.sh
 #
 # Uses the PHP already on the server if it's 8.3 or newer. Otherwise it adds
 # PHP 8.4 alongside, without changing the server's default `php`.
@@ -17,6 +18,9 @@ LE_EMAIL="${LE_EMAIL:-}"
 REPO="${REPO:-git@github.com:remmotech/inventory.git}"
 BRANCH="${BRANCH:-scan-to-add}"
 APP_USER="${APP_USER:-inventory}"
+# Run from inside a clone of the repo (deploy/linode-setup.sh) and it installs right there.
+SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd || true)
+if [ -z "${APP_DIR:-}" ] && [ -f "$SELF_DIR/artisan" ] && [ -d "$SELF_DIR/.git" ]; then APP_DIR="$SELF_DIR"; fi
 APP_DIR="${APP_DIR:-/var/www/inventory}"
 NEW_PHP="${NEW_PHP:-8.4}"   # only used if the server's PHP is older than 8.3
 NODE_MAJOR=22
@@ -41,6 +45,7 @@ elif [ -n "$PORTS" ]; then
 else WEB=""
 fi
 echo "Web server: ${WEB:-none yet (nginx will be installed)}"
+echo "App folder: $APP_DIR"
 
 # PHP already on the server?
 OLD_PHP=""
@@ -128,25 +133,25 @@ DOMAIN=$DOMAIN
 CONF
 as_app() { sudo -u "$APP_USER" -H bash -c "export PATH=/home/$APP_USER/bin:\$PATH; cd '$APP_DIR' && $*"; }
 
-KEY="/home/$APP_USER/.ssh/id_ed25519"
-if [ ! -f "$KEY" ]; then
-  sudo -u "$APP_USER" -H mkdir -p "/home/$APP_USER/.ssh"
-  sudo -u "$APP_USER" -H ssh-keygen -q -t ed25519 -N '' -C "inventory@$(hostname)" -f "$KEY"
-fi
-sudo -u "$APP_USER" -H bash -c "touch ~/.ssh/known_hosts; ssh-keyscan -t ed25519 github.com 2>/dev/null >> ~/.ssh/known_hosts; sort -u -o ~/.ssh/known_hosts ~/.ssh/known_hosts"
+if [ -d "$APP_DIR/.git" ]; then
+  echo "The app's code is already here ($(git -C "$APP_DIR" log --oneline -1 2>/dev/null || echo 'git checkout'))."
+else
+  if [ -n "$(ls -A "$APP_DIR" 2>/dev/null)" ]; then
+    ASIDE="${APP_DIR%/}.before-app-$(date +%Y%m%d-%H%M%S)"
+    echo "$APP_DIR already has files in it:"; ls -A "$APP_DIR" | sed 's/^/   /'
+    read -rp "Move them to $ASIDE so the app can go here? [Y/n] " ok
+    case "${ok:-y}" in [Yy]*) ;; *) die "Stopped. Empty $APP_DIR or choose another APP_DIR." ;; esac
+    mkdir -p "$ASIDE" && shopt -s dotglob && mv "$APP_DIR"/* "$ASIDE"/ && shopt -u dotglob
+    echo "Moved to $ASIDE"
+  fi
 
-if [ ! -d "$APP_DIR/.git" ] && [ -n "$(ls -A "$APP_DIR" 2>/dev/null)" ]; then
-  ASIDE="${APP_DIR%/}.before-app-$(date +%Y%m%d-%H%M%S)"
-  echo "$APP_DIR already has files in it:"; ls -A "$APP_DIR" | sed 's/^/   /'
-  read -rp "Move them to $ASIDE so the app can go here? [Y/n] " ok
-  case "${ok:-y}" in [Yy]*) ;; *) die "Stopped. Empty $APP_DIR or choose another APP_DIR." ;; esac
-  mkdir -p "$ASIDE" && shopt -s dotglob && mv "$APP_DIR"/* "$ASIDE"/ && shopt -u dotglob
-  chown "$APP_USER:$APP_USER" "$APP_DIR"
-  echo "Moved to $ASIDE"
-fi
-
-if [ ! -d "$APP_DIR/.git" ]; then
-  until sudo -u "$APP_USER" -H git ls-remote "$REPO" >/dev/null 2>&1; do
+  # Read-only GitHub access for the server (a Deploy key), kept in root's ~/.ssh.
+  KEY=/root/.ssh/inventory_deploy_key
+  [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -C "inventory@$(hostname)" -f "$KEY"
+  mkdir -p /root/.ssh && touch /root/.ssh/known_hosts
+  ssh-keyscan -t ed25519 github.com 2>/dev/null >> /root/.ssh/known_hosts; sort -u -o /root/.ssh/known_hosts /root/.ssh/known_hosts
+  export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes"
+  until git ls-remote "$REPO" >/dev/null 2>&1; do
     echo
     echo "The server needs read access to the GitHub repository. Add this key on GitHub:"
     echo "  https://github.com/remmotech/inventory/settings/keys/new"
@@ -156,8 +161,13 @@ if [ ! -d "$APP_DIR/.git" ]; then
     echo
     read -rp "Press Enter once the key is added... " _
   done
-  sudo -u "$APP_USER" -H git clone -q -b "$BRANCH" "$REPO" "$APP_DIR"
+  git clone -q -b "$BRANCH" "$REPO" "$APP_DIR"
+  git -C "$APP_DIR" config core.sshCommand "$GIT_SSH_COMMAND"
+  unset GIT_SSH_COMMAND
 fi
+# root runs git (pull) on files owned by the app user.
+git config --global --get-all safe.directory | grep -qx "$APP_DIR" || git config --global --add safe.directory "$APP_DIR"
+chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
 # --- 4. .env ----------------------------------------------------------------
 say "Configuration (.env)"

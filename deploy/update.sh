@@ -10,7 +10,8 @@ as_app() { sudo -u "$APP_USER" -H bash -c "export PATH=/home/$APP_USER/bin:\$PAT
 
 if [ "${1:-}" != "--no-pull" ]; then
   echo "==> Getting the latest code"
-  as_app "git pull --ff-only --quiet"
+  git -C "$APP_DIR" pull --ff-only --quiet
+  chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 fi
 
 echo "==> PHP packages"
@@ -27,4 +28,4 @@ echo "==> Caches"
 as_app "php artisan optimize >/dev/null"
 
 systemctl reload "php${PHP_V}-fpm" 2>/dev/null || true
-echo "==> Up to date: $(as_app 'git log --oneline -1')"
+echo "==> Up to date: $(git -C "$APP_DIR" log --oneline -1)"
