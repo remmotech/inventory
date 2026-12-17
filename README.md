@@ -186,6 +186,27 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 | Selling maths                              | `app/Support/SalePricing.php` (same as `components/inventory/pricing.ts`)           |
 | Autotask API, sync and charge posting      | `app/Services/Autotask/`                                                            |
 
+### Android app (APK)
+
+The Android app is a thin shell that opens this server, so every change to the app's pages and data shows up on phones straight away — no reinstall. Only changes to the shell itself (rare) need a new APK, and the app offers those itself.
+
+**Build it** (GitHub does this, no Android tools needed): GitHub → **Actions → Android APK → Run workflow**, enter the server address phones should open (must be `https://`; or set the repository variable `ANDROID_SERVER_URL`). When it finishes, the APK is attached to a GitHub Release.
+
+**Publish it on the server** (so phones can download it and get “App update available”):
+
+```bash
+php artisan android:publish                 # newest Android release (uses the gh CLI)
+php artisan android:publish path/to/app.apk --build=12 --app-version=1.0.5
+```
+
+**Install on a phone:** Settings → **Android app** shows a QR code / download link. Allow installing from the browser once, open the app, log in, allow the camera when scanning.
+
+**Signing key:** for a new APK to install over an older one, every build must be signed with the same key. Add these repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Without them the workflow makes a _test_ build (works, but can't be updated in place). Keep a backup of the keystore — if it's lost, phones have to uninstall and reinstall.
+
+**On a Codespace:** phones can only reach it while it's running and with port 8000 set to **Public** (Ports tab → right-click → Port visibility → Public). For everyday use, point the app at the VPS.
+
+The dashboard refreshes itself every minute, and any page refreshes when you come back to the app after a while.
+
 ### Connecting Autotask
 
 1. In Autotask: **Admin → Resources (Users) → New → API User**. Give it a security level that can read Companies, Contracts and Tickets and add Contract/Ticket charges. Note the username, secret and the **tracking identifier** (integration code).

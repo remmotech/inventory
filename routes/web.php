@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AndroidAppController;
 use App\Http\Controllers\AutotaskController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ChargeController;
@@ -15,6 +16,10 @@ use App\Http\Controllers\TrackerController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard')->name('home');
+
+// Android app updates: the app checks this (logged in or not) and downloads the APK.
+Route::get('app/android/latest', [AndroidAppController::class, 'latest'])->middleware('throttle:60,1')->name('android.latest');
+Route::get('app/android/download', [AndroidAppController::class, 'download'])->middleware('throttle:20,1')->name('android.download');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
@@ -44,6 +49,7 @@ Route::middleware(['auth'])->group(function () {
 
     Route::resource('sales', SaleController::class)->only(['index', 'create', 'store', 'destroy']);
 
+    Route::get('settings/android', [AndroidAppController::class, 'settings'])->name('android.settings');
     Route::get('settings/autotask', [AutotaskController::class, 'setup'])->name('autotask.setup');
     Route::post('settings/autotask/test', [AutotaskController::class, 'test'])->middleware('throttle:10,1')->name('autotask.test');
     Route::post('autotask/sync', [AutotaskController::class, 'sync'])->middleware('throttle:6,1')->name('autotask.sync');

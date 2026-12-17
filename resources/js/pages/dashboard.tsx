@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePoll } from '@inertiajs/react';
 import {
     BatteryWarning,
     CalendarClock,
@@ -90,6 +90,9 @@ export default function Dashboard({
     lowStockItems,
     recentItems,
 }: Props) {
+    // Keep the dashboard current while it's open (every minute, paused in the background).
+    usePoll(60_000);
+
     const batteryAlerts = stats.due_soon + stats.overdue;
 
     const rentalPanel = rentalsDue.length > 0 && (

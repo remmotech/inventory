@@ -31,6 +31,11 @@ const sidebarNavItems: NavItem[] = [
         href: '/settings/autotask',
         icon: null,
     },
+    {
+        title: 'Android app',
+        href: '/settings/android',
+        icon: null,
+    },
 ];
 
 export default function SettingsLayout({ children }: PropsWithChildren) {

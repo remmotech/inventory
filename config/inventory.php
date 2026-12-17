@@ -47,4 +47,9 @@ return [
         'days_left_when_low' => (int) env('INVENTORY_TRACKER_DAYS_LEFT_LOW', 30),
         'days_left_when_very_low' => (int) env('INVENTORY_TRACKER_DAYS_LEFT_VERY_LOW', 7),
     ],
+
+    'android' => [
+        // Where the "Android APK" workflow publishes releases (for php artisan android:publish).
+        'github_repo' => env('ANDROID_GITHUB_REPO', 'remmotech/inventory'),
+    ],
 ];

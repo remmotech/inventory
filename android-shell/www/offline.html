@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, viewport-fit=cover"
+        />
+        <title>Can’t reach the server</title>
+        <style>
+            body {
+                font-family: system-ui, sans-serif;
+                margin: 0;
+                min-height: 100vh;
+                display: grid;
+                place-items: center;
+                background: #fafafa;
+                color: #111;
+                padding: 24px;
+                box-sizing: border-box;
+                text-align: center;
+            }
+            @media (prefers-color-scheme: dark) {
+                body {
+                    background: #0a0a0a;
+                    color: #eee;
+                }
+                p {
+                    color: #aaa;
+                }
+            }
+            p {
+                color: #666;
+                max-width: 22rem;
+                line-height: 1.5;
+                margin: 0 auto 1.5rem;
+            }
+            button {
+                font: inherit;
+                font-weight: 600;
+                padding: 12px 24px;
+                border-radius: 10px;
+                border: 0;
+                background: #111;
+                color: #fff;
+            }
+            @media (prefers-color-scheme: dark) {
+                button {
+                    background: #fff;
+                    color: #111;
+                }
+            }
+        </style>
+    </head>
+    <body>
+        <div>
+            <h1>Can’t reach the server</h1>
+            <p>
+                Check your internet connection. If the server is a Codespace, it
+                may be stopped, or port 8000 isn’t set to Public.
+            </p>
+            <button
+                onclick="
+                    history.length > 1 ? history.back() : location.reload()
+                "
+            >
+                Try again
+            </button>
+        </div>
+    </body>
+</html>
