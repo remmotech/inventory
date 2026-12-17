@@ -15,7 +15,7 @@ use Illuminate\Validation\Rules\Password;
  */
 class CreateUser extends Command
 {
-    protected $signature = 'user:create {--email=} {--name=}';
+    protected $signature = 'user:create {--email=} {--name=} {--admin : Make this person an admin (can manage users)}';
 
     protected $description = 'Create a login for the inventory app (or reset its password)';
 
@@ -46,6 +46,11 @@ class CreateUser extends Command
             'password' => Hash::make($password),
             'email_verified_at' => $user->email_verified_at ?? now(),
         ])->save();
+
+        if ($this->option('admin') || User::where('is_admin', true)->doesntExist()) {
+            $user->forceFill(['is_admin' => true])->save();
+            $this->line("{$email} is an admin.");
+        }
 
         $this->info($existing ? "Password updated for {$email}." : "Created {$email}. You can log in now.");
 

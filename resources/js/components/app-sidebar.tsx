@@ -8,6 +8,7 @@ import {
     Radar,
     Receipt,
     ScanLine,
+    ShieldCheck,
     Tags,
     Users,
 } from 'lucide-react';
@@ -35,11 +36,18 @@ const setupNav: NavItem[] = [
 ];
 
 export function AppSidebar() {
-    const { unreadAlerts, overdueRentals, failedCharges } = usePage<{
+    const { unreadAlerts, overdueRentals, failedCharges, auth } = usePage<{
         unreadAlerts: number;
         overdueRentals: number;
         failedCharges: number;
+        auth: { user: { is_admin?: boolean } | null };
     }>().props;
+    const setupLinks: NavItem[] = auth.user?.is_admin
+        ? [
+              ...setupNav,
+              { title: 'Users', href: '/admin/users', icon: ShieldCheck },
+          ]
+        : setupNav;
 
     const inventoryNav: NavItem[] = [
         { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
@@ -104,7 +112,7 @@ export function AppSidebar() {
                 <SidebarGroup className="px-2 py-0">
                     <SidebarGroupLabel>Setup</SidebarGroupLabel>
                     <SidebarMenu>
-                        {setupNav.map((item) => (
+                        {setupLinks.map((item) => (
                             <SidebarMenuItem key={item.title}>
                                 <SidebarMenuButton
                                     asChild

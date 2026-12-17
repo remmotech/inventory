@@ -197,7 +197,7 @@ The app gets its own subdomain (e.g. `inventory.shiyaswebsite.com`), its own web
     sudo DOMAIN=inventory.shiyaswebsite.com LE_EMAIL=you@example.com bash linode-setup.sh
     ```
     It checks the server and shows what it found before changing anything (it stops if something other than nginx/Apache owns the web ports), adds what's missing (PHP extensions, Node 22, certbot), shows an SSH key to add as a **read-only Deploy key** on GitHub, then builds the app, gets an HTTPS certificate and sets up the scheduler. Run it again any time; finished steps are skipped.
-3. **Create your login:** `sudo bash /var/www/inventory/deploy/artisan.sh user:create`. Public sign-up is off on the server (`INVENTORY_ALLOW_REGISTRATION=false`); add other people the same way.
+3. **Create your login:** `sudo bash /var/www/inventory/deploy/artisan.sh user:create --admin`. After that, admins add and manage people in the app under **Users** (sidebar). Public sign-up is off on the server (`INVENTORY_ALLOW_REGISTRATION=false`); add other people the same way.
 4. **Updates later:** `sudo bash /var/www/inventory/deploy/update.sh`.
 
 To bring your Codespace data along, copy `database/database.sqlite` and `storage/app/public/` from the Codespace into `/var/www/inventory/` (owned by the `inventory` user) before or after setup.

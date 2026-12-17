@@ -13,6 +13,8 @@ use App\Http\Controllers\RentalController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\ScanController;
 use App\Http\Controllers\TrackerController;
+use App\Http\Controllers\UserAdminController;
+use App\Http\Middleware\EnsureUserIsAdmin;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard')->name('home');
@@ -48,6 +50,15 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('charges/{charge}', [ChargeController::class, 'destroy'])->name('charges.destroy');
 
     Route::resource('sales', SaleController::class)->only(['index', 'create', 'store', 'destroy']);
+
+    // Admin → Users
+    Route::middleware(EnsureUserIsAdmin::class)->prefix('admin')->name('admin.')->group(function () {
+        Route::get('users', [UserAdminController::class, 'index'])->name('users.index');
+        Route::post('users', [UserAdminController::class, 'store'])->name('users.store');
+        Route::put('users/{user}', [UserAdminController::class, 'update'])->name('users.update');
+        Route::post('users/{user}/password', [UserAdminController::class, 'resetPassword'])->name('users.password');
+        Route::delete('users/{user}', [UserAdminController::class, 'destroy'])->name('users.destroy');
+    });
 
     Route::get('settings/android', [AndroidAppController::class, 'settings'])->name('android.settings');
     Route::get('settings/autotask', [AutotaskController::class, 'setup'])->name('autotask.setup');
