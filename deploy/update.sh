@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Pull the latest code and rebuild. Run on the server:  sudo bash /var/www/inventory/deploy/update.sh
+set -euo pipefail
+
+APP_USER="${APP_USER:-inventory}"
+APP_DIR="${APP_DIR:-/var/www/inventory}"
+PHP_V="${PHP_V:-8.4}"
+as_app() { sudo -u "$APP_USER" -H bash -c "cd '$APP_DIR' && $*"; }
+
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo." >&2; exit 1; }
+
+if [ "${1:-}" != "--no-pull" ]; then
+  echo "==> Getting the latest code"
+  as_app "git pull --ff-only --quiet"
+fi
+
+echo "==> PHP packages"
+as_app "composer install --no-dev --optimize-autoloader --no-interaction --quiet"
+
+echo "==> Building the web pages"
+as_app "npm ci --no-audit --no-fund --loglevel=error && npm run build >/dev/null"
+
+echo "==> Database"
+as_app "php artisan migrate --force"
+as_app "php artisan storage:link >/dev/null 2>&1 || true"
+
+echo "==> Caches"
+as_app "php artisan optimize >/dev/null"
+
+systemctl reload "php${PHP_V}-fpm" 2>/dev/null || true
+echo "==> Updated to $(as_app 'git log --oneline -1')"

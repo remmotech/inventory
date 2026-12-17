@@ -186,6 +186,22 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 | Selling maths                              | `app/Support/SalePricing.php` (same as `components/inventory/pricing.ts`)           |
 | Autotask API, sync and charge posting      | `app/Services/Autotask/`                                                            |
 
+### Putting it on a server (Linode / any Ubuntu or Debian VPS)
+
+The app gets its own subdomain (e.g. `inventory.shiyaswebsite.com`), its own nginx site, PHP-FPM pool and Linux user, so other sites on the server are left alone.
+
+1. **DNS:** add an **A record** for the subdomain (e.g. `inventory`) pointing to the server's IP.
+2. **On the server**, as root:
+    ```bash
+    curl -fsSLO https://raw.githubusercontent.com/remmotech/inventory/scan-to-add/deploy/linode-setup.sh   # or copy the file over
+    sudo DOMAIN=inventory.shiyaswebsite.com LE_EMAIL=you@example.com bash linode-setup.sh
+    ```
+    It checks the server first (and stops without changing anything if Apache or something unexpected owns the web ports), installs PHP 8.4 / Node 22 / nginx / certbot, shows an SSH key to add as a **read-only Deploy key** on GitHub, then builds the app, gets an HTTPS certificate and sets up the scheduler. Run it again any time; finished steps are skipped.
+3. **Create your login:** `sudo -u inventory -H bash -c 'cd /var/www/inventory && php artisan user:create'`. Public sign-up is off on the server (`INVENTORY_ALLOW_REGISTRATION=false`); add other people the same way.
+4. **Updates later:** `sudo bash /var/www/inventory/deploy/update.sh`.
+
+To bring your Codespace data along, copy `database/database.sqlite` and `storage/app/public/` from the Codespace into `/var/www/inventory/` (owned by the `inventory` user) before or after setup.
+
 ### Android app (APK)
 
 The Android app is a thin shell that opens this server, so every change to the app's pages and data shows up on phones straight away — no reinstall. Only changes to the shell itself (rare) need a new APK, and the app offers those itself.
