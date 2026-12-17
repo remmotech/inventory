@@ -190,7 +190,7 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 
 The Android app is a thin shell that opens this server, so every change to the app's pages and data shows up on phones straight away — no reinstall. Only changes to the shell itself (rare) need a new APK, and the app offers those itself.
 
-**Build it** (GitHub does this, no Android tools needed): GitHub → **Actions → Android APK → Run workflow**, enter the server address phones should open (must be `https://`; or set the repository variable `ANDROID_SERVER_URL`). When it finishes, the APK is attached to a GitHub Release.
+**Build it** (GitHub does this, no Android tools needed): GitHub → **Actions → Android APK → Run workflow**, enter the server address phones should open (must be `https://`). If you leave it empty it uses the repository variable `ANDROID_SERVER_URL`, or else the address in `android/server-url`. Pushing a tag like `android-v1.0.1` also builds it. When it finishes, the APK is attached to a GitHub Release.
 
 **Publish it on the server** (so phones can download it and get “App update available”):
 
