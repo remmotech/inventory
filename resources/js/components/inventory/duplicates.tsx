@@ -66,7 +66,9 @@ export function useSimilarItems(
 
         let cancelled = false;
         const t = setTimeout(() => {
-            fetchItems(n, except).then((r) => !cancelled && setItems(r));
+            void fetchItems(n, except)
+                .then((r) => !cancelled && setItems(r))
+                .catch(() => !cancelled && setItems([]));
         }, 400);
 
         return () => {
