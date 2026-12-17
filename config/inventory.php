@@ -1,6 +1,10 @@
 <?php
 
 return [
+    // Public sign-up page. Turn off on an internet-facing server and add people
+    // with: php artisan user:create
+    'allow_registration' => (bool) env('INVENTORY_ALLOW_REGISTRATION', true),
+
     'alerts' => [
         // Also email alerts (in addition to the in-app bell). Uses your MAIL_* settings.
         'mail' => env('INVENTORY_ALERTS_MAIL', true),

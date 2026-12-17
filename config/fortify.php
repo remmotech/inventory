@@ -166,11 +166,11 @@ return [
     |
     */
 
-    'features' => array_values(array_filter([
+    'features' => [
         /* @chisel-registration */
-        // Public sign-up. Turn off on an internet-facing server (INVENTORY_ALLOW_REGISTRATION=false)
-        // and add people with: php artisan user:create
-        env('INVENTORY_ALLOW_REGISTRATION', true) ? Features::registration() : null,
+        // Sign-up stays registered (the pages are built from it); whether people may
+        // actually sign up is config('inventory.allow_registration').
+        Features::registration(),
         /* @end-chisel-registration */
         Features::resetPasswords(),
         /* @chisel-email-verification */
@@ -188,6 +188,6 @@ return [
             'confirmPassword' => true,
         ]),
         /* @end-chisel-passkeys */
-    ])),
+    ],
 
 ];

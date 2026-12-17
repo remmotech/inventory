@@ -36,4 +36,16 @@ class CreateUserCommandTest extends TestCase
 
         $this->assertTrue(Hash::check('a-much-better-one', $user->fresh()->password));
     }
+
+    public function test_sign_up_can_be_turned_off()
+    {
+        config(['inventory.allow_registration' => false]);
+        $this->withoutVite();
+
+        $this->get('/register')->assertNotFound();
+        $this->post('/register', ['name' => 'X', 'email' => 'x@example.com', 'password' => 'password123', 'password_confirmation' => 'password123'])
+            ->assertForbidden();
+        $this->assertSame(0, User::count());
+        $this->get('/login')->assertInertia(fn ($page) => $page->where('canRegister', false));
+    }
 }
