@@ -127,4 +127,38 @@ class ItemDuplicatesTest extends TestCase
             ->has('possibleDuplicates', 1)
             ->where('possibleDuplicates.0.id', $b->id));
     }
+
+    public function test_upc_a_and_ean_13_forms_of_a_barcode_are_the_same_item()
+    {
+        $switch = Item::create(['name' => self::NAME, 'barcode' => '0766623561792', 'quantity' => 1, 'status' => 'available']);
+
+        // Scanning the 12-digit UPC-A form finds the item stored with the EAN-13 form.
+        $this->getJson('/scan/lookup?code=766623561792')->assertJsonPath('existing.id', $switch->id);
+
+        // A new item can't take it in the other format.
+        $this->post('/items', ['name' => 'Switch', 'barcode' => '766623561792', 'quantity' => 1, 'status' => 'available'])
+            ->assertSessionHasErrors('barcode');
+
+        // The duplicate check matches by barcode even with a different name.
+        $this->getJson('/items/similar?name=Switch&barcode=766623561792')
+            ->assertJsonPath('items.0.id', $switch->id)
+            ->assertJsonPath('items.0.match', 'barcode');
+
+        // Adding stock with the other format doesn't store it as an extra barcode.
+        $this->post("/items/{$switch->id}/add-stock", ['quantity' => 1, 'barcode' => '766623561792']);
+        $this->assertSame(0, ItemBarcode::count());
+    }
+
+    public function test_merging_items_whose_barcodes_differ_only_in_format()
+    {
+        $keep = Item::create(['name' => self::NAME, 'barcode' => '766623561792', 'quantity' => 1, 'status' => 'available']);
+        $dup = Item::create(['name' => self::NAME, 'barcode' => '0766623561792', 'quantity' => 1, 'status' => 'available']);
+
+        $this->get("/items/{$keep->id}")->assertInertia(fn ($page) => $page->where('possibleDuplicates.0.id', $dup->id));
+
+        $this->post("/items/{$keep->id}/merge", ['duplicate_id' => $dup->id]);
+
+        $this->assertSame(2, $keep->fresh()->quantity);
+        $this->assertSame(0, ItemBarcode::count());
+    }
 }

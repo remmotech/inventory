@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Item;
 use App\Models\ItemBarcode;
 use App\Models\ItemPhoto;
+use App\Support\Barcode;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -52,6 +53,7 @@ class ItemDuplicates
                 $other = self::normalize($item->name);
                 similar_text($target, $other, $percent);
                 $item->setAttribute('similarity', $other === $target ? 100 : (int) round($percent));
+                $item->setAttribute('match', 'name');
 
                 return $item;
             })
@@ -61,26 +63,56 @@ class ItemDuplicates
             ->values();
     }
 
-    /** Remember another barcode for an item (unless it's already its own or taken). */
+    /**
+     * Items whose barcode is this code, in any format (UPC-A / EAN-13 / GTIN-14).
+     *
+     * @return Collection<int, Item>
+     */
+    public function sameBarcode(?string $code, ?int $exceptId = null): Collection
+    {
+        $variants = $code ? Barcode::variants($code) : [];
+
+        if (! $variants) {
+            return collect();
+        }
+
+        $ids = Item::whereIn('barcode', $variants)->pluck('id')
+            ->concat(ItemBarcode::whereIn('code', $variants)->pluck('item_id'))
+            ->unique()
+            ->reject(fn ($id) => $id === $exceptId);
+
+        return Item::whereKey($ids)->get(['id', 'name', 'quantity', 'barcode', 'sku', 'type', 'photo_path'])
+            ->each(function (Item $item) {
+                $item->setAttribute('similarity', 100);
+                $item->setAttribute('match', 'barcode');
+            })
+            ->values();
+    }
+
+    /** Remember another barcode for an item (unless it already has it, in any format, or another item does). */
     public function addBarcode(Item $item, ?string $code): void
     {
-        $code = $code ? preg_replace('/[\s-]+/', '', trim($code)) : null;
+        $code = $code ? Barcode::clean($code) : null;
 
-        if (! $code || $code === $item->barcode || $code === $item->sku) {
+        if (! $code || Barcode::same($item->barcode, $code) || $code === $item->sku
+            || $item->barcodes()->whereIn('code', Barcode::variants($code))->exists()) {
             return;
+        }
+
+        $variants = Barcode::variants($code);
+
+        if (Item::whereIn('barcode', $variants)->whereKeyNot($item->id)->exists()
+            || ItemBarcode::whereIn('code', $variants)->where('item_id', '!=', $item->id)->exists()) {
+            return; // belongs to another item
         }
 
         if (! $item->barcode) {
-            if (! Item::where('barcode', $code)->exists() && ! ItemBarcode::where('code', $code)->exists()) {
-                $item->forceFill(['barcode' => $code])->save();
-            }
+            $item->forceFill(['barcode' => $code])->save();
 
             return;
         }
 
-        if (! Item::where('barcode', $code)->exists()) {
-            ItemBarcode::firstOrCreate(['code' => $code], ['item_id' => $item->id]);
-        }
+        ItemBarcode::firstOrCreate(['code' => $code], ['item_id' => $item->id]);
     }
 
     /**

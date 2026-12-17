@@ -119,7 +119,11 @@ export default function ItemForm({
         purchase_price: item?.purchase_price ?? '',
         notes: item?.notes ?? p?.description ?? '',
     });
-    const similarItems = useSimilarItems(form.data.name, item?.id ?? null);
+    const similarItems = useSimilarItems(
+        form.data.name,
+        item?.id ?? null,
+        String(form.data.barcode ?? ''),
+    );
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\Item;
 use App\Models\ItemBarcode;
+use App\Support\Barcode;
 use App\Support\ProductName;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\PendingRequest;
@@ -155,8 +156,10 @@ class ProductLookup
         if (preg_match('#/items/(\d+)/?$#', $code, $m)) {
             $item = Item::find((int) $m[1]);
         } else {
-            $item = Item::where('barcode', $code)->orWhere('sku', $code)->first()
-                ?? ItemBarcode::where('code', $code)->first()?->item;
+            // 766623561792 (UPC-A) and 0766623561792 (EAN-13) are the same barcode.
+            $variants = Barcode::variants($code);
+            $item = Item::whereIn('barcode', $variants)->orWhere('sku', $code)->first()
+                ?? ItemBarcode::whereIn('code', $variants)->first()?->item;
         }
 
         return $item ? [

@@ -23,14 +23,20 @@ export type SimilarItem = {
     type: string;
     photo_url: string | null;
     similarity?: number;
+    match?: 'name' | 'barcode';
 };
 
 async function fetchItems(
     name: string,
     except?: number | null,
     search = false,
+    barcode = '',
 ): Promise<SimilarItem[]> {
-    const q = new URLSearchParams({ name });
+    const q = new URLSearchParams({ name: name || barcode });
+
+    if (barcode) {
+        q.set('barcode', barcode);
+    }
 
     if (except) {
         q.set('except', String(except));
@@ -48,17 +54,19 @@ async function fetchItems(
     return res.ok ? ((await res.json()).items ?? []) : [];
 }
 
-/** Items with the same / nearly the same name, re-checked as the name changes. */
+/** Items with the same barcode (in any format) or the same / nearly the same name. */
 export function useSimilarItems(
     name: string,
     except?: number | null,
+    barcode = '',
 ): SimilarItem[] {
     const [items, setItems] = useState<SimilarItem[]>([]);
 
     useEffect(() => {
         const n = name.trim();
+        const b = barcode.trim();
 
-        if (n.length < 3) {
+        if (n.length < 3 && !b) {
             setItems([]);
 
             return;
@@ -66,7 +74,7 @@ export function useSimilarItems(
 
         let cancelled = false;
         const t = setTimeout(() => {
-            void fetchItems(n, except)
+            void fetchItems(n, except, false, b)
                 .then((r) => !cancelled && setItems(r))
                 .catch(() => !cancelled && setItems([]));
         }, 400);
@@ -75,7 +83,7 @@ export function useSimilarItems(
             cancelled = true;
             clearTimeout(t);
         };
-    }, [name, except]);
+    }, [name, except, barcode]);
 
     return items;
 }
@@ -145,10 +153,12 @@ export function DuplicateWarning({
                                 {i.barcode
                                     ? ` · barcode ${i.barcode}`
                                     : ' · no barcode'}
-                                {i.similarity !== undefined &&
-                                i.similarity < 100
-                                    ? ' · similar name'
-                                    : ''}
+                                {i.match === 'barcode'
+                                    ? ' · same barcode'
+                                    : i.similarity !== undefined &&
+                                        i.similarity < 100
+                                      ? ' · similar name'
+                                      : ''}
                             </p>
                         </div>
                         <div className="flex gap-1.5">
@@ -313,7 +323,7 @@ export function MergeDialog({
                         </div>
                         {!query && suggestions.length > 0 && (
                             <p className="text-xs text-muted-foreground">
-                                Items with a similar name:
+                                Same barcode or a similar name:
                             </p>
                         )}
                         <ul className="max-h-72 space-y-1 overflow-y-auto">

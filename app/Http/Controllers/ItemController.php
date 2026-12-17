@@ -9,6 +9,7 @@ use App\Models\Location;
 use App\Services\ItemDuplicates;
 use App\Services\ItemPhotos;
 use App\Services\ProductLookup;
+use App\Support\Barcode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -109,7 +110,9 @@ class ItemController extends Controller
             'locationPath' => $item->location?->path(),
             'rentals' => $rentals,
             'unitsOut' => (int) $item->rentals()->active()->sum('quantity'),
-            'possibleDuplicates' => $duplicates->similarTo($item->name, $item->id),
+            'possibleDuplicates' => $duplicates->sameBarcode($item->barcode, $item->id)
+                ->concat($duplicates->similarTo($item->name, $item->id))
+                ->unique('id')->take(5)->values(),
         ]);
     }
 
@@ -123,6 +126,7 @@ class ItemController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'except' => ['nullable', 'integer'],
             'search' => ['nullable', 'boolean'],
+            'barcode' => ['nullable', 'string', 'max:191'],
         ]);
 
         // search=1: plain search by name / SKU / barcode (for picking an item to merge).
@@ -132,11 +136,13 @@ class ItemController extends Controller
                 ->where(fn ($q) => $q->where('name', 'like', '%'.$data['name'].'%')
                     ->orWhere('sku', $data['name'])->orWhere('barcode', $data['name']))
                 ->orderBy('name')->limit(10)->get()
-            : $duplicates->similarTo($data['name'], $data['except'] ?? null);
+            : $duplicates->sameBarcode($data['barcode'] ?? null, $data['except'] ?? null)
+                ->concat($duplicates->similarTo($data['name'], $data['except'] ?? null))
+                ->unique('id')->take(5)->values();
 
         return response()->json([
             'items' => $items
-                ->map(fn (Item $i) => $i->only(['id', 'name', 'quantity', 'barcode', 'sku', 'type', 'photo_url', 'similarity'])),
+                ->map(fn (Item $i) => $i->only(['id', 'name', 'quantity', 'barcode', 'sku', 'type', 'photo_url', 'similarity', 'match'])),
         ]);
     }
 
@@ -248,8 +254,16 @@ class ItemController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100', Rule::unique('items', 'sku')->ignore($item?->id)],
-            'barcode' => ['nullable', 'string', 'max:191', Rule::unique('items', 'barcode')->ignore($item?->id),
-                Rule::unique('item_barcodes', 'code')->where(fn ($q) => $item ? $q->where('item_id', '!=', $item->id) : $q)],
+            'barcode' => ['nullable', 'string', 'max:191', function (string $attribute, mixed $value, \Closure $fail) use ($item) {
+                // Also catches the same code in another format (UPC-A vs EAN-13).
+                $variants = Barcode::variants((string) $value);
+                $taken = Item::whereIn('barcode', $variants)->when($item, fn ($q) => $q->whereKeyNot($item->id))->first()
+                    ?? ItemBarcode::whereIn('code', $variants)->when($item, fn ($q) => $q->where('item_id', '!=', $item->id))->first()?->item;
+
+                if ($taken) {
+                    $fail("“{$taken->name}” already has this barcode.");
+                }
+            }],
             'brand' => ['nullable', 'string', 'max:255'],
             'model_number' => ['nullable', 'string', 'max:255'],
             'category_id' => ['nullable', 'exists:categories,id'],
