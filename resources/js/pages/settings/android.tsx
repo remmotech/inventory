@@ -106,13 +106,16 @@ export default function AndroidSettings({
                     <h3 className="font-medium">Building a new version</h3>
                     <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
                         <li>
-                            On GitHub: <b className="text-foreground">{repo}</b>{' '}
-                            → Actions →{' '}
-                            <b className="text-foreground">Android APK</b> → Run
-                            workflow. Server address:{' '}
+                            Change the version in{' '}
+                            <code className="rounded bg-muted px-1">
+                                android/version
+                            </code>{' '}
+                            (e.g. 1.0.1) and push. GitHub ({repo}) builds the
+                            APK; it opens{' '}
                             <code className="rounded bg-muted px-1">
                                 {serverUrl}
                             </code>
+                            .
                         </li>
                         <li>
                             When it finishes, publish it here from the server’s

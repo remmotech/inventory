@@ -4,8 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Process\PendingProcess;
-use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -66,22 +65,29 @@ class AndroidAppTest extends TestCase
 
     public function test_publish_the_newest_github_release()
     {
-        Process::fake([
-            'gh release list *' => Process::result(json_encode([
-                ['tagName' => 'v2-website', 'isPrerelease' => false],
-                ['tagName' => 'android-1.0.7-build7', 'isPrerelease' => true],
-            ])),
-            'gh release download *' => function (PendingProcess $process) {
-                $this->fakeApk(storage_path('app/android/download/remmo-inventory-1.0.7-test.apk'));
-
-                return Process::result();
-            },
+        config(['inventory.android.github_token' => 'ghs_test', 'inventory.android.github_repo' => 'remmotech/inventory']);
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.github.com/repos/remmotech/inventory/releases?*' => Http::response([
+                ['tag_name' => 'v2-website', 'assets' => []],
+                ['tag_name' => 'android-1.0.7-build7', 'assets' => [['id' => 99, 'name' => 'remmo-inventory-1.0.7-test.apk']]],
+            ]),
+            'api.github.com/repos/remmotech/inventory/releases/assets/99' => Http::response("PK\x03\x04".str_repeat('x', 4096)),
         ]);
 
         $this->artisan('android:publish')->assertSuccessful();
 
-        Process::assertRan(fn (PendingProcess $p) => is_array($p->command) && in_array('android-1.0.7-build7', $p->command, true));
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'releases/assets/99')
+            && $r->hasHeader('Accept', 'application/octet-stream')
+            && $r->hasHeader('Authorization', 'Bearer ghs_test'));
         $this->getJson('/app/android/latest')->assertJson(['version_code' => 7, 'version_name' => '1.0.7', 'test' => true]);
+    }
+
+    public function test_publish_without_a_github_token_explains_what_to_do()
+    {
+        config(['inventory.android.github_token' => null]);
+
+        $this->artisan('android:publish')->assertFailed()->expectsOutputToContain('ANDROID_GITHUB_TOKEN');
     }
 
     public function test_settings_page()

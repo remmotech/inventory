@@ -2,7 +2,7 @@
 
 namespace App\Services\Android;
 
-use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
@@ -74,48 +74,70 @@ class AppRelease
     }
 
     /**
-     * Download an APK from a GitHub Release (made by the "Android APK" workflow) with the gh CLI.
+     * Download an APK from a GitHub Release (made by the "Android APK" workflow) via the GitHub API.
      * Tag format: android-1.0.5-build12 → version 1.0.5, build 12.
+     * Needs a token that can read the repo: GITHUB_TOKEN (set automatically in Codespaces) or ANDROID_GITHUB_TOKEN.
      *
      * @return array{file: string, version_code: int, version_name: string, test: bool, release: string}
      */
-    public function downloadFromGitHub(?string $tag, string $repo): array
+    public function downloadFromGitHub(?string $tag, string $repo, ?string $token): array
     {
-        if (! $tag) {
-            $list = Process::timeout(60)->run(['gh', 'release', 'list', '--repo', $repo, '--limit', '30', '--json', 'tagName,isPrerelease']);
-
-            if (! $list->successful()) {
-                throw new RuntimeException('Couldn’t list GitHub releases (is the gh CLI installed and logged in?): '.trim($list->errorOutput()));
-            }
-
-            $tag = collect(json_decode($list->output(), true) ?: [])
-                ->pluck('tagName')
-                ->first(fn ($t) => preg_match('/^android-.+-build\d+$/', (string) $t));
-
-            if (! $tag) {
-                throw new RuntimeException("No Android releases found in {$repo}. Run the “Android APK” workflow first.");
-            }
+        if (! $token) {
+            throw new RuntimeException('No GitHub token. Set ANDROID_GITHUB_TOKEN in .env (a token that can read the repository’s releases), or download the APK and run: php artisan android:publish path/to/app.apk --build=N');
         }
+
+        $api = Http::withToken($token)
+            ->withHeaders(['X-GitHub-Api-Version' => '2022-11-28'])
+            ->acceptJson()
+            ->timeout(60)
+            ->baseUrl('https://api.github.com/repos/'.$repo.'/');
+
+        $res = $tag ? $api->get('releases/tags/'.rawurlencode($tag)) : $api->get('releases', ['per_page' => 30]);
+
+        if ($res->status() === 404) {
+            throw new RuntimeException($tag ? "Release {$tag} not found in {$repo}." : "Repository {$repo} not found (or the token can’t read it).");
+        }
+
+        if (! $res->successful()) {
+            throw new RuntimeException('GitHub answered '.$res->status().': '.($res->json('message') ?? 'error'));
+        }
+
+        $release = $tag
+            ? $res->json()
+            : collect($res->json())->first(fn ($r) => preg_match('/^android-.+-build\d+$/', (string) ($r['tag_name'] ?? '')));
+
+        if (! $release) {
+            throw new RuntimeException("No Android releases found in {$repo}. Run the “Android APK” build first.");
+        }
+
+        $tag = (string) $release['tag_name'];
 
         if (! preg_match('/^android-(.+)-build(\d+)$/', $tag, $m)) {
             throw new RuntimeException("“{$tag}” isn’t an Android release tag (expected android-1.0.5-build12).");
         }
 
+        $asset = collect($release['assets'] ?? [])->first(fn ($a) => str_ends_with((string) $a['name'], '.apk'));
+
+        if (! $asset) {
+            throw new RuntimeException("Release {$tag} has no APK attached.");
+        }
+
         $dir = storage_path('app/android/download');
         @mkdir($dir, 0775, true);
         array_map('unlink', glob($dir.'/*.apk') ?: []);
+        $file = $dir.'/'.basename((string) $asset['name']);
 
-        $get = Process::timeout(300)->run(['gh', 'release', 'download', $tag, '--repo', $repo, '--pattern', '*.apk', '--dir', $dir, '--clobber']);
+        // Asset downloads redirect to a storage URL; the token isn't sent there.
+        $get = Http::withToken($token)
+            ->withHeaders(['Accept' => 'application/octet-stream', 'X-GitHub-Api-Version' => '2022-11-28'])
+            ->timeout(300)
+            ->get('https://api.github.com/repos/'.$repo.'/releases/assets/'.$asset['id']);
 
         if (! $get->successful()) {
-            throw new RuntimeException("Couldn’t download {$tag}: ".trim($get->errorOutput()));
+            throw new RuntimeException("Couldn’t download {$asset['name']} (GitHub answered {$get->status()}).");
         }
 
-        $file = glob($dir.'/*.apk')[0] ?? null;
-
-        if (! $file) {
-            throw new RuntimeException("Release {$tag} has no APK attached.");
-        }
+        file_put_contents($file, $get->body());
 
         return [
             'file' => $file,

@@ -3,8 +3,9 @@ name: Android APK
 # Builds the Android app (a shell that loads the inventory server) and
 # attaches the APK to a GitHub Release.
 #
-# Run it from GitHub → Actions → "Android APK" → Run workflow, or push a tag
-# like android-v1.0.3.
+# It runs when the version in android/version changes (edit that one line and
+# push), from GitHub → Actions → "Android APK" → Run workflow (default branch),
+# or when a tag like android-v1.0.3 is pushed.
 #
 # Signing (so new APKs install over old ones) needs these repository secrets:
 #   ANDROID_KEYSTORE_BASE64  base64 of the .jks keystore
@@ -21,8 +22,13 @@ on:
         description: 'Version shown to people (e.g. 1.0.3). Empty = 1.0.<build number>.'
         required: false
   push:
+    # Any branch, but only when android/version changed (tags ignore the paths filter).
+    branches:
+      - '**'
     tags:
       - 'android-v*'
+    paths:
+      - 'android/version'
 
 permissions:
   contents: write
@@ -40,7 +46,7 @@ jobs:
       SERVER_URL: ${{ inputs.server_url || vars.ANDROID_SERVER_URL }}
       # versionCode must always go up: use the run number.
       ANDROID_VERSION_CODE: ${{ github.run_number }}
-      ANDROID_VERSION_NAME: ${{ inputs.version_name || (startsWith(github.ref_name, 'android-v') && format('{0}', github.ref_name) || format('1.0.{0}', github.run_number)) }}
+      ANDROID_VERSION_NAME: ${{ inputs.version_name || (startsWith(github.ref_name, 'android-v') && github.ref_name || '') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -58,8 +64,12 @@ jobs:
             https://*) ;;
             *) echo "::error::The server address must start with https:// ($SERVER_URL)"; exit 1 ;;
           esac
-          # android-v1.2.3 → 1.2.3
-          echo "ANDROID_VERSION_NAME=${ANDROID_VERSION_NAME#android-v}" >> "$GITHUB_ENV"
+          # Version: workflow input / tag android-v1.2.3 / android/version / 1.0.<build>
+          V="${ANDROID_VERSION_NAME#android-v}"
+          if [ -z "$V" ] && [ -f android/version ]; then V=$(head -n1 android/version | tr -d '[:space:]'); fi
+          V="${V:-1.0.$ANDROID_VERSION_CODE}"
+          echo "ANDROID_VERSION_NAME=$V" >> "$GITHUB_ENV"
+          echo "Version $V (build $ANDROID_VERSION_CODE)"
           echo "App opens: $SERVER_URL"
 
       - uses: actions/setup-node@v4

@@ -51,5 +51,9 @@ return [
     'android' => [
         // Where the "Android APK" workflow publishes releases (for php artisan android:publish).
         'github_repo' => env('ANDROID_GITHUB_REPO', 'remmotech/inventory'),
+
+        // Token that can read that repo's releases. Codespaces set GITHUB_TOKEN automatically;
+        // on a server, use a fine-grained token with read-only "Contents" access.
+        'github_token' => env('ANDROID_GITHUB_TOKEN', env('GITHUB_TOKEN')),
     ],
 ];
