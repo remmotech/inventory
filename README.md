@@ -5,7 +5,7 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
 
 **What it does now**
 
-- **Items** — name, SKU, category, location, quantity, status, serial, purchase info, photo, notes, printable QR label, quick +/- stock buttons.
+- **Items** — name, SKU, category, location, quantity, status, serial, purchase info, **up to 5 photos** (first one is the cover; pick from camera, gallery or the photos found online), notes, printable QR label, quick +/- stock buttons.
 - **Locations** (nested: Warehouse › Shelf A › Box 3) and **Categories** (with colours).
 - **Trackers** (AirTag, Tile, SmartTag…) — log the day you opened each battery, set its expected life, and see a countdown. "New battery" restarts it and keeps a history.
 - **Alerts** — a daily check flags batteries that are _due soon_ or _overdue_, and items at or below their low-stock level. Shown in the app (bell in the sidebar) and sent by email.
@@ -13,7 +13,26 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
 
 - **Scan to add** (made for phones) — tap the round **Scan** button, point the camera at a barcode or QR code, and the app looks the product up online and fills in the item form for you to check. Scanning something you already have finds it, with a one-tap **+1 to stock**.
 
-**Next phase:** rentals (customers, bookings, due-back dates, overdue alerts).
+- **Rentals** — record what's out, who has it and the date it must be back. You get an alert 2 days before (configurable), and once it's late an alert **every day until you tap _Mark returned_**. While anything is late, a red count stays on **Rentals** in the menu and the late rentals sit at the top of the dashboard. Renting out sets the item to _Rented_; returning it sets it back to _Available_. You can't rent out more units than are on the shelf.
+
+- **SmartTag sync (SmartThings)** — on **Trackers**, tap **Connect SmartThings** and paste a token from [account.smartthings.com/tokens](https://account.smartthings.com/tokens) (tick _Devices → See all devices_, and _Locations → See all locations_ to show your home's name). Every SmartTag on the account gets the battery level it last reported and when a phone last saw it; tags you don't have yet are added. The token is stored encrypted until it expires (24 hours for new tokens — you confirm the time when pasting), and while it's valid the app re-syncs every hour and **Sync now** works without pasting again. A banner shows the connection, home name, how many trackers are linked and when the token expires.
+    - **Battery status** says where it comes from: **Synced** (the tag reported it recently), **Predicted** (counting down from an older tag reading — readings are kept, so this keeps working after the token expires) or **Estimate** (from the opened date only). SmartThings is the source of truth: a recent tag reading always beats the opened date you enter (e.g. if the tag says Low, it stays Low even if you enter today as the opened date, until the tag reports again). With an opened date before the reading, the prediction measures how fast that tag actually uses battery. Tags report a level (High/Medium/Low/Very low), not a percentage. Coin cells drop fast at the end, so once a tag says **Low** the app expects about 30 days left and shows it as due soon, and **Very low** about 7 days, shown as replace now (`INVENTORY_TRACKER_DAYS_LEFT_LOW` / `_VERY_LOW`). Galaxy SmartTags default to Samsung's 500-day battery life; pick 700 days on the tracker if it's in Power Saving Mode (SmartThings doesn't report the mode).
+    - **Where it is**: on an item in inventory, on an item that's out on rental, or a spare.
+    - **Archive** a tracker to hide it from the list, dashboard and alerts; **Restore** brings it back.
+    - Your own label, item and notes are never overwritten by a sync. (A permanent automatic connection needs SmartThings' paid Developer Plan.)
+
+- **Duplicates** — when you add an item whose name matches one you already have, the form says so and offers **Add N to it instead** (which also saves the barcode you scanned on that item, so either barcode finds it next time). An item's page flags items with the same name, and **Merge duplicate** folds another item into it: quantities add up and its photos, barcodes, trackers, rentals and sales move over. Items can have extra barcodes (boxes often carry several).
+
+- **Item types** — every item is **Internal** (our own stock: just edit quantity), **Rentable** (can be rented out) or **Sellable** (can be sold to a customer). Only the matching buttons show up on the item, in the scan result and in the item pickers.
+
+- **Selling** — tap **Sell** on a sellable item. Enter the seller's price (before tax) and whether you bought it tax-exempt; the app adds the 13% markup and tells you what to put on the invoice:
+    - **Bought tax-exempt** → invoice price = cost + 13%, on a **taxable** invoice (tax gets added on top).
+    - **Seller charged tax** → your real cost = price + tax, then + 13%, on a **non-taxable** invoice (tax already inside).
+    - Markup and tax rate are prefilled from `INVENTORY_MARKUP_PERCENT` / `INVENTORY_SALES_TAX_PERCENT` and can be changed per sale. Selling takes the units out of stock; **Undo** puts them back.
+
+- **Customers** — one list with tabs **All / Autotask / Added here**. Pick a customer when selling or renting, or just type a new name and it's added. Each customer page shows what they have out, their sales and their charges, with buttons to **Sell**, **Rent out** or **Add a charge**, and **Bill** for returned rentals.
+
+- **Autotask (optional)** — brings in your Autotask companies as customers (daily, or **Sync Autotask** on the Customers page) and can post each charge to the customer's **contract** or a **ticket**. Every charge is always saved in this app first. If the customer was added here, Autotask isn't set up, or Autotask says no, the charge stays here — failed ones are marked **Not sent** with the reason and a **Retry** button, and the red count on **Customers** in the menu tells you there's something to fix.
 
 ---
 
@@ -111,6 +130,8 @@ php artisan migrate --seed
     - **Not found** → _Add item_ opens the form with the code filled in; type the rest.
 5. Inside the item form there's also a **Scan** button next to the barcode field — it fills any empty fields.
 
+The sun/moon button in the top-right switches between **light**, **dark** and **auto** (follows your phone or PC).
+
 Where the details come from, in order: your own items → **UPCitemdb** (free, 100 lookups a day, no sign-up) → **Open Food Facts** → **Open Products Facts**. QR codes that hold a web link use that page's title, description and picture. Every result is remembered for a week, so scanning the same product again doesn't use up the daily lookups. With a paid UPCitemdb plan, put `UPCITEMDB_KEY=...` in `.env`.
 
 No camera? **Take photo** reads the code from a picture, and **Type code** accepts typing or a USB / Bluetooth barcode scanner (they type the code and press Enter).
@@ -143,6 +164,10 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 
 ---
 
+## Notes for later
+
+- [SmartTag locations via SmartThings Find](docs/notes/smartthings-find-locations.md): researched and parked; covers the risks and how we'd build it safely.
+
 ## Where things are (for adding features)
 
 | What                                       | Where                                                                               |
@@ -158,6 +183,44 @@ The same steps work on shared PHP hosting if it has SSH access, PHP 8.3+ and let
 | Sidebar menu                               | `resources/js/components/app-sidebar.tsx`                                           |
 | Routes                                     | `routes/web.php`                                                                    |
 | Sample data                                | `database/seeders/DemoInventorySeeder.php`                                          |
+| Selling maths                              | `app/Support/SalePricing.php` (same as `components/inventory/pricing.ts`)           |
+| Autotask API, sync and charge posting      | `app/Services/Autotask/`                                                            |
+
+### Android app (APK)
+
+The Android app is a thin shell that opens this server, so every change to the app's pages and data shows up on phones straight away — no reinstall. Only changes to the shell itself (rare) need a new APK, and the app offers those itself.
+
+**Build it** (GitHub does this, no Android tools needed): GitHub → **Actions → Android APK → Run workflow**, enter the server address phones should open (must be `https://`). If you leave it empty it uses the repository variable `ANDROID_SERVER_URL`, or else the address in `android/server-url`. Pushing a tag like `android-v1.0.1` also builds it. When it finishes, the APK is attached to a GitHub Release.
+
+**Publish it on the server** (so phones can download it and get “App update available”):
+
+```bash
+php artisan android:publish                 # newest Android release (uses the gh CLI)
+php artisan android:publish path/to/app.apk --build=12 --app-version=1.0.5
+```
+
+**Install on a phone:** Settings → **Android app** shows a QR code / download link. Allow installing from the browser once, open the app, log in, allow the camera when scanning.
+
+**Signing key:** for a new APK to install over an older one, every build must be signed with the same key. Add these repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Without them the workflow makes a _test_ build (works, but can't be updated in place). Keep a backup of the keystore — if it's lost, phones have to uninstall and reinstall.
+
+**On a Codespace:** phones can only reach it while it's running and with port 8000 set to **Public** (Ports tab → right-click → Port visibility → Public). For everyday use, point the app at the VPS.
+
+The dashboard refreshes itself every minute, and any page refreshes when you come back to the app after a while.
+
+### Connecting Autotask
+
+1. In Autotask: **Admin → Resources (Users) → New → API User**. Give it a security level that can read Companies, Contracts and Tickets and add Contract/Ticket charges. Note the username, secret and the **tracking identifier** (integration code).
+2. In `.env` add `AUTOTASK_USERNAME`, `AUTOTASK_SECRET`, `AUTOTASK_INTEGRATION_CODE` (see `.env.example`). Don't commit these.
+3. Open **Settings → Autotask → Test connection**. It lists your billing codes (Material Cost Codes) and the charge/cost type values. Put a taxable and a non-taxable billing code ID in `AUTOTASK_BILLING_CODE_TAXABLE` / `AUTOTASK_BILLING_CODE_NONTAXABLE`, and check `AUTOTASK_CHARGE_TYPE` / `AUTOTASK_COST_TYPE`.
+4. Run `php artisan config:clear` and tap **Sync customers now** (or `php artisan autotask:sync`; it also runs daily at 06:15).
+
+Customers that come from Autotask are read-only here apart from your notes — change names and contacts in Autotask. Companies that disappear or go inactive in Autotask are marked inactive here (their history stays).
+
+### How rental alerts work
+
+- **Due soon** = due back within `INVENTORY_RENTAL_WARN_DAYS` days (default 2), including the due day itself → one alert.
+- **Overdue** = the due date has passed and it isn't marked returned → an alert that day, then again every `INVENTORY_RENTAL_REPEAT_DAYS` days (default 1 = daily) until it's returned.
+- Changing a rental's due date restarts its alerts. _Reopen_ undoes an accidental _Mark returned_.
 
 ### How the battery countdown works
 

@@ -20,8 +20,16 @@ class ScanController extends Controller
      */
     public function lookup(Request $request, ProductLookup $lookup): JsonResponse
     {
-        $data = $request->validate(['code' => ['required', 'string', 'max:2000']]);
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:2000'],
+            'fresh' => ['nullable', 'boolean'],
+            'item' => ['nullable', 'integer'],
+        ]);
 
-        return response()->json($lookup->lookup($data['code']));
+        return response()->json($lookup->lookup(
+            $data['code'],
+            fresh: (bool) ($data['fresh'] ?? false),
+            ignoreItemId: isset($data['item']) ? (int) $data['item'] : null,
+        ));
     }
 }

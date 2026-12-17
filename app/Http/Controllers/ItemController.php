@@ -4,11 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Item;
+use App\Models\ItemBarcode;
 use App\Models\Location;
+use App\Services\ItemDuplicates;
+use App\Services\ItemPhotos;
 use App\Services\ProductLookup;
+use App\Support\Barcode;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -17,11 +21,11 @@ class ItemController extends Controller
 {
     public function index(Request $request): Response
     {
-        $filters = $request->only(['search', 'category', 'location', 'status', 'low']);
+        $filters = $request->only(['search', 'category', 'location', 'status', 'low', 'type']);
 
         $items = Item::query()
             ->with(['category:id,name,color', 'location:id,name'])
-            ->withCount('trackers')
+            ->withCount(['trackers' => fn ($q) => $q->whereNull('archived_at')])
             ->when($filters['search'] ?? null, function ($q, $search) {
                 $q->where(function ($q) use ($search) {
                     $q->where('name', 'like', "%{$search}%")
@@ -34,6 +38,7 @@ class ItemController extends Controller
             ->when($filters['category'] ?? null, fn ($q, $id) => $q->where('category_id', $id))
             ->when($filters['location'] ?? null, fn ($q, $id) => $q->where('location_id', $id))
             ->when($filters['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
+            ->when($filters['type'] ?? null, fn ($q, $type) => $q->where('type', $type))
             ->when($filters['low'] ?? null, fn ($q) => $q->lowStock())
             ->orderBy('name')
             ->paginate(25)
@@ -45,6 +50,7 @@ class ItemController extends Controller
             'categories' => Category::orderBy('name')->get(['id', 'name', 'color']),
             'locations' => Location::options(),
             'statuses' => Item::STATUSES,
+            'types' => Item::TYPES,
         ]);
     }
 
@@ -78,57 +84,119 @@ class ItemController extends Controller
         ]);
     }
 
-    public function store(Request $request, ProductLookup $lookup): RedirectResponse
+    public function store(Request $request, ItemPhotos $photos): RedirectResponse
     {
         $data = $this->validated($request);
-        $data['photo_path'] = $this->storePhoto($request);
-
-        // No photo uploaded but the scan found one online? Download it.
-        // We only use the image URL from our own cached lookup, never one sent by the browser.
-        if (! $data['photo_path'] && $request->boolean('import_photo') && ! empty($data['barcode'])) {
-            $imageUrl = $lookup->cachedOnly($data['barcode'])['product']['image_url'] ?? null;
-            $data['photo_path'] = $imageUrl ? $lookup->downloadImage($imageUrl) : null;
-        }
-
         $item = Item::create($data);
+        $photos->sync($item, $request);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "“{$item->name}” added."]);
 
         return to_route('items.show', $item);
     }
 
-    public function show(Item $item): Response
+    public function show(Item $item, ItemDuplicates $duplicates): Response
     {
-        $item->load(['category:id,name,color', 'location', 'trackers']);
+        $item->load(['category:id,name,color', 'location', 'trackers' => fn ($q) => $q->whereNull('archived_at'), 'photos', 'barcodes:id,item_id,code']);
+
+        $rentals = $item->rentals()
+            ->orderByRaw('returned_at is null desc')
+            ->orderBy('due_at')
+            ->limit(10)
+            ->get();
 
         return Inertia::render('items/show', [
             'item' => $item,
             'locationPath' => $item->location?->path(),
+            'rentals' => $rentals,
+            'unitsOut' => (int) $item->rentals()->active()->sum('quantity'),
+            'possibleDuplicates' => $duplicates->sameBarcode($item->barcode, $item->id)
+                ->concat($duplicates->similarTo($item->name, $item->id))
+                ->unique('id')->take(5)->values(),
         ]);
+    }
+
+    /**
+     * "You may already have this": items with the same or nearly the same name.
+     * Used while adding/editing an item.
+     */
+    public function similar(Request $request, ItemDuplicates $duplicates): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'except' => ['nullable', 'integer'],
+            'search' => ['nullable', 'boolean'],
+            'barcode' => ['nullable', 'string', 'max:191'],
+        ]);
+
+        // search=1: plain search by name / SKU / barcode (for picking an item to merge).
+        $items = $request->boolean('search')
+            ? Item::query()
+                ->when($data['except'] ?? null, fn ($q, $id) => $q->whereKeyNot($id))
+                ->where(fn ($q) => $q->where('name', 'like', '%'.$data['name'].'%')
+                    ->orWhere('sku', $data['name'])->orWhere('barcode', $data['name']))
+                ->orderBy('name')->limit(10)->get()
+            : $duplicates->sameBarcode($data['barcode'] ?? null, $data['except'] ?? null)
+                ->concat($duplicates->similarTo($data['name'], $data['except'] ?? null))
+                ->unique('id')->take(5)->values();
+
+        return response()->json([
+            'items' => $items
+                ->map(fn (Item $i) => $i->only(['id', 'name', 'quantity', 'barcode', 'sku', 'type', 'photo_url', 'similarity', 'match'])),
+        ]);
+    }
+
+    /** "Add to this item instead": bump its quantity and remember the scanned barcode. */
+    public function addStock(Request $request, Item $item, ItemDuplicates $duplicates): RedirectResponse
+    {
+        $data = $request->validate([
+            'quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
+            'barcode' => ['nullable', 'string', 'max:191'],
+        ]);
+
+        $item->increment('quantity', $data['quantity']);
+        $duplicates->addBarcode($item, $data['barcode'] ?? null);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Added {$data['quantity']} to {$item->name} — now {$item->quantity}."]);
+
+        return to_route('items.show', $item);
+    }
+
+    /** Fold another item (a duplicate) into this one. */
+    public function merge(Request $request, Item $item, ItemDuplicates $duplicates): RedirectResponse
+    {
+        $data = $request->validate([
+            'duplicate_id' => ['required', 'integer', 'exists:items,id', Rule::notIn([$item->id])],
+        ], ['duplicate_id.not_in' => 'Pick a different item to merge.']);
+
+        $duplicate = Item::findOrFail($data['duplicate_id']);
+        $name = $duplicate->name;
+        $duplicates->merge($item, $duplicate);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Merged “{$name}” into this item — quantity now {$item->fresh()->quantity}."]);
+
+        return to_route('items.show', $item);
+    }
+
+    public function removeBarcode(Item $item, ItemBarcode $barcode): RedirectResponse
+    {
+        abort_unless($barcode->item_id === $item->id, 404);
+        $barcode->delete();
+
+        return back();
     }
 
     public function edit(Item $item): Response
     {
-        return Inertia::render('items/form', $this->formOptions() + ['item' => $item]);
+        return Inertia::render('items/form', $this->formOptions() + ['item' => $item->load('photos')]);
     }
 
-    public function update(Request $request, Item $item): RedirectResponse
+    public function update(Request $request, Item $item, ItemPhotos $photos): RedirectResponse
     {
         $data = $this->validated($request, $item);
 
-        if ($request->boolean('remove_photo') && $item->photo_path) {
-            Storage::disk('public')->delete($item->photo_path);
-            $data['photo_path'] = null;
-        }
-
-        if ($path = $this->storePhoto($request)) {
-            if ($item->photo_path) {
-                Storage::disk('public')->delete($item->photo_path);
-            }
-            $data['photo_path'] = $path;
-        }
-
         $item->update($data);
+        $photos->sync($item, $request);
 
         // Back above the threshold? Allow a future low-stock alert again.
         if (! $item->is_low_stock && $item->low_stock_alerted_at) {
@@ -140,11 +208,9 @@ class ItemController extends Controller
         return to_route('items.show', $item);
     }
 
-    public function destroy(Item $item): RedirectResponse
+    public function destroy(Item $item, ItemPhotos $photos): RedirectResponse
     {
-        if ($item->photo_path) {
-            Storage::disk('public')->delete($item->photo_path);
-        }
+        $photos->deleteAll($item);
 
         $item->delete();
 
@@ -175,6 +241,7 @@ class ItemController extends Controller
     private function formOptions(): array
     {
         return [
+            'types' => Item::TYPES,
             'categories' => Category::orderBy('name')->get(['id', 'name', 'color']),
             'locations' => Location::options(),
             'statuses' => Item::STATUSES,
@@ -187,7 +254,16 @@ class ItemController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100', Rule::unique('items', 'sku')->ignore($item?->id)],
-            'barcode' => ['nullable', 'string', 'max:191', Rule::unique('items', 'barcode')->ignore($item?->id)],
+            'barcode' => ['nullable', 'string', 'max:191', function (string $attribute, mixed $value, \Closure $fail) use ($item) {
+                // Also catches the same code in another format (UPC-A vs EAN-13).
+                $variants = Barcode::variants((string) $value);
+                $taken = Item::whereIn('barcode', $variants)->when($item, fn ($q) => $q->whereKeyNot($item->id))->first()
+                    ?? ItemBarcode::whereIn('code', $variants)->when($item, fn ($q) => $q->where('item_id', '!=', $item->id))->first()?->item;
+
+                if ($taken) {
+                    $fail("“{$taken->name}” already has this barcode.");
+                }
+            }],
             'brand' => ['nullable', 'string', 'max:255'],
             'model_number' => ['nullable', 'string', 'max:255'],
             'category_id' => ['nullable', 'exists:categories,id'],
@@ -195,24 +271,34 @@ class ItemController extends Controller
             'quantity' => ['required', 'integer', 'min:0'],
             'min_quantity' => ['nullable', 'integer', 'min:0'],
             'status' => ['required', Rule::in(Item::STATUSES)],
+            'type' => ['nullable', Rule::in(Item::TYPES)],
+            'bought_tax_exempt' => ['nullable', 'boolean'],
             'serial_number' => ['nullable', 'string', 'max:255'],
             'purchase_date' => ['nullable', 'date'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:5000'],
-            'photo' => ['nullable', 'image', 'max:5120'],
-            'remove_photo' => ['nullable', 'boolean'],
-            'import_photo' => ['nullable', 'boolean'],
+            // Photos: see App\Services\ItemPhotos for how photo_order works.
+            'photos_submitted' => ['nullable', 'boolean'],
+            'photos' => ['nullable', 'array', 'max:5'],
+            'photos.*' => ['image', 'max:10240'],
+            'photo_order' => ['nullable', 'array', 'max:5'],
+            'photo_order.*' => ['string', 'regex:/^[eno]:\d+$/'],
         ], [
+            'photos.*.image' => 'Each photo must be an image.',
+            'photos.*.max' => 'Each photo must be under 10 MB.',
+            'photos.max' => 'Up to 5 photos per item.',
             'barcode.unique' => 'Another item already has this barcode.',
         ]);
 
-        unset($data['photo'], $data['remove_photo'], $data['import_photo']);
+        unset($data['photos_submitted'], $data['photos'], $data['photo_order']);
+
+        // Not sent (older forms / API): keep the current type, or "internal" for new items.
+        foreach (['type', 'bought_tax_exempt'] as $key) {
+            if (($data[$key] ?? null) === null) {
+                unset($data[$key]);
+            }
+        }
 
         return $data;
-    }
-
-    private function storePhoto(Request $request): ?string
-    {
-        return $request->hasFile('photo') ? $request->file('photo')->store('items', 'public') : null;
     }
 }

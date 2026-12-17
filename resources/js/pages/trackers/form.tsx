@@ -13,11 +13,17 @@ type Props = {
     presetItemId: number | null;
 };
 
-const lifePresets = [
+const genericLifePresets = [
     { label: '6 months', days: 182 },
     { label: '1 year', days: 365 },
     { label: '18 months', days: 547 },
     { label: '2 years', days: 730 },
+];
+
+// Samsung's figures for the Galaxy SmartTag2.
+const smartTagLifePresets = [
+    { label: 'Normal mode · 500 days', days: 500 },
+    { label: 'Power Saving Mode · 700 days', days: 700 },
 ];
 
 function addDays(iso: string, days: number): string {
@@ -50,6 +56,7 @@ export default function TrackerForm({
         battery_life_days: String(tracker?.battery_life_days ?? 365),
         warn_days_before: String(tracker?.warn_days_before ?? 30),
         notes: tracker?.notes ?? '',
+        unlink_smartthings: false,
     });
 
     const submit = (e: React.FormEvent) => {
@@ -113,7 +120,19 @@ export default function TrackerForm({
                                 <NativeSelect
                                     id="model"
                                     value={form.data.model}
-                                    onChange={set('model')}
+                                    onChange={(e) => {
+                                        const model = e.target.value;
+                                        form.setData((d) => ({
+                                            ...d,
+                                            model,
+                                            // New SmartTag with the generic default → Samsung's 500 days.
+                                            battery_life_days:
+                                                model === 'Galaxy SmartTag' &&
+                                                d.battery_life_days === '365'
+                                                    ? '500'
+                                                    : d.battery_life_days,
+                                        }));
+                                    }}
                                 >
                                     {models.map((m) => (
                                         <option key={m} value={m}>
@@ -137,13 +156,16 @@ export default function TrackerForm({
                                 label="Attached to item"
                                 htmlFor="item_id"
                                 error={form.errors.item_id}
+                                hint="Leave as “spare” if the tag is sitting in inventory, not on anything."
                             >
                                 <NativeSelect
                                     id="item_id"
                                     value={form.data.item_id}
                                     onChange={set('item_id')}
                                 >
-                                    <option value="">— Not attached —</option>
+                                    <option value="">
+                                        — Spare (in inventory) —
+                                    </option>
                                     {items.map((i) => (
                                         <option key={i.id} value={i.id}>
                                             {i.name}
@@ -162,9 +184,11 @@ export default function TrackerForm({
                                 htmlFor="battery_opened_at"
                                 error={form.errors.battery_opened_at}
                                 hint={
-                                    editing
-                                        ? 'To log a replacement, use “New battery” on the tracker page so it is kept in the history.'
-                                        : 'The day the battery was unwrapped / first used.'
+                                    tracker?.is_synced
+                                        ? 'Optional for SmartThings tags. The tag’s own battery reading always comes first; this date is used to predict how fast it drains, and only takes over if SmartThings hasn’t reported for a long time.'
+                                        : editing
+                                          ? 'To log a replacement, use “New battery” on the tracker page so it is kept in the history.'
+                                          : 'The day the battery was unwrapped / first used.'
                                 }
                             >
                                 <Input
@@ -191,6 +215,11 @@ export default function TrackerForm({
                                 label="Expected battery life (days)"
                                 htmlFor="battery_life_days"
                                 error={form.errors.battery_life_days}
+                                hint={
+                                    form.data.model === 'Galaxy SmartTag'
+                                        ? 'SmartThings doesn’t say whether Power Saving Mode is on — check the tag in the SmartThings app and pick the matching one.'
+                                        : undefined
+                                }
                             >
                                 <Input
                                     id="battery_life_days"
@@ -201,7 +230,10 @@ export default function TrackerForm({
                                     required
                                 />
                                 <div className="flex flex-wrap gap-1.5">
-                                    {lifePresets.map((p) => (
+                                    {(form.data.model === 'Galaxy SmartTag'
+                                        ? smartTagLifePresets
+                                        : genericLifePresets
+                                    ).map((p) => (
                                         <button
                                             key={p.days}
                                             type="button"
@@ -242,6 +274,43 @@ export default function TrackerForm({
                             </div>
                         )}
                     </Panel>
+
+                    {tracker?.is_synced && (
+                        <Panel title="SmartThings">
+                            <div className="space-y-3 p-4 text-sm">
+                                <p className="text-muted-foreground">
+                                    Linked to “
+                                    {tracker.smartthings_label ?? 'SmartTag'}”
+                                    in SmartThings. Syncing updates its battery
+                                    and last-seen time; your label, item and
+                                    notes here are kept.
+                                </p>
+                                <label className="flex items-start gap-2">
+                                    <input
+                                        type="checkbox"
+                                        className="mt-0.5 size-4"
+                                        checked={form.data.unlink_smartthings}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'unlink_smartthings',
+                                                e.target.checked,
+                                            )
+                                        }
+                                    />
+                                    <span>
+                                        Unlink from SmartThings
+                                        <span className="block text-xs text-muted-foreground">
+                                            Clears the synced battery and
+                                            last-seen data. A later sync links
+                                            it again by its serial number — to
+                                            stop syncing a tag for good, remove
+                                            it from SmartThings.
+                                        </span>
+                                    </span>
+                                </label>
+                            </div>
+                        </Panel>
+                    )}
 
                     <Panel title="Notes">
                         <div className="p-4">

@@ -1,16 +1,24 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
-    ImageIcon,
     Loader2,
+    Plus,
+    RefreshCw,
     ScanLine,
     Sparkles,
-    Trash2,
     TriangleAlert,
+    Undo2,
 } from 'lucide-react';
 import { useState } from 'react';
 import { StatusLabel } from '@/components/inventory/badges';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import {
+    existingPhoto,
+    onlinePhoto,
+    PhotoManager,
+    photoPayload,
+} from '@/components/inventory/photo-manager';
+import type { PhotoEntry } from '@/components/inventory/photo-manager';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,7 +29,13 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import type { Category, Item, LookupProduct, Option } from '@/types';
+import {
+    DuplicateWarning,
+    useSimilarItems,
+} from '@/components/inventory/duplicates';
+import { ItemTypePicker } from '@/components/inventory/item-type';
+import { lookupMessage } from '@/components/inventory/lookup-limit';
+import type { Category, Item, ItemType, LookupProduct, Option } from '@/types';
 
 type Prefill = {
     barcode: string | null;
@@ -55,15 +69,32 @@ export default function ItemForm({
             ? { source: prefill?.source ?? null, category: p.category ?? null }
             : null,
     );
-    const [remoteImage, setRemoteImage] = useState<string | null>(
-        p?.image_url ?? null,
+    const [addingCategory, setAddingCategory] = useState(false);
+    const [fullName, setFullName] = useState<string | null>(
+        p?.full_name ?? null,
     );
-    const [preview, setPreview] = useState<string | null>(
-        item?.photo_url ?? p?.image_url ?? null,
+    // Photos: saved ones when editing; on a new scanned item, the first online photo is pre-picked.
+    const [photos, setPhotos] = useState<PhotoEntry[]>(() =>
+        item
+            ? (item.photos ?? []).map(existingPhoto)
+            : p?.image_urls?.length
+              ? [onlinePhoto(p.image_urls[0], 0)]
+              : [],
+    );
+    const [onlineImages, setOnlineImages] = useState<string[]>(
+        p?.image_urls ?? [],
     );
     const [scanOpen, setScanOpen] = useState(false);
     const [scanBusy, setScanBusy] = useState(false);
     const [scanNote, setScanNote] = useState<string | null>(null);
+    const [refreshBusy, setRefreshBusy] = useState(false);
+    const [undo, setUndo] = useState<{
+        data: typeof form.data;
+        photos: PhotoEntry[];
+        onlineImages: string[];
+        fullName: string | null;
+        autoFill: typeof autoFill;
+    } | null>(null);
 
     const form = useForm({
         name: item?.name ?? p?.name ?? '',
@@ -81,23 +112,30 @@ export default function ItemForm({
         min_quantity:
             item?.min_quantity != null ? String(item.min_quantity) : '',
         status: item?.status ?? 'available',
+        type: (item?.type ?? 'internal') as ItemType,
+        bought_tax_exempt: item?.bought_tax_exempt ?? true,
         serial_number: item?.serial_number ?? '',
         purchase_date: item?.purchase_date ?? '',
         purchase_price: item?.purchase_price ?? '',
         notes: item?.notes ?? p?.description ?? '',
-        photo: null as File | null,
-        remove_photo: false,
-        import_photo: !editing && !!p?.image_url,
     });
+    const similarItems = useSimilarItems(
+        form.data.name,
+        item?.id ?? null,
+        String(form.data.barcode ?? ''),
+    );
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
 
+        const payload = photoPayload(photos);
+
         if (editing) {
             // File uploads need POST + _method=PUT.
-            form.transform((data) => ({ ...data, _method: 'put' }));
+            form.transform((data) => ({ ...data, ...payload, _method: 'put' }));
             form.post(`/items/${item.id}`, { forceFormData: true });
         } else {
+            form.transform((data) => ({ ...data, ...payload }));
             form.post('/items', { forceFormData: true });
         }
     };
@@ -110,6 +148,145 @@ export default function ItemForm({
             >,
         ) =>
             form.setData(key, e.target.value as never);
+
+    /**
+     * Editing: look the barcode up online again and refresh the product info.
+     * Name (short by default), brand, model, category and an empty notes field
+     * are replaced; quantity, location, status, SKU, serial and prices stay.
+     */
+    const refreshInfo = async () => {
+        const code = form.data.barcode.trim();
+
+        if (!code) {
+            return;
+        }
+
+        setRefreshBusy(true);
+        setScanNote(null);
+
+        try {
+            const r = await lookupCode(code, { fresh: true, itemId: item?.id });
+
+            if (r.existing) {
+                setScanNote(`“${r.existing.name}” already has this code.`);
+
+                return;
+            }
+
+            if (!r.found) {
+                setScanNote(
+                    lookupMessage(r, 'Nothing found online for this code.'),
+                );
+
+                return;
+            }
+
+            const fill = r.product;
+            setUndo({
+                data: { ...form.data },
+                photos,
+                onlineImages,
+                fullName,
+                autoFill,
+            });
+
+            form.setData((d) => ({
+                ...d,
+                barcode: r.code,
+                name: fill.name || d.name,
+                brand: fill.brand || d.brand,
+                model_number: fill.model_number || d.model_number,
+                category_id: fill.category_id
+                    ? String(fill.category_id)
+                    : d.category_id,
+                notes: d.notes || fill.description || '',
+            }));
+
+            setFullName(fill.full_name);
+            // Online photos become suggestions; existing photos are kept. No photos yet? Pre-pick the first.
+            setOnlineImages(fill.image_urls);
+            setPhotos((current) =>
+                current.filter((x) => x.kind !== 'o').length === 0 &&
+                fill.image_urls.length
+                    ? [onlinePhoto(fill.image_urls[0], 0)]
+                    : current.filter((x) => x.kind !== 'o'),
+            );
+
+            setAutoFill({ source: r.source, category: fill.category });
+        } catch (e) {
+            setScanNote(e instanceof Error ? e.message : 'Lookup failed.');
+        } finally {
+            setRefreshBusy(false);
+        }
+    };
+
+    const undoRefresh = () => {
+        if (!undo) {
+            return;
+        }
+
+        form.setData(undo.data);
+        setPhotos(undo.photos);
+        setOnlineImages(undo.onlineImages);
+        setFullName(undo.fullName);
+        setAutoFill(undo.autoFill);
+        setUndo(null);
+    };
+
+    /**
+     * Create the category the online source suggested and select it.
+     * If you already have one with that name, it's just selected.
+     */
+    const addCategory = (name: string) => {
+        const pick = (list: Category[]) =>
+            list.find(
+                (c) =>
+                    c.name.trim().toLowerCase() === name.trim().toLowerCase(),
+            );
+
+        const existing = pick(categories);
+
+        if (existing) {
+            form.setData('category_id', String(existing.id));
+
+            return;
+        }
+
+        const palette = [
+            'blue',
+            'green',
+            'violet',
+            'teal',
+            'orange',
+            'pink',
+            'indigo',
+            'amber',
+        ];
+        setAddingCategory(true);
+
+        router.post(
+            '/categories',
+            {
+                name: name.slice(0, 100),
+                color: palette[Math.floor(Math.random() * palette.length)],
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                onSuccess: (page) => {
+                    const created = pick(
+                        (page.props as unknown as { categories: Category[] })
+                            .categories ?? [],
+                    );
+
+                    if (created) {
+                        form.setData('category_id', String(created.id));
+                    }
+                },
+                onFinish: () => setAddingCategory(false),
+            },
+        );
+    };
 
     /** Scanned from the form: save the code and fill any empty fields from the lookup. */
     const onScanned = async (code: string) => {
@@ -130,16 +307,16 @@ export default function ItemForm({
 
             if (!r.found) {
                 setScanNote(
-                    r.message ??
+                    lookupMessage(
+                        r,
                         'No details found online — fill them in below.',
+                    ),
                 );
 
                 return;
             }
 
             const fill = r.product;
-            const useOnlinePhoto =
-                !editing && !form.data.photo && !preview && !!fill.image_url;
             form.setData((d) => ({
                 ...d,
                 barcode: r.code,
@@ -150,15 +327,22 @@ export default function ItemForm({
                 category_id:
                     d.category_id ||
                     (fill.category_id ? String(fill.category_id) : ''),
-                import_photo: useOnlinePhoto,
             }));
 
-            if (useOnlinePhoto && fill.image_url) {
-                setRemoteImage(fill.image_url);
-                setPreview(fill.image_url);
-            }
+            setOnlineImages(fill.image_urls);
+            setPhotos((current) => {
+                const own = current.filter((x) => x.kind !== 'o');
+
+                return own.length === 0 && fill.image_urls.length
+                    ? [onlinePhoto(fill.image_urls[0], 0)]
+                    : own;
+            });
 
             setAutoFill({ source: r.source, category: fill.category });
+
+            if (!form.data.name) {
+                setFullName(fill.full_name);
+            }
         } catch (e) {
             setScanNote(e instanceof Error ? e.message : 'Lookup failed.');
         } finally {
@@ -179,23 +363,50 @@ export default function ItemForm({
                     }
                 />
 
-                {autoFill && (
+                {undo ? (
                     <div className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
-                        <Sparkles className="mt-0.5 size-4 shrink-0" />
-                        <div>
+                        <RefreshCw className="mt-0.5 size-4 shrink-0" />
+                        <div className="min-w-0 flex-1">
                             <p className="font-medium">
-                                Filled in automatically
-                                {autoFill.source
+                                Info refreshed
+                                {autoFill?.source
                                     ? ` from ${autoFill.source}`
                                     : ''}
                                 .
                             </p>
                             <p className="opacity-80">
-                                Check the details before saving — online data
-                                isn't always right.
+                                Quantity, location, status and your own notes
+                                were kept. Check it, then save.
                             </p>
                         </div>
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={undoRefresh}
+                        >
+                            <Undo2 /> Undo
+                        </Button>
                     </div>
+                ) : (
+                    autoFill && (
+                        <div className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">
+                            <Sparkles className="mt-0.5 size-4 shrink-0" />
+                            <div>
+                                <p className="font-medium">
+                                    Filled in automatically
+                                    {autoFill.source
+                                        ? ` from ${autoFill.source}`
+                                        : ''}
+                                    .
+                                </p>
+                                <p className="opacity-80">
+                                    Check the details before saving — online
+                                    data isn't always right.
+                                </p>
+                            </div>
+                        </div>
+                    )
                 )}
 
                 <form onSubmit={submit} className="space-y-6">
@@ -233,12 +444,50 @@ export default function ItemForm({
                                         Scan
                                     </Button>
                                 </div>
+                                {editing && form.data.barcode.trim() !== '' && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="h-11 w-full"
+                                        onClick={() => void refreshInfo()}
+                                        disabled={refreshBusy}
+                                    >
+                                        {refreshBusy ? (
+                                            <Loader2 className="animate-spin" />
+                                        ) : (
+                                            <RefreshCw />
+                                        )}
+                                        Refresh info from online
+                                    </Button>
+                                )}
                             </Field>
                             <Field
                                 label="Name"
                                 htmlFor="name"
                                 error={form.errors.name}
                                 className="sm:col-span-2"
+                                hint={
+                                    fullName && fullName !== form.data.name ? (
+                                        <>
+                                            Shortened from the online name.{' '}
+                                            <button
+                                                type="button"
+                                                className="underline"
+                                                onClick={() =>
+                                                    form.setData(
+                                                        'name',
+                                                        fullName.slice(0, 255),
+                                                    )
+                                                }
+                                            >
+                                                Use full name
+                                            </button>
+                                            <span className="mt-1 line-clamp-2 block">
+                                                “{fullName}”
+                                            </span>
+                                        </>
+                                    ) : undefined
+                                }
                             >
                                 <Input
                                     id="name"
@@ -249,6 +498,15 @@ export default function ItemForm({
                                     placeholder="e.g. Sony A7 IV camera body"
                                 />
                             </Field>
+                            <DuplicateWarning
+                                items={similarItems}
+                                quantity={parseInt(
+                                    String(form.data.quantity),
+                                    10,
+                                )}
+                                barcode={String(form.data.barcode ?? '')}
+                                editing={editing}
+                            />
                             <Field
                                 label="Brand"
                                 htmlFor="brand"
@@ -279,17 +537,41 @@ export default function ItemForm({
                                 error={form.errors.category_id}
                                 hint={
                                     autoFill?.category &&
-                                    !form.data.category_id ? (
-                                        <>
-                                            Online category: “
-                                            {autoFill.category}”.{' '}
-                                            <Link
-                                                href="/categories"
-                                                className="underline"
+                                    categories
+                                        .find(
+                                            (c) =>
+                                                String(c.id) ===
+                                                form.data.category_id,
+                                        )
+                                        ?.name.toLowerCase() !==
+                                        autoFill.category.toLowerCase() ? (
+                                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            <span>
+                                                Online category: “
+                                                {autoFill.category}”
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="secondary"
+                                                className="h-7"
+                                                disabled={addingCategory}
+                                                onClick={() =>
+                                                    addCategory(
+                                                        autoFill.category as string,
+                                                    )
+                                                }
                                             >
-                                                Manage categories
-                                            </Link>
-                                        </>
+                                                {addingCategory ? (
+                                                    <Loader2 className="animate-spin" />
+                                                ) : (
+                                                    <Plus />
+                                                )}
+                                                {form.data.category_id
+                                                    ? 'Use this category'
+                                                    : 'Add as category'}
+                                            </Button>
+                                        </span>
                                     ) : (
                                         <Link
                                             href="/categories"
@@ -332,6 +614,47 @@ export default function ItemForm({
                                     ))}
                                 </NativeSelect>
                             </Field>
+                        </div>
+                    </Panel>
+
+                    <Panel title="Type">
+                        <div className="space-y-4 p-4">
+                            <ItemTypePicker
+                                value={form.data.type}
+                                onChange={(v) => form.setData('type', v)}
+                            />
+                            {(form.errors as Record<string, string>).type && (
+                                <p className="text-sm text-red-600">
+                                    {
+                                        (form.errors as Record<string, string>)
+                                            .type
+                                    }
+                                </p>
+                            )}
+                            {form.data.type === 'sellable' && (
+                                <label className="flex items-start gap-2 text-sm">
+                                    <input
+                                        type="checkbox"
+                                        className="mt-0.5 size-4"
+                                        checked={form.data.bought_tax_exempt}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'bought_tax_exempt',
+                                                e.target.checked,
+                                            )
+                                        }
+                                    />
+                                    <span>
+                                        We buy this tax-exempt
+                                        <span className="block text-xs text-muted-foreground">
+                                            Untick if the seller charges us tax
+                                            — the Sell screen then uses a
+                                            non-taxable invoice. Purchase price
+                                            is used as the seller price.
+                                        </span>
+                                    </span>
+                                </label>
+                            )}
                         </div>
                     </Panel>
 
@@ -401,74 +724,19 @@ export default function ItemForm({
                         </div>
                     </Panel>
 
-                    <Panel title="Photo">
-                        <div className="flex items-center gap-4 p-4">
-                            <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-white">
-                                {preview ? (
-                                    <img
-                                        src={preview}
-                                        alt=""
-                                        className="size-full object-contain"
-                                    />
-                                ) : (
-                                    <ImageIcon className="size-6 text-muted-foreground" />
-                                )}
-                            </div>
-                            <div className="min-w-0 flex-1 space-y-2">
-                                <Input
-                                    id="photo"
-                                    type="file"
-                                    accept="image/*"
-                                    capture="environment"
-                                    onChange={(e) => {
-                                        const file =
-                                            e.target.files?.[0] ?? null;
-                                        form.setData((d) => ({
-                                            ...d,
-                                            photo: file,
-                                            remove_photo: false,
-                                            import_photo: false,
-                                        }));
-                                        setPreview(
-                                            file
-                                                ? URL.createObjectURL(file)
-                                                : (item?.photo_url ?? null),
-                                        );
-                                    }}
-                                />
-                                {form.data.import_photo &&
-                                    remoteImage &&
-                                    preview === remoteImage && (
-                                        <p className="text-xs text-muted-foreground">
-                                            Photo from the online result — it's
-                                            saved with the item.
-                                        </p>
-                                    )}
-                                {form.errors.photo && (
-                                    <p className="text-sm text-red-600">
-                                        {form.errors.photo}
-                                    </p>
-                                )}
-                            </div>
-                            {preview && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label="Remove photo"
-                                    onClick={() => {
-                                        form.setData((d) => ({
-                                            ...d,
-                                            photo: null,
-                                            remove_photo: true,
-                                            import_photo: false,
-                                        }));
-                                        setPreview(null);
-                                    }}
-                                >
-                                    <Trash2 />
-                                </Button>
-                            )}
+                    <Panel title="Photos">
+                        <div className="p-4">
+                            <PhotoManager
+                                value={photos}
+                                onChange={setPhotos}
+                                suggestions={onlineImages}
+                                error={
+                                    // Server errors for photos / photos.0 / photo_order aren't form fields.
+                                    Object.entries(
+                                        form.errors as Record<string, string>,
+                                    ).find(([k]) => k.startsWith('photo'))?.[1]
+                                }
+                            />
                         </div>
                     </Panel>
 

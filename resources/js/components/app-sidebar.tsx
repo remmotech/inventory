@@ -2,11 +2,14 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     Bell,
     Boxes,
+    CalendarClock,
     LayoutGrid,
     MapPin,
     Radar,
+    Receipt,
     ScanLine,
     Tags,
+    Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
@@ -26,20 +29,37 @@ import {
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import type { NavItem } from '@/types';
 
-const inventoryNav: NavItem[] = [
-    { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
-    { title: 'Scan', href: '/scan', icon: ScanLine },
-    { title: 'Items', href: '/items', icon: Boxes },
-    { title: 'Trackers', href: '/trackers', icon: Radar },
-];
-
 const setupNav: NavItem[] = [
     { title: 'Locations', href: '/locations', icon: MapPin },
     { title: 'Categories', href: '/categories', icon: Tags },
 ];
 
 export function AppSidebar() {
-    const { unreadAlerts } = usePage<{ unreadAlerts: number }>().props;
+    const { unreadAlerts, overdueRentals, failedCharges } = usePage<{
+        unreadAlerts: number;
+        overdueRentals: number;
+        failedCharges: number;
+    }>().props;
+
+    const inventoryNav: NavItem[] = [
+        { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+        { title: 'Scan', href: '/scan', icon: ScanLine },
+        { title: 'Items', href: '/items', icon: Boxes },
+        {
+            title: 'Rentals',
+            href: '/rentals',
+            icon: CalendarClock,
+            badge: overdueRentals,
+        },
+        {
+            title: 'Customers',
+            href: '/customers',
+            icon: Users,
+            badge: failedCharges,
+        },
+        { title: 'Sales', href: '/sales', icon: Receipt },
+        { title: 'Trackers', href: '/trackers', icon: Radar },
+    ];
     const { isCurrentOrParentUrl } = useCurrentUrl();
 
     return (

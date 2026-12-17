@@ -1,6 +1,7 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePoll } from '@inertiajs/react';
 import {
     BatteryWarning,
+    CalendarClock,
     Boxes,
     CheckCircle2,
     PackageCheck,
@@ -14,16 +15,14 @@ import {
     LevelBadge,
     StatusBadge,
 } from '@/components/inventory/badges';
-import {
-    BatteryBar,
-    daysText,
-    formatDate,
-} from '@/components/inventory/battery';
+import { BatteryBar, formatDate } from '@/components/inventory/battery';
+import { batteryText } from '@/components/inventory/tracker-bits';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { RentalRow } from '@/components/inventory/rental-row';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import type { Item, Tracker } from '@/types';
+import type { Item, Rental, Tracker } from '@/types';
 
 type Props = {
     stats: {
@@ -36,6 +35,8 @@ type Props = {
         overdue: number;
     };
     attentionTrackers: Tracker[];
+    rentalsDue: Rental[];
+    rentalStats: { out: number; overdue: number };
     lowStockItems: Pick<
         Item,
         'id' | 'name' | 'sku' | 'quantity' | 'min_quantity' | 'location'
@@ -84,10 +85,107 @@ function Stat({
 export default function Dashboard({
     stats,
     attentionTrackers,
+    rentalsDue,
+    rentalStats,
     lowStockItems,
     recentItems,
 }: Props) {
+    // Keep the dashboard current while it's open (every minute, paused in the background).
+    usePoll(60_000);
+
     const batteryAlerts = stats.due_soon + stats.overdue;
+
+    const rentalPanel = rentalsDue.length > 0 && (
+        <Panel
+            className={
+                rentalStats.overdue > 0
+                    ? 'border-red-300 dark:border-red-900'
+                    : undefined
+            }
+            title={
+                <span className="flex items-center gap-2">
+                    <CalendarClock className="size-4" />
+                    Rentals due back
+                    {rentalStats.overdue > 0 && (
+                        <span className="rounded-full bg-red-500 px-2 py-0.5 text-xs text-white">
+                            {rentalStats.overdue} overdue
+                        </span>
+                    )}
+                </span>
+            }
+            action={
+                <Link
+                    href="/rentals"
+                    className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                    {rentalStats.out} out →
+                </Link>
+            }
+        >
+            <ul className="divide-y">
+                {rentalsDue.map((r) => (
+                    <RentalRow key={r.id} rental={r} />
+                ))}
+            </ul>
+        </Panel>
+    );
+
+    // On phones, batteries that need attention move up right under the stats.
+    const trackersFirst = attentionTrackers.length > 0;
+
+    const trackerPanel = (
+        <Panel
+            title="Tracker batteries"
+            action={
+                <Link
+                    href="/trackers"
+                    className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                    All trackers →
+                </Link>
+            }
+        >
+            {attentionTrackers.length === 0 ? (
+                <div className="flex items-center gap-3 px-4 py-4 text-sm text-muted-foreground">
+                    <CheckCircle2 className="size-5 text-green-600" />
+                    All tracker batteries are fine.
+                </div>
+            ) : (
+                <ul className="divide-y">
+                    {attentionTrackers.slice(0, 5).map((t) => (
+                        <li key={t.id} className="space-y-2 px-4 py-3">
+                            <div className="flex items-start justify-between gap-3">
+                                <Link
+                                    href={`/trackers/${t.id}`}
+                                    className="min-w-0"
+                                >
+                                    <p className="truncate font-medium">
+                                        {t.label}
+                                    </p>
+                                    <p className="truncate text-xs text-muted-foreground">
+                                        {t.item?.name ?? 'Not attached'} ·{' '}
+                                        {t.battery_due_at
+                                            ? `due ${formatDate(t.battery_due_at)}`
+                                            : 'set the battery date'}
+                                    </p>
+                                </Link>
+                                <LevelBadge level={t.battery_level} />
+                            </div>
+                            <div className="flex items-center gap-3">
+                                <div className="flex-1">
+                                    <BatteryBar tracker={t} className="h-2.5" />
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                        {batteryText(t)}
+                                    </p>
+                                </div>
+                                <ReplaceBatteryDialog tracker={t} />
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </Panel>
+    );
 
     return (
         <>
@@ -153,6 +251,12 @@ export default function Dashboard({
                         href="/trackers"
                     />
                 </div>
+
+                {rentalPanel}
+
+                {trackersFirst && (
+                    <div className="md:hidden">{trackerPanel}</div>
+                )}
 
                 <div className="grid gap-6 lg:grid-cols-5">
                     <Panel
@@ -265,60 +369,10 @@ export default function Dashboard({
                     </Panel>
                 </div>
 
-                <Panel
-                    title="Tracker batteries"
-                    action={
-                        <Link
-                            href="/trackers"
-                            className="text-sm text-muted-foreground hover:text-foreground"
-                        >
-                            All trackers →
-                        </Link>
-                    }
-                >
-                    {attentionTrackers.length === 0 ? (
-                        <div className="flex items-center gap-3 px-4 py-4 text-sm text-muted-foreground">
-                            <CheckCircle2 className="size-5 text-green-600" />
-                            All tracker batteries are fine.
-                        </div>
-                    ) : (
-                        <ul className="divide-y">
-                            {attentionTrackers.slice(0, 5).map((t) => (
-                                <li
-                                    key={t.id}
-                                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5"
-                                >
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-2">
-                                            <Link
-                                                href={`/trackers/${t.id}`}
-                                                className="truncate text-sm font-medium hover:underline"
-                                            >
-                                                {t.label}
-                                            </Link>
-                                            <LevelBadge
-                                                level={t.battery_level}
-                                            />
-                                        </div>
-                                        <p className="truncate text-xs text-muted-foreground">
-                                            {t.item?.name ?? 'Not attached'} ·{' '}
-                                            {t.battery_due_at
-                                                ? `due ${formatDate(t.battery_due_at)}`
-                                                : 'set the battery date'}
-                                        </p>
-                                    </div>
-                                    <div className="w-32">
-                                        <BatteryBar tracker={t} />
-                                        <p className="mt-1 text-xs text-muted-foreground">
-                                            {daysText(t.days_left)}
-                                        </p>
-                                    </div>
-                                    <ReplaceBatteryDialog tracker={t} />
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </Panel>
+                {/* Desktop: always at the bottom. Phones: at the bottom only when nothing needs attention. */}
+                <div className={trackersFirst ? 'hidden md:block' : undefined}>
+                    {trackerPanel}
+                </div>
             </PageShell>
         </>
     );

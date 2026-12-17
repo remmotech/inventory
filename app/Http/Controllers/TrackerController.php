@@ -4,20 +4,33 @@ namespace App\Http\Controllers;
 
 use App\Models\Item;
 use App\Models\Tracker;
+use App\Services\SmartThings\Connection;
+use App\Services\SmartThings\TrackerSync;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use RuntimeException;
 
 class TrackerController extends Controller
 {
-    public function index(Request $request): Response
-    {
-        $filters = $request->only(['search', 'level']);
+    private const LEVEL_RANK = [
+        Tracker::LEVEL_OVERDUE => 0,
+        Tracker::LEVEL_DUE_SOON => 1,
+        Tracker::LEVEL_UNKNOWN => 2,
+        Tracker::LEVEL_OK => 3,
+    ];
 
-        $trackers = Tracker::with('item:id,name')
+    public function index(Request $request, Connection $connection): Response
+    {
+        $filters = $request->only(['search', 'level', 'archived']);
+        $archived = $request->boolean('archived');
+
+        $trackers = Tracker::with(['item:id,name,status', 'item.rentals' => fn ($q) => $q->active()->select('id', 'item_id', 'customer_name', 'rented_at', 'due_at', 'returned_at')])
+            ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->whereNull('archived_at'))
             ->when($filters['search'] ?? null, function ($q, $search) {
                 $q->where(function ($q) use ($search) {
                     $q->where('label', 'like', "%{$search}%")
@@ -28,13 +41,89 @@ class TrackerController extends Controller
             ->get()
             // Level is computed from dates, so filter/sort in PHP (fine for thousands of trackers).
             ->when($filters['level'] ?? null, fn ($c, $level) => $c->where('battery_level', $level))
-            ->sortBy(fn (Tracker $t) => $t->days_left ?? PHP_INT_MIN)
+            // Worst first: overdue, due soon, unknown, fine — then by days left.
+            ->sortBy([
+                fn (Tracker $a, Tracker $b) => self::LEVEL_RANK[$a->battery_level] <=> self::LEVEL_RANK[$b->battery_level],
+                fn (Tracker $a, Tracker $b) => ($a->days_left ?? PHP_INT_MAX) <=> ($b->days_left ?? PHP_INT_MAX),
+            ])
             ->values();
 
         return Inertia::render('trackers/index', [
             'trackers' => $trackers,
             'filters' => $filters,
+            'archivedCount' => Tracker::whereNotNull('archived_at')->count(),
+            'smartthings' => $connection->status(Tracker::active()->whereNotNull('smartthings_device_id')->count()) + [
+                'notSeenDays' => (int) config('inventory.trackers.not_seen_days', 30),
+            ],
         ]);
+    }
+
+    /**
+     * "Sync SmartThings": paste a token (SmartThings tokens last 24 h) — or leave it
+     * empty to use the one pasted earlier, while it's still valid.
+     */
+    public function syncSmartThings(Request $request, TrackerSync $sync, Connection $connection): RedirectResponse
+    {
+        $data = $request->validate([
+            'token' => ['nullable', 'string', 'min:20', 'max:200', 'regex:/^[A-Za-z0-9._~+\/=-]+$/'],
+            'expires_at' => ['nullable', 'date', 'after:now', 'before:+400 days'],
+        ], [
+            'token.regex' => 'That doesn’t look like a SmartThings token — paste just the token, without “Bearer”.',
+            'expires_at.after' => 'That time has already passed — the token has expired. Make a new one.',
+        ]);
+
+        $token = trim((string) ($data['token'] ?? '')) ?: $connection->token();
+
+        if (! $token) {
+            return back()->withErrors(['token' => 'Paste a SmartThings token to sync.']);
+        }
+
+        try {
+            $r = $sync->run($token);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['token' => $e->getMessage()]);
+        }
+
+        if (! empty($data['token'])) {
+            $connection->remember($token, isset($data['expires_at'])
+                ? CarbonImmutable::parse($data['expires_at'])
+                : CarbonImmutable::now()->addDay());
+        }
+
+        $message = $r['total'] === 0
+            ? 'SmartThings has no tags on this account.'
+            : "SmartThings synced: {$r['total']} ".str('tag')->plural($r['total'])
+                .(count($r['created']) ? ' ('.count($r['created']).' new: '.implode(', ', $r['created']).')' : '').'.';
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
+
+        return to_route('trackers.index');
+    }
+
+    /** Forget the stored token now (the synced data stays). */
+    public function disconnectSmartThings(Connection $connection): RedirectResponse
+    {
+        $connection->forget();
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'SmartThings token removed. Synced readings are kept.']);
+
+        return back();
+    }
+
+    /** Hide a tracker from lists, the dashboard and alerts (history is kept). */
+    public function archive(Tracker $tracker): RedirectResponse
+    {
+        $tracker->forceFill(['archived_at' => now()])->save();
+        Inertia::flash('toast', ['type' => 'success', 'message' => "“{$tracker->label}” archived."]);
+
+        return to_route('trackers.index');
+    }
+
+    public function restore(Tracker $tracker): RedirectResponse
+    {
+        $tracker->forceFill(['archived_at' => null, 'last_alert_level' => null])->save();
+        Inertia::flash('toast', ['type' => 'success', 'message' => "“{$tracker->label}” is back on the trackers list."]);
+
+        return back();
     }
 
     public function create(Request $request): Response
@@ -65,9 +154,13 @@ class TrackerController extends Controller
 
     public function show(Tracker $tracker): Response
     {
-        $tracker->load(['item:id,name', 'batteryChanges.user:id,name']);
+        $tracker->load(['item:id,name,status', 'item.rentals' => fn ($q) => $q->active()->select('id', 'item_id', 'customer_name', 'rented_at', 'due_at', 'returned_at'), 'batteryChanges.user:id,name', 'readings' => fn ($q) => $q->limit(50)]);
 
-        return Inertia::render('trackers/show', ['tracker' => $tracker]);
+        return Inertia::render('trackers/show', [
+            'tracker' => $tracker,
+            'notSeenDays' => (int) config('inventory.trackers.not_seen_days', 30),
+            'syncedValidDays' => (int) config('inventory.trackers.synced_valid_days', 60),
+        ]);
     }
 
     public function edit(Tracker $tracker): Response
@@ -82,6 +175,14 @@ class TrackerController extends Controller
     {
         $data = $this->validated($request);
         $tracker->fill($data);
+
+        // "Unlink from SmartThings": forget the device and its readings (a later sync would add it back).
+        if ($request->boolean('unlink_smartthings')) {
+            $tracker->forceFill([
+                'smartthings_device_id' => null, 'smartthings_label' => null, 'synced_battery_level' => null,
+                'synced_battery_at' => null, 'last_seen_at' => null, 'synced_at' => null,
+            ]);
+        }
 
         if ($tracker->isDirty(['battery_opened_at', 'battery_life_days', 'warn_days_before'])) {
             $tracker->last_alert_level = null;

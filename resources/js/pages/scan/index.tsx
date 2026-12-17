@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    CalendarClock,
     CheckCircle2,
     ExternalLink,
     ImageIcon,
@@ -8,12 +9,14 @@ import {
     Plus,
     RotateCcw,
     SearchX,
+    ShoppingCart,
 } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pill } from '@/components/inventory/badges';
 import { PageShell, Panel } from '@/components/inventory/page';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
+import { LookupLimitNotice } from '@/components/inventory/lookup-limit';
 import type { LookupResult } from '@/types';
 
 type Phase =
@@ -25,6 +28,26 @@ type Phase =
 export default function ScanPage() {
     const [phase, setPhase] = useState<Phase>({ step: 'scanning' });
     const [added, setAdded] = useState<string | null>(null);
+    const resultRef = useRef<HTMLDivElement>(null);
+
+    // After a scan, bring the result into view (the camera shrinks to a strip).
+    useEffect(() => {
+        if (phase.step === 'scanning') {
+            // Back to the camera: bring it into view again.
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+
+            return;
+        }
+
+        const t = window.setTimeout(() => {
+            resultRef.current?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+            });
+        }, 50);
+
+        return () => window.clearTimeout(t);
+    }, [phase.step]);
 
     const handleCode = useCallback(async (code: string) => {
         setAdded(null);
@@ -87,51 +110,55 @@ export default function ScanPage() {
                     paused={phase.step !== 'scanning'}
                 />
 
-                {phase.step === 'looking' && (
-                    <Panel>
-                        <div className="flex items-center gap-3 p-4 text-sm">
-                            <Loader2 className="size-5 animate-spin text-muted-foreground" />
-                            <div className="min-w-0">
-                                <p className="font-medium">Looking it up…</p>
-                                <p className="truncate font-mono text-xs text-muted-foreground">
-                                    {phase.code}
-                                </p>
+                <div ref={resultRef} className="scroll-mt-20 space-y-4">
+                    {phase.step === 'looking' && (
+                        <Panel>
+                            <div className="flex items-center gap-3 p-4 text-sm">
+                                <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                                <div className="min-w-0">
+                                    <p className="font-medium">
+                                        Looking it up…
+                                    </p>
+                                    <p className="truncate font-mono text-xs text-muted-foreground">
+                                        {phase.code}
+                                    </p>
+                                </div>
                             </div>
-                        </div>
-                    </Panel>
-                )}
+                        </Panel>
+                    )}
 
-                {phase.step === 'error' && (
-                    <Panel>
-                        <div className="space-y-3 p-4">
-                            <p className="text-sm">{phase.message}</p>
-                            <div className="grid grid-cols-2 gap-2">
-                                <Button
-                                    variant="outline"
-                                    className="h-11"
-                                    onClick={again}
-                                >
-                                    <RotateCcw /> Scan again
-                                </Button>
-                                <Button className="h-11" asChild>
-                                    <Link
-                                        href={`/items/create?barcode=${encodeURIComponent(phase.code)}`}
+                    {phase.step === 'error' && (
+                        <Panel>
+                            <div className="space-y-3 p-4">
+                                <p className="text-sm">{phase.message}</p>
+                                <div className="grid grid-cols-2 gap-2">
+                                    <Button
+                                        variant="outline"
+                                        className="h-11"
+                                        onClick={again}
                                     >
-                                        <Plus /> Add manually
-                                    </Link>
-                                </Button>
+                                        <RotateCcw /> Scan again
+                                    </Button>
+                                    <Button className="h-11" asChild>
+                                        <Link
+                                            href={`/items/create?barcode=${encodeURIComponent(phase.code)}`}
+                                        >
+                                            <Plus /> Add manually
+                                        </Link>
+                                    </Button>
+                                </div>
                             </div>
-                        </div>
-                    </Panel>
-                )}
+                        </Panel>
+                    )}
 
-                {phase.step === 'result' && (
-                    <ResultCard
-                        result={phase.result}
-                        onAgain={again}
-                        onAddOne={addOne}
-                    />
-                )}
+                    {phase.step === 'result' && (
+                        <ResultCard
+                            result={phase.result}
+                            onAgain={again}
+                            onAddOne={addOne}
+                        />
+                    )}
+                </div>
             </PageShell>
         </>
     );
@@ -169,7 +196,29 @@ function ResultCard({
                         >
                             <Plus /> Add 1 to stock
                         </Button>
-                        <Button variant="outline" className="h-11" asChild>
+                        {e.type === 'rentable' && (
+                            <Button variant="outline" className="h-11" asChild>
+                                <Link href={`/rentals/create?item=${e.id}`}>
+                                    <CalendarClock /> Rent out
+                                </Link>
+                            </Button>
+                        )}
+                        {e.type === 'sellable' && (
+                            <Button variant="outline" className="h-11" asChild>
+                                <Link href={`/sales/create?item=${e.id}`}>
+                                    <ShoppingCart /> Sell
+                                </Link>
+                            </Button>
+                        )}
+                        <Button
+                            variant="outline"
+                            className={
+                                e.type === 'rentable' || e.type === 'sellable'
+                                    ? 'col-span-2 h-11'
+                                    : 'h-11'
+                            }
+                            asChild
+                        >
                             <Link href={e.url}>Open item</Link>
                         </Button>
                     </div>
@@ -208,9 +257,14 @@ function ResultCard({
                             <Pill color="blue">
                                 Found online · {result.source}
                             </Pill>
-                            <p className="leading-snug font-semibold">
+                            <p className="text-lg leading-snug font-semibold">
                                 {p.name}
                             </p>
+                            {p.full_name && p.full_name !== p.name && (
+                                <p className="line-clamp-2 text-xs text-muted-foreground">
+                                    Full name: {p.full_name}
+                                </p>
+                            )}
                             <p className="text-sm text-muted-foreground">
                                 {[p.brand, p.model_number]
                                     .filter(Boolean)
@@ -223,6 +277,24 @@ function ResultCard({
                             )}
                         </div>
                     </div>
+                    {p.image_urls.length > 1 && (
+                        <div className="space-y-1">
+                            <p className="text-xs text-muted-foreground">
+                                {p.image_urls.length} photos found — pick which
+                                to keep on the next screen
+                            </p>
+                            <div className="flex gap-2 overflow-x-auto">
+                                {p.image_urls.map((src) => (
+                                    <img
+                                        key={src}
+                                        src={src}
+                                        alt=""
+                                        className="size-14 shrink-0 rounded-md border bg-white object-contain"
+                                    />
+                                ))}
+                            </div>
+                        </div>
+                    )}
                     {p.description && (
                         <p className="line-clamp-3 text-sm text-muted-foreground">
                             {p.description}
@@ -272,15 +344,20 @@ function ResultCard({
                                 ? 'Code read'
                                 : 'No details found online'}
                         </p>
-                        <p className="text-sm text-muted-foreground">
-                            {result.message ??
-                                'You can still add it — the code will be saved so the next scan finds it.'}
-                        </p>
+                        {!result.limits?.length && (
+                            <p className="text-sm text-muted-foreground">
+                                {result.message ??
+                                    'You can still add it — the code will be saved so the next scan finds it.'}
+                            </p>
+                        )}
                         <p className="mt-1 font-mono text-xs break-all text-muted-foreground">
                             {result.code}
                         </p>
                     </div>
                 </div>
+                {!!result.limits?.length && (
+                    <LookupLimitNotice limits={result.limits} />
+                )}
                 <div className="grid grid-cols-2 gap-2">
                     <Button
                         variant="outline"

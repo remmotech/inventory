@@ -1,12 +1,17 @@
 import { Head, Link, router } from '@inertiajs/react';
+import { useState } from 'react';
 import {
+    CalendarClock,
+    Copy,
     ImageIcon,
     Minus,
     Pencil,
     Plus,
     Printer,
     Radar,
+    ShoppingCart,
     Trash2,
+    X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -14,23 +19,38 @@ import {
     LevelBadge,
     StatusBadge,
 } from '@/components/inventory/badges';
-import {
-    BatteryBar,
-    daysText,
-    formatDate,
-} from '@/components/inventory/battery';
+import { BatteryBar, formatDate } from '@/components/inventory/battery';
+import { batteryText } from '@/components/inventory/tracker-bits';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
 import { Button } from '@/components/ui/button';
-import type { Item } from '@/types';
+import { ItemTypeBadge } from '@/components/inventory/item-type';
+import { RentalRow } from '@/components/inventory/rental-row';
+import { MergeDialog } from '@/components/inventory/duplicates';
+import type { SimilarItem } from '@/components/inventory/duplicates';
+import type { Item, Rental } from '@/types';
 
 export default function ItemShow({
     item,
     locationPath,
+    rentals = [],
+    unitsOut = 0,
+    possibleDuplicates = [],
 }: {
     item: Item;
     locationPath: string | null;
+    rentals?: Rental[];
+    unitsOut?: number;
+    possibleDuplicates?: SimilarItem[];
 }) {
+    // Up to 5 photos; older items may only have the single cover photo.
+    const gallery = item.photos?.length
+        ? item.photos
+        : item.photo_url
+          ? [{ id: 0, url: item.photo_url }]
+          : [];
+    const [shown, setShown] = useState(0);
+
     const url =
         typeof window !== 'undefined'
             ? `${window.location.origin}/items/${item.id}`
@@ -52,9 +72,37 @@ export default function ItemShow({
     const details: [string, React.ReactNode][] = [
         [
             'Barcode',
-            item.barcode ? (
-                <span key="b" className="font-mono break-all">
-                    {item.barcode}
+            item.barcode || item.barcodes?.length ? (
+                <span key="b" className="flex flex-col gap-1">
+                    {item.barcode && (
+                        <span className="font-mono break-all">
+                            {item.barcode}
+                        </span>
+                    )}
+                    {item.barcodes?.map((b) => (
+                        <span
+                            key={b.id}
+                            className="flex items-center gap-1.5 font-mono text-sm break-all text-muted-foreground"
+                        >
+                            {b.code}
+                            <button
+                                type="button"
+                                aria-label={`Remove barcode ${b.code}`}
+                                className="rounded p-0.5 hover:bg-accent"
+                                onClick={() =>
+                                    confirm(
+                                        `Remove the extra barcode ${b.code}? Scanning it won’t find this item any more.`,
+                                    ) &&
+                                    router.delete(
+                                        `/items/${item.id}/barcodes/${b.id}`,
+                                        { preserveScroll: true },
+                                    )
+                                }
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                        </span>
+                    ))}
                 </span>
             ) : (
                 '—'
@@ -80,9 +128,32 @@ export default function ItemShow({
             <PageShell>
                 <PageHeader
                     title={item.name}
-                    description={<StatusBadge status={item.status} />}
+                    description={
+                        <span className="flex flex-wrap items-center gap-1.5">
+                            <ItemTypeBadge type={item.type} />
+                            <StatusBadge status={item.status} />
+                        </span>
+                    }
                     actions={
                         <>
+                            {item.type === 'rentable' && (
+                                <Button asChild>
+                                    <Link
+                                        href={`/rentals/create?item=${item.id}`}
+                                    >
+                                        <CalendarClock /> Rent out
+                                    </Link>
+                                </Button>
+                            )}
+                            {item.type === 'sellable' && (
+                                <Button asChild disabled={item.quantity <= 0}>
+                                    <Link
+                                        href={`/sales/create?item=${item.id}`}
+                                    >
+                                        <ShoppingCart /> Sell
+                                    </Link>
+                                </Button>
+                            )}
                             <Button
                                 variant="outline"
                                 onClick={() => window.print()}
@@ -94,6 +165,34 @@ export default function ItemShow({
                                     <Pencil /> Edit
                                 </Link>
                             </Button>
+                            <MergeDialog
+                                itemId={item.id}
+                                itemName={item.name}
+                                suggestions={possibleDuplicates}
+                            />
+
+                            {possibleDuplicates.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                                    <Copy className="size-4 shrink-0" />
+                                    <p className="min-w-0 flex-1">
+                                        Possible duplicate:{' '}
+                                        {possibleDuplicates.map((d, n) => (
+                                            <span key={d.id}>
+                                                {n > 0 && ', '}
+                                                <Link
+                                                    href={`/items/${d.id}`}
+                                                    className="font-medium underline"
+                                                >
+                                                    {d.name} (#{d.id}, qty{' '}
+                                                    {d.quantity})
+                                                </Link>
+                                            </span>
+                                        ))}
+                                        . Use <b>Merge duplicate</b> to combine
+                                        them.
+                                    </p>
+                                </div>
+                            )}
                             <Button
                                 variant="ghost"
                                 size="icon"
@@ -124,6 +223,16 @@ export default function ItemShow({
                                             'units in stock'
                                         )}
                                     </p>
+                                    {unitsOut > 0 && (
+                                        <p className="mt-1 text-sm font-medium text-blue-700 dark:text-blue-400">
+                                            {unitsOut} out on rental ·{' '}
+                                            {Math.max(
+                                                0,
+                                                item.quantity - unitsOut,
+                                            )}{' '}
+                                            on the shelf
+                                        </p>
+                                    )}
                                 </div>
                                 <div className="flex gap-2">
                                     <Button
@@ -168,6 +277,51 @@ export default function ItemShow({
                             )}
                         </Panel>
 
+                        {(item.type === 'rentable' || rentals.length > 0) && (
+                            <Panel
+                                title="Rentals"
+                                action={
+                                    item.type === 'rentable' && (
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            asChild
+                                        >
+                                            <Link
+                                                href={`/rentals/create?item=${item.id}`}
+                                            >
+                                                <Plus /> Rent out
+                                            </Link>
+                                        </Button>
+                                    )
+                                }
+                            >
+                                {rentals.length > 0 ? (
+                                    <ul className="divide-y">
+                                        {rentals.map((r) => (
+                                            <RentalRow
+                                                key={r.id}
+                                                rental={{
+                                                    ...r,
+                                                    item: {
+                                                        id: item.id,
+                                                        name: item.name,
+                                                        sku: item.sku,
+                                                    },
+                                                }}
+                                                compact
+                                            />
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <div className="flex items-center gap-3 px-4 py-6 text-sm text-muted-foreground">
+                                        <CalendarClock className="size-4" />{' '}
+                                        Never rented out.
+                                    </div>
+                                )}
+                            </Panel>
+                        )}
+
                         <Panel
                             title="Trackers"
                             action={
@@ -209,7 +363,7 @@ export default function ItemShow({
                                             <div className="w-36">
                                                 <BatteryBar tracker={t} />
                                                 <p className="mt-1 text-xs text-muted-foreground">
-                                                    {daysText(t.days_left)}
+                                                    {batteryText(t)}
                                                 </p>
                                             </div>
                                             <ReplaceBatteryDialog tracker={t} />
@@ -227,17 +381,37 @@ export default function ItemShow({
 
                     <div className="space-y-6">
                         <Panel>
-                            <div className="flex aspect-square items-center justify-center bg-muted">
-                                {item.photo_url ? (
+                            <div className="flex aspect-square items-center justify-center bg-white">
+                                {gallery[shown] ? (
                                     <img
-                                        src={item.photo_url}
+                                        src={gallery[shown].url}
                                         alt={item.name}
-                                        className="size-full object-cover"
+                                        className="size-full object-contain"
                                     />
                                 ) : (
                                     <ImageIcon className="size-10 text-muted-foreground" />
                                 )}
                             </div>
+                            {gallery.length > 1 && (
+                                <div className="flex gap-2 overflow-x-auto border-t p-2">
+                                    {gallery.map((ph, i) => (
+                                        <button
+                                            key={ph.id}
+                                            type="button"
+                                            onClick={() => setShown(i)}
+                                            aria-label={`Photo ${i + 1}`}
+                                            aria-pressed={i === shown}
+                                            className={`size-14 shrink-0 overflow-hidden rounded-md border-2 bg-white ${i === shown ? 'border-primary' : 'border-transparent'}`}
+                                        >
+                                            <img
+                                                src={ph.url}
+                                                alt=""
+                                                className="size-full object-contain"
+                                            />
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </Panel>
                         <Panel title="Label">
                             <div

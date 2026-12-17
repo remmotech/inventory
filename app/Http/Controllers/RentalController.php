@@ -1,0 +1,250 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Customer;
+use App\Models\Item;
+use App\Models\Rental;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use App\Services\CustomerResolver;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class RentalController extends Controller
+{
+    public const TABS = ['active', 'due_soon', 'overdue', 'returned'];
+
+    public function index(Request $request): Response
+    {
+        $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'active';
+        $search = trim((string) $request->query('search', ''));
+
+        $query = Rental::with(['item:id,name,photo_path,sku', 'customer:id,name,source'])
+            ->when($search !== '', function (Builder $q) use ($search) {
+                $q->where(function (Builder $q) use ($search) {
+                    $q->where('customer_name', 'like', "%{$search}%")
+                        ->orWhere('customer_phone', 'like', "%{$search}%")
+                        ->orWhereHas('item', fn (Builder $q) => $q->where('name', 'like', "%{$search}%"));
+                });
+            });
+
+        $this->applyTab($query, $tab);
+
+        $tab === 'returned'
+            ? $query->orderByDesc('returned_at')
+            : $query->orderBy('due_at')->orderBy('id');
+
+        return Inertia::render('rentals/index', [
+            'rentals' => $query->paginate(50)->withQueryString(),
+            'tab' => $tab,
+            'search' => $search,
+            'counts' => [
+                'active' => Rental::active()->count(),
+                'due_soon' => $this->applyTab(Rental::query(), 'due_soon')->count(),
+                'overdue' => Rental::overdue()->count(),
+            ],
+            'warnDays' => Rental::warnDays(),
+        ]);
+    }
+
+    public function create(Request $request): Response
+    {
+        return Inertia::render('rentals/form', $this->formOptions() + [
+            'rental' => null,
+            'presetItemId' => $request->integer('item') ?: null,
+            'presetCustomerId' => $request->integer('customer') ?: null,
+        ]);
+    }
+
+    public function store(Request $request, CustomerResolver $customers): RedirectResponse
+    {
+        $data = $this->withCustomer($this->validated($request), $customers);
+        $rental = Rental::create($data);
+        Rental::syncItemStatus($rental->item);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Rented to {$rental->customer_name}, due back {$rental->due_at->format('M j')}."]);
+
+        return to_route('rentals.index');
+    }
+
+    public function edit(Rental $rental): Response
+    {
+        $rental->load(['item:id,name,sku', 'customer:id,name,source']);
+
+        return Inertia::render('rentals/form', $this->formOptions($rental) + [
+            'rental' => $rental,
+            'presetItemId' => null,
+            'presetCustomerId' => null,
+        ]);
+    }
+
+    public function update(Request $request, Rental $rental, CustomerResolver $customers): RedirectResponse
+    {
+        $oldItem = $rental->item;
+        $rental->fill($this->withCustomer($this->validated($request, $rental), $customers));
+
+        // New due date → alerts start over for it.
+        if ($rental->isDirty('due_at')) {
+            $rental->last_alert_level = null;
+            $rental->last_alerted_at = null;
+        }
+
+        $rental->save();
+        Rental::syncItemStatus($rental->item);
+
+        if ($oldItem && $oldItem->id !== $rental->item_id) {
+            Rental::syncItemStatus($oldItem);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Rental saved.']);
+
+        return to_route('rentals.index');
+    }
+
+    public function destroy(Rental $rental): RedirectResponse
+    {
+        $item = $rental->item;
+        $rental->delete();
+        Rental::syncItemStatus($item);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Rental deleted.']);
+
+        return back();
+    }
+
+    /** "We have it back." Ends the rental and its alerts. */
+    public function markReturned(Rental $rental): RedirectResponse
+    {
+        if (! $rental->returned_at) {
+            $rental->forceFill(['returned_at' => now()])->save();
+            Rental::syncItemStatus($rental->item);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Marked returned: {$rental->item?->name}."]);
+
+        return back();
+    }
+
+    /** Undo an accidental "returned". */
+    public function reopen(Rental $rental): RedirectResponse
+    {
+        $rental->forceFill(['returned_at' => null, 'last_alert_level' => null, 'last_alerted_at' => null])->save();
+        Rental::syncItemStatus($rental->item);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Rental is open again.']);
+
+        return back();
+    }
+
+    /**
+     * @param  Builder<Rental>  $query
+     * @return Builder<Rental>
+     */
+    private function applyTab(Builder $query, string $tab): Builder
+    {
+        $today = Carbon::today();
+
+        return match ($tab) {
+            'returned' => $query->whereNotNull('returned_at'),
+            'overdue' => $query->whereNull('returned_at')->whereDate('due_at', '<', $today),
+            'due_soon' => $query->whereNull('returned_at')
+                ->whereDate('due_at', '>=', $today)
+                ->whereDate('due_at', '<=', $today->copy()->addDays(Rental::warnDays())),
+            default => $query->whereNull('returned_at'),
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private function formOptions(?Rental $editing = null): array
+    {
+        $out = Rental::active()->selectRaw('item_id, SUM(quantity) as qty')->groupBy('item_id')->pluck('qty', 'item_id');
+
+        return [
+            'items' => Item::where(fn ($q) => $q->where('type', 'rentable')->when($editing, fn ($q) => $q->orWhere('id', $editing->item_id)))
+                ->orderBy('name')
+                ->get(['id', 'name', 'sku', 'barcode', 'quantity', 'status'])
+                ->map(fn (Item $i) => [
+                    'id' => $i->id,
+                    'name' => $i->name,
+                    'sku' => $i->sku,
+                    'barcode' => $i->barcode,
+                    'quantity' => $i->quantity,
+                    'out' => (int) ($out[$i->id] ?? 0),
+                    'status' => $i->status,
+                ]),
+            'warnDays' => Rental::warnDays(),
+            'customers' => Customer::pickerOptions(),
+        ];
+    }
+
+    /**
+     * Link the rental to a customer: the one picked, or find/create one from the typed name.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withCustomer(array $data, CustomerResolver $customers): array
+    {
+        $customer = $customers->resolve(
+            $data['customer_id'] ?? null,
+            $data['customer_name'] ?? null,
+            ['phone' => $data['customer_phone'] ?? null, 'email' => $data['customer_email'] ?? null],
+        );
+
+        if ($customer) {
+            $data['customer_id'] = $customer->id;
+            $data['customer_name'] = $customer->name;
+            $data['customer_phone'] = ($data['customer_phone'] ?? null) ?: $customer->phone;
+            $data['customer_email'] = ($data['customer_email'] ?? null) ?: $customer->email;
+        }
+
+        return $data;
+    }
+
+    /** @return array<string, mixed> */
+    private function validated(Request $request, ?Rental $rental = null): array
+    {
+        $data = $request->validate([
+            'item_id' => ['required', 'exists:items,id'],
+            'quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'customer_id' => ['nullable', 'exists:customers,id'],
+            'customer_name' => ['required_without:customer_id', 'nullable', 'string', 'max:255'],
+            'customer_phone' => ['nullable', 'string', 'max:50'],
+            'customer_email' => ['nullable', 'email', 'max:255'],
+            'rented_at' => ['required', 'date'],
+            'due_at' => ['required', 'date', 'after_or_equal:rented_at'],
+            'price' => ['nullable', 'numeric', 'min:0'],
+            'deposit' => ['nullable', 'numeric', 'min:0'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+        ], [
+            'due_at.after_or_equal' => 'The return date can’t be before the rental starts.',
+            'customer_name.required_without' => 'Choose a customer or type a name.',
+        ]);
+
+        // Can't rent out more units than are on the shelf.
+        $item = Item::findOrFail($data['item_id']);
+
+        if ($item->type !== 'rentable' && $rental?->item_id !== $item->id) {
+            throw ValidationException::withMessages(['item_id' => 'Only items marked as Rentable can be rented out.']);
+        }
+        $alreadyOut = (int) Rental::active()
+            ->where('item_id', $item->id)
+            ->when($rental, fn (Builder $q) => $q->whereKeyNot($rental->id))
+            ->sum('quantity');
+        $free = max(0, $item->quantity - $alreadyOut);
+
+        if (($rental?->returned_at === null) && $data['quantity'] > $free) {
+            throw ValidationException::withMessages([
+                'quantity' => $free === 0
+                    ? 'All units of this item are already out.'
+                    : "Only {$free} available right now.",
+            ]);
+        }
+
+        return $data;
+    }
+}

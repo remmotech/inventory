@@ -12,7 +12,10 @@
     "postAttachCommand": "bash .devcontainer/start.sh",
     "customizations": {
         "vscode": {
-            "extensions": ["bmewburn.vscode-intelephense-client", "bradlc.vscode-tailwindcss"]
+            "extensions": [
+                "bmewburn.vscode-intelephense-client",
+                "bradlc.vscode-tailwindcss"
+            ]
         }
     }
 }

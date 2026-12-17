@@ -19,6 +19,9 @@ export type Location = {
 
 export type ItemStatus = 'available' | 'rented' | 'maintenance' | 'retired';
 
+/** internal = our own gear · rentable = can be rented out · sellable = can be sold */
+export type ItemType = 'internal' | 'rentable' | 'sellable';
+
 export type BatteryLevel = 'ok' | 'due_soon' | 'overdue' | 'unknown';
 
 export type Tracker = {
@@ -27,7 +30,36 @@ export type Tracker = {
     model: string;
     identifier: string | null;
     item_id: number | null;
-    item?: { id: number; name: string } | null;
+    item?: {
+        id: number;
+        name: string;
+        status?: string;
+        rentals?: { id: number; customer_name: string; due_at: string }[];
+    } | null;
+    smartthings_device_id: string | null;
+    smartthings_label: string | null;
+    synced_battery_level: string | null;
+    synced_battery_at: string | null;
+    last_seen_at: string | null;
+    synced_at: string | null;
+    is_synced: boolean;
+    battery_source: 'synced' | 'predicted' | 'estimate' | 'none';
+    estimated_level: BatteryLevel;
+    estimated_due_at: string | null;
+    archived_at: string | null;
+    is_archived: boolean;
+    reading_before_opened: boolean;
+    location_lat: number | null;
+    location_lng: number | null;
+    location_accuracy_m: number | null;
+    location_at: string | null;
+    location_checked_at: string | null;
+    location_source: 'tag' | 'phone' | null;
+    home_name: string | null;
+    room_name: string | null;
+    home_lat: number | null;
+    home_lng: number | null;
+    readings?: { id: number; level: string; reported_at: string }[];
     battery_type: string;
     battery_opened_at: string | null;
     battery_life_days: number;
@@ -53,6 +85,7 @@ export type Item = {
     name: string;
     sku: string | null;
     barcode: string | null;
+    barcodes?: { id: number; code: string }[];
     brand: string | null;
     model_number: string | null;
     category_id: number | null;
@@ -62,10 +95,14 @@ export type Item = {
     quantity: number;
     min_quantity: number | null;
     status: ItemStatus;
+    type: ItemType;
+    bought_tax_exempt: boolean;
     serial_number: string | null;
     purchase_date: string | null;
     purchase_price: string | null;
     photo_url: string | null;
+    /** Up to 5; the first is the cover. Loaded on the item page and edit form. */
+    photos?: { id: number; url: string }[];
     notes: string | null;
     is_low_stock: boolean;
     trackers_count?: number;
@@ -86,7 +123,7 @@ export type Paginated<T> = {
 };
 
 export type AlertLine = {
-    kind: 'battery' | 'stock';
+    kind: 'battery' | 'stock' | 'rental';
     level: 'overdue' | 'due_soon' | 'low_stock';
     title: string;
     detail: string;
@@ -101,11 +138,16 @@ export type AppNotification = {
 };
 
 export type LookupProduct = {
+    /** Shortened name (what goes in the Name field). */
     name: string | null;
+    /** The full title as the online source had it. */
+    full_name: string | null;
     brand: string | null;
     model_number: string | null;
     description: string | null;
     image_url: string | null;
+    /** Up to 5 photos the online source has (first = image_url). */
+    image_urls: string[];
     category: string | null;
     category_id: number | null;
     link: string | null;
@@ -117,6 +159,7 @@ export type LookupResult = {
     existing: {
         id: number;
         name: string;
+        type?: ItemType;
         quantity: number;
         url: string;
     } | null;
@@ -124,4 +167,136 @@ export type LookupResult = {
     source: string | null;
     product: LookupProduct;
     message: string | null;
+    /** Services that said "too many requests" on this lookup. */
+    limits?: LookupLimit[];
+};
+
+export type LookupLimit = {
+    source: string;
+    reason: 'daily' | 'burst' | 'busy';
+    error: string;
+    retry_at: string | null;
+    message: string;
+};
+
+export type RentalStatus = 'out' | 'due_soon' | 'overdue' | 'returned';
+
+export type Rental = {
+    id: number;
+    item_id: number;
+    item?: {
+        id: number;
+        name: string;
+        sku: string | null;
+        photo_url?: string | null;
+    } | null;
+    quantity: number;
+    customer_id: number | null;
+    customer?: {
+        id: number;
+        name: string;
+        source: 'manual' | 'autotask';
+    } | null;
+    customer_name: string;
+    customer_phone: string | null;
+    customer_email: string | null;
+    rented_at: string;
+    due_at: string;
+    returned_at: string | null;
+    price: string | null;
+    deposit: string | null;
+    notes: string | null;
+    status: RentalStatus;
+    days_left: number | null;
+};
+
+export type RentableItem = {
+    id: number;
+    name: string;
+    sku: string | null;
+    barcode: string | null;
+    quantity: number;
+    /** units currently out on open rentals */
+    out: number;
+    status: ItemStatus;
+};
+
+export type CustomerSource = 'manual' | 'autotask';
+
+export type Customer = {
+    id: number;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    address: string | null;
+    notes: string | null;
+    source: CustomerSource;
+    autotask_id: number | null;
+    autotask_default_contract_id: number | null;
+    is_active: boolean;
+    autotask_synced_at: string | null;
+    open_rentals_count?: number;
+    failed_charges_count?: number;
+};
+
+/** Slim customer for pickers. */
+export type CustomerOption = Pick<
+    Customer,
+    'id' | 'name' | 'source' | 'phone' | 'email'
+>;
+
+export type ChargeStatus = 'local' | 'pending' | 'posted' | 'failed';
+
+export type Charge = {
+    id: number;
+    customer_id: number;
+    sale_id: number | null;
+    rental_id: number | null;
+    name: string;
+    description: string | null;
+    quantity: string;
+    unit_price: string;
+    unit_cost: string | null;
+    taxable: boolean;
+    charged_at: string;
+    status: ChargeStatus;
+    autotask_target: 'contract' | 'ticket' | null;
+    autotask_contract_id: number | null;
+    autotask_ticket_number: string | null;
+    autotask_charge_id: number | null;
+    autotask_error: string | null;
+    posted_at: string | null;
+    total: string;
+};
+
+export type Sale = {
+    id: number;
+    item_id: number | null;
+    item_name: string;
+    customer_id: number | null;
+    customer?: Pick<Customer, 'id' | 'name' | 'source'> | null;
+    quantity: number;
+    sold_at: string;
+    seller_price: string;
+    bought_tax_exempt: boolean;
+    markup_percent: string;
+    tax_percent: string;
+    unit_invoice_price: string;
+    unit_customer_total: string;
+    invoice_taxable: boolean;
+    total_invoice: string;
+    total_customer: string;
+    total_profit: string;
+    notes: string | null;
+    charge?: Charge | null;
+};
+
+export type SmartThingsStatus = {
+    connected: boolean;
+    expires_at: string | null;
+    last_sync: string | null;
+    homes: string[];
+    linked: number;
+    last_error: string | null;
+    notSeenDays: number;
 };

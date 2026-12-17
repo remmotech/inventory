@@ -1,12 +1,8 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Plus, Radar, Search } from 'lucide-react';
+import { Archive, Plus, Radar, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LevelBadge, levelLabel } from '@/components/inventory/badges';
-import {
-    BatteryBar,
-    daysText,
-    formatDate,
-} from '@/components/inventory/battery';
+import { BatteryBar, formatDate } from '@/components/inventory/battery';
 import {
     EmptyState,
     PageHeader,
@@ -16,12 +12,20 @@ import {
     th,
 } from '@/components/inventory/page';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
+import {
+    BatterySourceTag,
+    batteryText,
+    LastSeenTag,
+    PlacementTag,
+    SmartThingsStatusBar,
+    syncedLevelText,
+} from '@/components/inventory/tracker-bits';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import type { BatteryLevel, Tracker } from '@/types';
+import type { BatteryLevel, SmartThingsStatus, Tracker } from '@/types';
 
-type Filters = { search?: string; level?: string };
+type Filters = { search?: string; level?: string; archived?: string };
 
 const levels: (BatteryLevel | '')[] = [
     '',
@@ -34,10 +38,15 @@ const levels: (BatteryLevel | '')[] = [
 export default function TrackersIndex({
     trackers,
     filters,
+    smartthings,
+    archivedCount,
 }: {
     trackers: Tracker[];
     filters: Filters;
+    smartthings: SmartThingsStatus;
+    archivedCount: number;
 }) {
+    const showingArchived = !!filters.archived;
     const [search, setSearch] = useState(filters.search ?? '');
     const first = useRef(true);
 
@@ -71,15 +80,25 @@ export default function TrackersIndex({
             <PageShell>
                 <PageHeader
                     title="Trackers"
-                    description="Smart tracker batteries, counted down from the day you opened them."
+                    description={
+                        showingArchived
+                            ? 'Archived trackers — hidden from the list, dashboard and alerts.'
+                            : 'Battery from the tag’s own reading where SmartThings has one, otherwise counted from the day you opened it.'
+                    }
                     actions={
-                        <Button asChild>
-                            <Link href="/trackers/create">
-                                <Plus /> Add tracker
-                            </Link>
-                        </Button>
+                        <>
+                            <Button asChild>
+                                <Link href="/trackers/create">
+                                    <Plus /> Add tracker
+                                </Link>
+                            </Button>
+                        </>
                     }
                 />
+
+                {!showingArchived && (
+                    <SmartThingsStatusBar status={smartthings} />
+                )}
 
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="relative w-full flex-1 sm:w-auto sm:min-w-56">
@@ -108,6 +127,17 @@ export default function TrackersIndex({
                             </button>
                         ))}
                     </div>
+                    {(archivedCount > 0 || showingArchived) && (
+                        <Button
+                            variant={showingArchived ? 'default' : 'outline'}
+                            size="sm"
+                            onClick={() =>
+                                apply({ archived: showingArchived ? '' : '1' })
+                            }
+                        >
+                            <Archive /> Archived ({archivedCount})
+                        </Button>
+                    )}
                 </div>
 
                 <Panel>
@@ -145,24 +175,37 @@ export default function TrackersIndex({
                                                 <p className="truncate font-medium">
                                                     {t.label}
                                                 </p>
-                                                <p className="truncate text-xs text-muted-foreground">
-                                                    {t.item?.name ??
-                                                        'Not attached'}{' '}
-                                                    · opened{' '}
-                                                    {formatDate(
-                                                        t.battery_opened_at,
+                                                {t.smartthings_label &&
+                                                    t.smartthings_label !==
+                                                        t.label && (
+                                                        <p className="truncate text-xs text-muted-foreground">
+                                                            “
+                                                            {
+                                                                t.smartthings_label
+                                                            }
+                                                            ” in SmartThings
+                                                        </p>
                                                     )}
-                                                </p>
                                             </Link>
                                             <LevelBadge
                                                 level={t.battery_level}
+                                            />
+                                        </div>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            <PlacementTag tracker={t} />
+                                            <BatterySourceTag tracker={t} />
+                                            <LastSeenTag
+                                                tracker={t}
+                                                notSeenDays={
+                                                    smartthings.notSeenDays
+                                                }
                                             />
                                         </div>
                                         <div className="flex items-center gap-3">
                                             <div className="flex-1">
                                                 <BatteryBar tracker={t} />
                                                 <p className="mt-1 text-xs text-muted-foreground">
-                                                    {daysText(t.days_left)}
+                                                    {batteryText(t)}
                                                 </p>
                                             </div>
                                             <ReplaceBatteryDialog tracker={t} />
@@ -175,10 +218,8 @@ export default function TrackersIndex({
                                     <thead className="border-b bg-muted/40">
                                         <tr>
                                             <th className={th}>Tracker</th>
-                                            <th className={th}>Attached to</th>
-                                            <th className={th}>
-                                                Battery opened
-                                            </th>
+                                            <th className={th}>Where</th>
+                                            <th className={th}>Battery info</th>
                                             <th className={`${th} w-48`}>
                                                 Battery life
                                             </th>
@@ -207,31 +248,38 @@ export default function TrackersIndex({
                                                         {t.identifier
                                                             ? ` · ${t.identifier}`
                                                             : ''}
+                                                        {t.smartthings_label &&
+                                                        t.smartthings_label !==
+                                                            t.label
+                                                            ? ` · “${t.smartthings_label}” in SmartThings`
+                                                            : ''}
                                                     </p>
                                                 </td>
                                                 <td className={td}>
-                                                    {t.item ? (
-                                                        <Link
-                                                            href={`/items/${t.item.id}`}
-                                                            className="hover:underline"
-                                                        >
-                                                            {t.item.name}
-                                                        </Link>
-                                                    ) : (
-                                                        <span className="text-muted-foreground">
-                                                            —
-                                                        </span>
-                                                    )}
+                                                    <PlacementTag tracker={t} />
                                                 </td>
-                                                <td
-                                                    className={`${td} whitespace-nowrap`}
-                                                >
-                                                    {formatDate(
-                                                        t.battery_opened_at,
-                                                    )}
-                                                    <p className="text-xs text-muted-foreground">
-                                                        {t.battery_type}
-                                                    </p>
+                                                <td className={td}>
+                                                    <div className="flex flex-col items-start gap-1">
+                                                        <BatterySourceTag
+                                                            tracker={t}
+                                                        />
+                                                        <LastSeenTag
+                                                            tracker={t}
+                                                            notSeenDays={
+                                                                smartthings.notSeenDays
+                                                            }
+                                                        />
+                                                    </div>
+                                                    {t.battery_source ===
+                                                        'synced' &&
+                                                        t.battery_opened_at && (
+                                                            <p className="mt-1 text-xs text-muted-foreground">
+                                                                Opened{' '}
+                                                                {formatDate(
+                                                                    t.battery_opened_at,
+                                                                )}
+                                                            </p>
+                                                        )}
                                                 </td>
                                                 <td className={td}>
                                                     <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -241,9 +289,14 @@ export default function TrackersIndex({
                                                             }
                                                         />
                                                         <span className="text-xs text-muted-foreground">
-                                                            {daysText(
-                                                                t.days_left,
-                                                            )}
+                                                            {t.battery_source ===
+                                                            'synced'
+                                                                ? syncedLevelText(
+                                                                      t.synced_battery_level,
+                                                                  )
+                                                                : batteryText(
+                                                                      t,
+                                                                  )}
                                                         </span>
                                                     </div>
                                                     <BatteryBar tracker={t} />

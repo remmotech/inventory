@@ -4,7 +4,12 @@ namespace App\Services;
 
 use App\Models\Category;
 use App\Models\Item;
+use App\Models\ItemBarcode;
+use App\Support\Barcode;
+use App\Support\ProductName;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -31,26 +36,39 @@ class ProductLookup
      * @return array{
      *     code: string,
      *     type: 'barcode'|'url'|'text',
-     *     existing: array{id: int, name: string, quantity: int, url: string}|null,
+     *     existing: array{id: int, name: string, type: string, quantity: int, url: string}|null,
      *     found: bool,
      *     source: string|null,
-     *     product: array{name: ?string, brand: ?string, model_number: ?string, description: ?string, image_url: ?string, category: ?string, category_id: ?int, link: ?string},
+     *     product: array{name: ?string, full_name: ?string, brand: ?string, model_number: ?string, description: ?string, image_url: ?string, image_urls: array<int, string>, category: ?string, category_id: ?int, link: ?string},
      *     message: string|null
      * }
      */
-    public function lookup(string $code): array
+    public function lookup(string $code, bool $fresh = false, ?int $ignoreItemId = null): array
     {
         $code = $this->normalize($code);
         $type = $this->typeOf($code);
 
+        // "Refresh info" on an item: ask the online sources again, and don't
+        // report the item being edited as "already in your inventory".
+        if ($fresh) {
+            Cache::forget($this->cacheKey($code));
+        }
+
+        $existing = $this->findExisting($code);
+
+        if ($existing && $existing['id'] === $ignoreItemId) {
+            $existing = null;
+        }
+
         $result = [
             'code' => $code,
             'type' => $type,
-            'existing' => $this->findExisting($code),
+            'existing' => $existing,
             'found' => false,
             'source' => null,
             'product' => $this->emptyProduct(),
             'message' => null,
+            'limits' => [],
         ];
 
         if ($result['existing']) {
@@ -66,9 +84,10 @@ class ProductLookup
         if ($online && ($online['found'] ?? false)) {
             $result['found'] = true;
             $result['source'] = $online['source'];
-            $result['product'] = array_merge($this->emptyProduct(), $online['product']);
+            $result['product'] = $this->withShortName(array_merge($this->emptyProduct(), $online['product']));
         } elseif ($online && isset($online['message'])) {
             $result['message'] = $online['message'];
+            $result['limits'] = $online['limits'] ?? [];
         }
 
         if ($type === 'text' && $code !== '') {
@@ -95,7 +114,7 @@ class ProductLookup
             return null;
         }
 
-        $product = array_merge($this->emptyProduct(), $hit['product']);
+        $product = $this->withShortName(array_merge($this->emptyProduct(), $hit['product']));
         $product['category_id'] = $this->matchCategory($product['category']);
 
         return ['source' => $hit['source'], 'product' => $product];
@@ -129,7 +148,7 @@ class ProductLookup
     }
 
     /**
-     * @return array{id: int, name: string, quantity: int, url: string}|null
+     * @return array{id: int, name: string, type: string, quantity: int, url: string}|null
      */
     private function findExisting(string $code): ?array
     {
@@ -137,12 +156,16 @@ class ProductLookup
         if (preg_match('#/items/(\d+)/?$#', $code, $m)) {
             $item = Item::find((int) $m[1]);
         } else {
-            $item = Item::where('barcode', $code)->orWhere('sku', $code)->first();
+            // 766623561792 (UPC-A) and 0766623561792 (EAN-13) are the same barcode.
+            $variants = Barcode::variants($code);
+            $item = Item::whereIn('barcode', $variants)->orWhere('sku', $code)->first()
+                ?? ItemBarcode::whereIn('code', $variants)->first()?->item;
         }
 
         return $item ? [
             'id' => $item->id,
             'name' => $item->name,
+            'type' => $item->type,
             'quantity' => $item->quantity,
             'url' => "/items/{$item->id}",
         ] : null;
@@ -178,13 +201,20 @@ class ProductLookup
     /** @return array<string, mixed> */
     private function lookupBarcode(string $code): array
     {
-        $limitHit = false;
+        $limits = [];
 
-        foreach (['upcItemDb', 'openFoodFacts', 'openProductsFacts'] as $provider) {
+        foreach (['upcItemDb' => 'UPCitemdb', 'openFoodFacts' => 'Open Food Facts', 'openProductsFacts' => 'Open Products Facts'] as $provider => $label) {
             try {
+                // Still blocked from an earlier "too many requests"? Don't call again:
+                // UPCitemdb pushes the reset time further out if you keep calling.
+                if ($blocked = Cache::get($this->limitKey($label))) {
+                    throw LookupLimitReached::fromArray($blocked);
+                }
+
                 $found = $this->{$provider}($code);
-            } catch (LookupLimitReached) {
-                $limitHit = true;
+            } catch (LookupLimitReached $e) {
+                $this->rememberLimit($e);
+                $limits[] = $e->toArray();
 
                 continue;
             } catch (Throwable $e) {
@@ -198,13 +228,75 @@ class ProductLookup
             }
         }
 
+        if ($limits) {
+            $checked = count($limits) < 3 ? " The other sources were checked and didn't have this code." : '';
+
+            return [
+                'found' => false,
+                'temporary' => true,
+                'limits' => $limits,
+                'message' => implode(' ', array_column($limits, 'message')).$checked.' You can fill in the details yourself meanwhile.',
+            ];
+        }
+
         return [
             'found' => false,
-            'temporary' => $limitHit,
-            'message' => $limitHit
-                ? 'The free daily lookup limit was reached. Fill in the details yourself, or try again tomorrow.'
-                : 'No details found online for this code. Fill them in yourself.',
+            'message' => 'No details found online for this code. Fill them in yourself.',
         ];
+    }
+
+    private function limitKey(string $source): string
+    {
+        return 'lookup-limit:'.Str::slug($source);
+    }
+
+    /** Remember a limit until it resets, so scans skip that service meanwhile. */
+    private function rememberLimit(LookupLimitReached $e): void
+    {
+        if (Cache::has($this->limitKey($e->source))) {
+            return;
+        }
+
+        $until = $e->retryAt ?? match ($e->reason) {
+            LookupLimitReached::DAILY => now()->addHour(), // unknown reset time: check again in an hour
+            default => now()->addMinute(),
+        };
+
+        if ($until->isFuture()) {
+            Cache::put($this->limitKey($e->source), $e->toArray(), $until);
+        }
+    }
+
+    /** Reset time from X-RateLimit-Reset (unix time) or Retry-After (seconds or a date). */
+    private function retryAt(Response $response): ?CarbonImmutable
+    {
+        $reset = $response->header('X-RateLimit-Reset');
+
+        if (is_numeric($reset) && (int) $reset > 0) {
+            $at = (int) $reset > 1_000_000_000
+                ? CarbonImmutable::createFromTimestamp((int) $reset)
+                : CarbonImmutable::now()->addSeconds((int) $reset);
+
+            return $at->isFuture() && $at->lt(now()->addDays(2)) ? $at : null;
+        }
+
+        $after = $response->header('Retry-After');
+
+        if (is_numeric($after)) {
+            return CarbonImmutable::now()->addSeconds(max(1, (int) $after));
+        }
+
+        if ($after !== '') {
+            try {
+                $at = CarbonImmutable::parse($after);
+
+                return $at->isFuture() ? $at : null;
+            } catch (Throwable) {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     /** @return array{source: string, product: array<string, mixed>}|null */
@@ -220,7 +312,13 @@ class ProductLookup
             ->get($endpoint, ['upc' => $code]);
 
         if ($response->status() === 429) {
-            throw new LookupLimitReached;
+            // UPCitemdb: {"code":"EXCEED_LIMIT"} = daily limit, {"code":"TOO_FAST"} = burst limit.
+            $error = (string) ($response->json('code') ?? '');
+            $reason = $error === 'TOO_FAST' ? LookupLimitReached::BURST : LookupLimitReached::DAILY;
+            $retryAt = $this->retryAt($response)
+                ?? ($reason === LookupLimitReached::BURST ? CarbonImmutable::now()->addMinute() : null);
+
+            throw new LookupLimitReached('UPCitemdb', $reason, $retryAt, $error ?: null);
         }
 
         $item = $response->successful() ? ($response->json('items.0') ?? null) : null;
@@ -236,7 +334,7 @@ class ProductLookup
                 'brand' => $this->clean($item['brand'] ?? null),
                 'model_number' => $this->clean($item['model'] ?? null),
                 'description' => $this->clean($item['description'] ?? null, 2000),
-                'image_url' => $this->firstHttpsImage($item['images'] ?? []),
+                'image_urls' => $this->httpsImages($item['images'] ?? []),
                 'category' => $this->lastCategory($item['category'] ?? null, '>'),
                 'link' => null,
             ],
@@ -262,8 +360,15 @@ class ProductLookup
             'fields' => 'product_name,generic_name,brands,quantity,categories,image_front_url,image_url',
         ]);
 
-        if ($response->status() === 429) {
-            throw new LookupLimitReached;
+        // Open Food Facts limits per minute (429), and answers 503 when overloaded.
+        if (in_array($response->status(), [429, 503], true)) {
+            throw new LookupLimitReached(
+                $label,
+                $response->status() === 429 ? LookupLimitReached::BURST : LookupLimitReached::BUSY,
+                $this->retryAt($response) ?? CarbonImmutable::now()->addMinute(),
+                null,
+                $response->status(),
+            );
         }
 
         $p = $response->successful() && (int) $response->json('status') === 1 ? $response->json('product') : null;
@@ -281,7 +386,7 @@ class ProductLookup
                 'brand' => $this->clean(Str::before($p['brands'] ?? '', ',') ?: null),
                 'model_number' => null,
                 'description' => $this->clean($p['generic_name'] ?? null, 2000),
-                'image_url' => $this->firstHttpsImage([$p['image_front_url'] ?? null, $p['image_url'] ?? null]),
+                'image_urls' => $this->httpsImages([$p['image_front_url'] ?? null, $p['image_url'] ?? null]),
                 'category' => $this->lastCategory($p['categories'] ?? null, ','),
                 'link' => "{$base}/product/{$code}",
             ],
@@ -330,7 +435,7 @@ class ProductLookup
                 'brand' => $this->clean($meta('og:site_name') ?? $meta('product:brand')),
                 'model_number' => null,
                 'description' => $this->clean($meta('og:description') ?? $meta('description'), 2000),
-                'image_url' => $image && str_starts_with($image, 'https://') ? $image : null,
+                'image_urls' => $this->httpsImages([$image]),
                 'category' => null,
                 'link' => $url,
             ],
@@ -444,16 +549,27 @@ class ProductLookup
             : null;
     }
 
-    /** @param  array<int, mixed>  $images */
-    private function firstHttpsImage(array $images): ?string
+    /**
+     * Up to 5 distinct https image links.
+     *
+     * @param  array<int, mixed>  $images
+     * @return array<int, string>
+     */
+    private function httpsImages(array $images): array
     {
+        $out = [];
+
         foreach ($images as $img) {
-            if (is_string($img) && str_starts_with($img, 'https://')) {
-                return $img;
+            if (is_string($img) && str_starts_with($img, 'https://') && ! in_array($img, $out, true)) {
+                $out[] = $img;
+            }
+
+            if (count($out) >= 5) {
+                break;
             }
         }
 
-        return null;
+        return $out;
     }
 
     private function lastCategory(?string $path, string $separator): ?string
@@ -467,6 +583,36 @@ class ProductLookup
 
         // Open Food Facts tags look like "en:snacks".
         return $last ? $this->clean(Str::after($last, ':')) : null;
+    }
+
+    /**
+     * Online titles are often 20+ words of keywords. Keep a short name and the full one.
+     *
+     * @param  array<string, mixed>  $product
+     * @return array<string, mixed>
+     */
+    private function withShortName(array $product): array
+    {
+        $full = $product['name'] ?? null;
+        $short = ProductName::shorten($full, $product['brand'] ?? null);
+
+        $product['full_name'] = $full;
+        $product['name'] = $short ?? $full;
+
+        // Older cached results have a single image_url; newer ones a list.
+        $urls = $product['image_urls'] ?? [];
+        if ($urls === [] && ! empty($product['image_url'])) {
+            $urls = [$product['image_url']];
+        }
+        $product['image_urls'] = array_values($urls);
+        $product['image_url'] = $urls[0] ?? null;
+
+        // Nothing else describes it? Keep the full title in the notes so no detail is lost.
+        if (empty($product['description']) && $full && $short !== $full) {
+            $product['description'] = $full;
+        }
+
+        return $product;
     }
 
     /** Find one of your categories whose name matches the suggested one. */
@@ -503,8 +649,8 @@ class ProductLookup
     private function emptyProduct(): array
     {
         return [
-            'name' => null, 'brand' => null, 'model_number' => null, 'description' => null,
-            'image_url' => null, 'category' => null, 'category_id' => null, 'link' => null,
+            'name' => null, 'full_name' => null, 'brand' => null, 'model_number' => null, 'description' => null,
+            'image_url' => null, 'image_urls' => [], 'category' => null, 'category_id' => null, 'link' => null,
         ];
     }
 }

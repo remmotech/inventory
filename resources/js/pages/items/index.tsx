@@ -26,6 +26,7 @@ import {
 } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ItemTypeBadge, itemTypes } from '@/components/inventory/item-type';
 import type { Category, Item, Option, Paginated } from '@/types';
 
 type Filters = {
@@ -33,6 +34,7 @@ type Filters = {
     category?: string;
     location?: string;
     status?: string;
+    type?: string;
     low?: string;
 };
 
@@ -154,6 +156,19 @@ export default function ItemsIndex({
                             </option>
                         ))}
                     </NativeSelect>
+                    <NativeSelect
+                        className="w-auto"
+                        value={filters.type ?? ''}
+                        onChange={(e) => apply({ type: e.target.value })}
+                        aria-label="Type"
+                    >
+                        <option value="">Any type</option>
+                        {itemTypes.map((t) => (
+                            <option key={t.value} value={t.value}>
+                                {t.label}
+                            </option>
+                        ))}
+                    </NativeSelect>
                     <Button
                         variant={filters.low ? 'default' : 'outline'}
                         onClick={() => apply({ low: filters.low ? '' : '1' })}
@@ -232,7 +247,13 @@ export default function ItemsIndex({
                                                         item.sku ||
                                                         '—'}
                                                 </p>
-                                                <div className="mt-1 flex items-center gap-1.5">
+                                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                                    {item.type !==
+                                                        'internal' && (
+                                                        <ItemTypeBadge
+                                                            type={item.type}
+                                                        />
+                                                    )}
                                                     <StatusBadge
                                                         status={item.status}
                                                     />
@@ -347,9 +368,17 @@ export default function ItemsIndex({
                                                     </span>
                                                 </td>
                                                 <td className={td}>
-                                                    <StatusBadge
-                                                        status={item.status}
-                                                    />
+                                                    <div className="flex flex-wrap gap-1.5">
+                                                        <StatusBadge
+                                                            status={item.status}
+                                                        />
+                                                        {item.type !==
+                                                            'internal' && (
+                                                            <ItemTypeBadge
+                                                                type={item.type}
+                                                            />
+                                                        )}
+                                                    </div>
                                                 </td>
                                             </tr>
                                         ))}

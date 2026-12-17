@@ -1,0 +1,150 @@
+name: Android APK
+
+# Builds the Android app (a shell that loads the inventory server) and
+# attaches the APK to a GitHub Release.
+#
+# Run it from GitHub → Actions → "Android APK" → Run workflow, or push a tag
+# like android-v1.0.3.
+#
+# Signing (so new APKs install over old ones) needs these repository secrets:
+#   ANDROID_KEYSTORE_BASE64  base64 of the .jks keystore
+#   ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+# Without them it makes a test build with a throwaway key.
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: 'Server address the app opens (e.g. https://inventory.example.com). Empty = variable ANDROID_SERVER_URL or the file android/server-url.'
+        required: false
+      version_name:
+        description: 'Version shown to people (e.g. 1.0.3). Empty = 1.0.<build number>.'
+        required: false
+  push:
+    tags:
+      - 'android-v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Workflow input, else repository variable ANDROID_SERVER_URL, else the file android/server-url.
+      SERVER_URL: ${{ inputs.server_url || vars.ANDROID_SERVER_URL }}
+      # versionCode must always go up: use the run number.
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      ANDROID_VERSION_NAME: ${{ inputs.version_name || (startsWith(github.ref_name, 'android-v') && format('{0}', github.ref_name) || format('1.0.{0}', github.run_number)) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the server address
+        run: |
+          if [ -z "$SERVER_URL" ] && [ -f android/server-url ]; then
+            SERVER_URL=$(head -n1 android/server-url | tr -d '[:space:]')
+            echo "SERVER_URL=$SERVER_URL" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$SERVER_URL" ]; then
+            echo "::error::No server address. Enter one when running the workflow, or set the repository variable ANDROID_SERVER_URL."
+            exit 1
+          fi
+          case "$SERVER_URL" in
+            https://*) ;;
+            *) echo "::error::The server address must start with https:// ($SERVER_URL)"; exit 1 ;;
+          esac
+          # android-v1.2.3 → 1.2.3
+          echo "ANDROID_VERSION_NAME=${ANDROID_VERSION_NAME#android-v}" >> "$GITHUB_ENV"
+          echo "App opens: $SERVER_URL"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Point the app at the server
+        run: CAP_SERVER_URL="$SERVER_URL" npx cap sync android
+
+      - name: Signing key
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            {
+              echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            } >> "$GITHUB_ENV"
+            echo "kind=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No signing key secrets — making a TEST build with a throwaway key. It installs fine, but later APKs won't install over it."
+            PASS="test-$(openssl rand -hex 12)"
+            keytool -genkeypair -keystore "$KS" -storepass "$PASS" -keypass "$PASS" -alias test \
+              -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Remmo Inventory test build" >/dev/null
+            {
+              echo "ANDROID_KEYSTORE_PASSWORD=$PASS"
+              echo "ANDROID_KEY_ALIAS=test"
+              echo "ANDROID_KEY_PASSWORD=$PASS"
+            } >> "$GITHUB_ENV"
+            echo "kind=test" >> "$GITHUB_OUTPUT"
+          fi
+          echo "ANDROID_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Name the APK
+        id: apk
+        run: |
+          SUFFIX=$([ "${{ steps.signing.outputs.kind }}" = "test" ] && echo "-test" || echo "")
+          NAME="remmo-inventory-${ANDROID_VERSION_NAME}${SUFFIX}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$NAME"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$NAME" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.name }}
+          retention-days: 30
+
+      - name: Publish a GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.apk.outputs.name }}
+          SHA: ${{ steps.apk.outputs.sha256 }}
+          KIND: ${{ steps.signing.outputs.kind }}
+        run: |
+          TAG="android-${ANDROID_VERSION_NAME}-build${ANDROID_VERSION_CODE}"
+          NOTES="Remmo Inventory for Android ${ANDROID_VERSION_NAME} (build ${ANDROID_VERSION_CODE})
+          Opens: ${SERVER_URL}
+          SHA-256: ${SHA}"
+          if [ "$KIND" = "test" ]; then
+            NOTES="${NOTES}
+
+          TEST BUILD (throwaway signing key): later versions won't install over it."
+          fi
+          gh release create "$TAG" "$NAME" --title "Android ${ANDROID_VERSION_NAME} (build ${ANDROID_VERSION_CODE})" \
+            --notes "$NOTES" --target "$GITHUB_SHA" $([ "$KIND" = "test" ] && echo "--prerelease")
+          echo "### APK ready: [$NAME](https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG)" >> "$GITHUB_STEP_SUMMARY"
+          echo "On the server: \`php artisan android:publish --release=$TAG\`" >> "$GITHUB_STEP_SUMMARY"

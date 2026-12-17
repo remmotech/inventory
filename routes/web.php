@@ -1,15 +1,25 @@
 <?php
 
+use App\Http\Controllers\AndroidAppController;
+use App\Http\Controllers\AutotaskController;
 use App\Http\Controllers\CategoryController;
+use App\Http\Controllers\ChargeController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\RentalController;
+use App\Http\Controllers\SaleController;
 use App\Http\Controllers\ScanController;
 use App\Http\Controllers\TrackerController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/dashboard')->name('home');
+
+// Android app updates: the app checks this (logged in or not) and downloads the APK.
+Route::get('app/android/latest', [AndroidAppController::class, 'latest'])->middleware('throttle:60,1')->name('android.latest');
+Route::get('app/android/download', [AndroidAppController::class, 'download'])->middleware('throttle:20,1')->name('android.download');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
@@ -17,12 +27,38 @@ Route::middleware(['auth'])->group(function () {
     Route::get('scan', [ScanController::class, 'index'])->name('scan');
     Route::get('scan/lookup', [ScanController::class, 'lookup'])->middleware('throttle:60,1')->name('scan.lookup');
 
+    Route::get('items/similar', [ItemController::class, 'similar'])->middleware('throttle:60,1')->name('items.similar');
     Route::resource('items', ItemController::class);
+    Route::post('items/{item}/add-stock', [ItemController::class, 'addStock'])->name('items.add-stock');
+    Route::post('items/{item}/merge', [ItemController::class, 'merge'])->name('items.merge');
+    Route::delete('items/{item}/barcodes/{barcode}', [ItemController::class, 'removeBarcode'])->name('items.barcodes.destroy');
     Route::post('items/{item}/adjust', [ItemController::class, 'adjust'])->name('items.adjust');
 
     Route::resource('locations', LocationController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);
 
+    Route::resource('rentals', RentalController::class)->except(['show']);
+    Route::post('rentals/{rental}/return', [RentalController::class, 'markReturned'])->name('rentals.return');
+    Route::post('rentals/{rental}/reopen', [RentalController::class, 'reopen'])->name('rentals.reopen');
+
+    Route::resource('customers', CustomerController::class);
+    Route::get('customers/{customer}/charges/create', [ChargeController::class, 'create'])->name('charges.create');
+    Route::post('customers/{customer}/charges', [ChargeController::class, 'store'])->name('charges.store');
+    Route::post('charges/{charge}/retry', [ChargeController::class, 'retry'])->name('charges.retry');
+    Route::delete('charges/{charge}', [ChargeController::class, 'destroy'])->name('charges.destroy');
+
+    Route::resource('sales', SaleController::class)->only(['index', 'create', 'store', 'destroy']);
+
+    Route::get('settings/android', [AndroidAppController::class, 'settings'])->name('android.settings');
+    Route::get('settings/autotask', [AutotaskController::class, 'setup'])->name('autotask.setup');
+    Route::post('settings/autotask/test', [AutotaskController::class, 'test'])->middleware('throttle:10,1')->name('autotask.test');
+    Route::post('autotask/sync', [AutotaskController::class, 'sync'])->middleware('throttle:6,1')->name('autotask.sync');
+    Route::get('autotask/customers/{customer}/contracts', [AutotaskController::class, 'contracts'])->middleware('throttle:30,1')->name('autotask.contracts');
+
+    Route::post('trackers/smartthings/sync', [TrackerController::class, 'syncSmartThings'])->middleware('throttle:10,1')->name('trackers.smartthings');
+    Route::delete('trackers/smartthings', [TrackerController::class, 'disconnectSmartThings'])->name('trackers.smartthings.disconnect');
+    Route::post('trackers/{tracker}/archive', [TrackerController::class, 'archive'])->name('trackers.archive');
+    Route::post('trackers/{tracker}/restore', [TrackerController::class, 'restore'])->name('trackers.restore');
     Route::resource('trackers', TrackerController::class);
     Route::post('trackers/{tracker}/battery', [TrackerController::class, 'replaceBattery'])->name('trackers.battery');
 

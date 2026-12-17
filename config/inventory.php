@@ -16,4 +16,40 @@ return [
         // Never let a scanned QR link make the server fetch addresses on your own network.
         'block_private_networks' => true,
     ],
+
+    'rentals' => [
+        // Alert this many days before a rental is due back (0 = only on the day).
+        'warn_days_before' => (int) env('INVENTORY_RENTAL_WARN_DAYS', 2),
+
+        // Once a rental is late, remind again every N days until it's returned.
+        'repeat_overdue_days' => (int) env('INVENTORY_RENTAL_REPEAT_DAYS', 1),
+
+        // When billing a rental, the charge starts as taxable (changeable per charge).
+        'taxable' => (bool) env('INVENTORY_RENTAL_TAXABLE', true),
+    ],
+
+    'sales' => [
+        // Selling calculator defaults (changeable per sale).
+        'markup_percent' => (float) env('INVENTORY_MARKUP_PERCENT', 13),
+        'tax_percent' => (float) env('INVENTORY_SALES_TAX_PERCENT', 8.875),
+    ],
+
+    'trackers' => [
+        // A battery reading synced from the tag counts for this many days;
+        // after that the app goes back to its estimate from the opened date.
+        'synced_valid_days' => (int) env('INVENTORY_TRACKER_SYNC_VALID_DAYS', 60),
+
+        // Warn when no phone has seen a synced tag for this many days (0 = off).
+        'not_seen_days' => (int) env('INVENTORY_TRACKER_NOT_SEEN_DAYS', 30),
+
+        // Coin cells drop fast at the end: once a tag reports Low / Very low,
+        // expect it to run out this many days after that reading.
+        'days_left_when_low' => (int) env('INVENTORY_TRACKER_DAYS_LEFT_LOW', 30),
+        'days_left_when_very_low' => (int) env('INVENTORY_TRACKER_DAYS_LEFT_VERY_LOW', 7),
+    ],
+
+    'android' => [
+        // Where the "Android APK" workflow publishes releases (for php artisan android:publish).
+        'github_repo' => env('ANDROID_GITHUB_REPO', 'remmotech/inventory'),
+    ],
 ];
