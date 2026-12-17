@@ -76,17 +76,14 @@ class AppRelease
     /**
      * Download an APK from a GitHub Release (made by the "Android APK" workflow) via the GitHub API.
      * Tag format: android-1.0.5-build12 → version 1.0.5, build 12.
-     * Needs a token that can read the repo: GITHUB_TOKEN (set automatically in Codespaces) or ANDROID_GITHUB_TOKEN.
+     * Public repos need no token; private ones need GITHUB_TOKEN (set in Codespaces) or ANDROID_GITHUB_TOKEN.
      *
      * @return array{file: string, version_code: int, version_name: string, test: bool, release: string}
      */
     public function downloadFromGitHub(?string $tag, string $repo, ?string $token): array
     {
-        if (! $token) {
-            throw new RuntimeException('No GitHub token. Set ANDROID_GITHUB_TOKEN in .env (a token that can read the repository’s releases), or download the APK and run: php artisan android:publish path/to/app.apk --build=N');
-        }
-
-        $api = Http::withToken($token)
+        // Public repositories need no token; private ones do.
+        $api = Http::when($token, fn ($http) => $http->withToken((string) $token))
             ->withHeaders(['X-GitHub-Api-Version' => '2022-11-28'])
             ->acceptJson()
             ->timeout(60)
@@ -95,7 +92,9 @@ class AppRelease
         $res = $tag ? $api->get('releases/tags/'.rawurlencode($tag)) : $api->get('releases', ['per_page' => 30]);
 
         if ($res->status() === 404) {
-            throw new RuntimeException($tag ? "Release {$tag} not found in {$repo}." : "Repository {$repo} not found (or the token can’t read it).");
+            throw new RuntimeException($tag ? "Release {$tag} not found in {$repo}." : ($token
+                ? "Repository {$repo} not found (or the token can’t read it)."
+                : "Repository {$repo} not found. If it's private, set ANDROID_GITHUB_TOKEN in .env (a token that can read its releases)."));
         }
 
         if (! $res->successful()) {
@@ -128,8 +127,8 @@ class AppRelease
         $file = $dir.'/'.basename((string) $asset['name']);
 
         // Asset downloads redirect to a storage URL; the token isn't sent there.
-        $get = Http::withToken($token)
-            ->withHeaders(['Accept' => 'application/octet-stream', 'X-GitHub-Api-Version' => '2022-11-28'])
+        $get = Http::withHeaders(['Accept' => 'application/octet-stream', 'X-GitHub-Api-Version' => '2022-11-28'])
+            ->when($token, fn ($http) => $http->withToken((string) $token))
             ->timeout(300)
             ->get('https://api.github.com/repos/'.$repo.'/releases/assets/'.$asset['id']);
 
