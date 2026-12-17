@@ -5,6 +5,7 @@
 # own PHP-FPM pool and its own Linux user.
 #
 #   sudo DOMAIN=inventory.shiyaswebsite.com LE_EMAIL=you@example.com bash linode-setup.sh
+#   (add APP_DIR=/path/to/folder to install somewhere other than /var/www/inventory)
 #
 # Uses the PHP already on the server if it's 8.3 or newer. Otherwise it adds
 # PHP 8.4 alongside, without changing the server's default `php`.
@@ -134,6 +135,16 @@ if [ ! -f "$KEY" ]; then
 fi
 sudo -u "$APP_USER" -H bash -c "touch ~/.ssh/known_hosts; ssh-keyscan -t ed25519 github.com 2>/dev/null >> ~/.ssh/known_hosts; sort -u -o ~/.ssh/known_hosts ~/.ssh/known_hosts"
 
+if [ ! -d "$APP_DIR/.git" ] && [ -n "$(ls -A "$APP_DIR" 2>/dev/null)" ]; then
+  ASIDE="${APP_DIR%/}.before-app-$(date +%Y%m%d-%H%M%S)"
+  echo "$APP_DIR already has files in it:"; ls -A "$APP_DIR" | sed 's/^/   /'
+  read -rp "Move them to $ASIDE so the app can go here? [Y/n] " ok
+  case "${ok:-y}" in [Yy]*) ;; *) die "Stopped. Empty $APP_DIR or choose another APP_DIR." ;; esac
+  mkdir -p "$ASIDE" && shopt -s dotglob && mv "$APP_DIR"/* "$ASIDE"/ && shopt -u dotglob
+  chown "$APP_USER:$APP_USER" "$APP_DIR"
+  echo "Moved to $ASIDE"
+fi
+
 if [ ! -d "$APP_DIR/.git" ]; then
   until sudo -u "$APP_USER" -H git ls-remote "$REPO" >/dev/null 2>&1; do
     echo
@@ -207,19 +218,43 @@ if [ "$WEB" = nginx ]; then
   systemctl enable --now nginx >/dev/null
   systemctl reload nginx
 else
-  SITE=/etc/apache2/sites-available/inventory.conf
-  if [ ! -f "$SITE" ]; then
-    sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__APP_DIR__|$APP_DIR|g" "$APP_DIR/deploy/apache-inventory.conf" > "$SITE"
-  fi
   a2enmod -q proxy_fcgi setenvif rewrite headers >/dev/null
-  a2ensite -q inventory >/dev/null
-  apache2ctl configtest
+  # What the app needs inside its <VirtualHost> (PHP via its own pool, uploads, headers).
+  sed -e "s|__APP_DIR__|$APP_DIR|g" "$APP_DIR/deploy/apache-inventory-include.conf" > /etc/apache2/inventory-app.conf
+  EXISTING=$(grep -lisE "^\s*Server(Name|Alias)\s+.*\b${DOMAIN//./\\.}\b" /etc/apache2/sites-enabled/* 2>/dev/null | xargs -r -n1 readlink -f | sort -u || true)
+  if [ -n "$EXISTING" ]; then
+    echo "Your site already has Apache settings for $DOMAIN:"; echo "$EXISTING" | sed 's/^/   /'
+    echo "They'll be backed up and changed to: DocumentRoot $APP_DIR/public + the app's settings."
+    read -rp "Change them? [Y/n] " ok; case "${ok:-y}" in [Yy]*) ;; *) die "Stopped before changing Apache." ;; esac
+    STAMP=$(date +%Y%m%d-%H%M%S)
+    BACKUPS=()
+    for f in $EXISTING; do
+      cp -p "$f" "$f.bak-$STAMP"; BACKUPS+=("$f")
+      sed -i -E "s|^(\s*)DocumentRoot\s+.*|\1DocumentRoot $APP_DIR/public|I" "$f"
+      grep -q "Include /etc/apache2/inventory-app.conf" "$f" \
+        || sed -i -E "s|^(\s*)</VirtualHost>|\1    Include /etc/apache2/inventory-app.conf\n\1</VirtualHost>|I" "$f"
+    done
+    if ! apache2ctl configtest; then
+      for f in "${BACKUPS[@]}"; do cp -p "$f.bak-$STAMP" "$f"; done
+      die "Apache didn't accept the change, so the old settings were put back. Send the output above to Claude."
+    fi
+    echo "Backups: *.bak-$STAMP next to each file."
+  else
+    SITE=/etc/apache2/sites-available/inventory.conf
+    if [ ! -f "$SITE" ]; then
+      sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__APP_DIR__|$APP_DIR|g" "$APP_DIR/deploy/apache-inventory.conf" > "$SITE"
+    fi
+    a2ensite -q inventory >/dev/null
+    apache2ctl configtest
+  fi
   systemctl reload apache2
 fi
 
 # --- 8. HTTPS ---------------------------------------------------------------
 say "HTTPS certificate"
-if [ -n "$DNSIP" ] && [ "$DNSIP" = "$MYIP" ]; then
+if [ -d "/etc/letsencrypt/live/$DOMAIN" ]; then
+  echo "Already have a certificate for $DOMAIN — nothing to do."
+elif [ -n "$DNSIP" ] && [ "$DNSIP" = "$MYIP" ]; then
   if [ -n "$LE_EMAIL" ]; then EM=(-m "$LE_EMAIL"); else EM=(--register-unsafely-without-email); fi
   certbot "--$WEB" -d "$DOMAIN" --non-interactive --agree-tos --redirect "${EM[@]}" \
     || warn "Certificate failed — check DNS and run the script again."
