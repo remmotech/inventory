@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Pull the latest code and rebuild. Run on the server:  sudo bash /var/www/inventory/deploy/update.sh
+# Pull the latest code and rebuild:  sudo bash /var/www/inventory/deploy/update.sh
 set -euo pipefail
-
-APP_USER="${APP_USER:-inventory}"
-APP_DIR="${APP_DIR:-/var/www/inventory}"
-PHP_V="${PHP_V:-8.4}"
-as_app() { sudo -u "$APP_USER" -H bash -c "cd '$APP_DIR' && $*"; }
-
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo." >&2; exit 1; }
+[ -f /etc/inventory-deploy.env ] || { echo "Run deploy/linode-setup.sh first." >&2; exit 1; }
+. /etc/inventory-deploy.env
+
+# `php` = the app's PHP version (via ~/bin), also for the page build.
+as_app() { sudo -u "$APP_USER" -H bash -c "export PATH=/home/$APP_USER/bin:\$PATH; cd '$APP_DIR' && $*"; }
 
 if [ "${1:-}" != "--no-pull" ]; then
   echo "==> Getting the latest code"
@@ -15,7 +14,7 @@ if [ "${1:-}" != "--no-pull" ]; then
 fi
 
 echo "==> PHP packages"
-as_app "composer install --no-dev --optimize-autoloader --no-interaction --quiet"
+as_app "php /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --quiet"
 
 echo "==> Building the web pages"
 as_app "npm ci --no-audit --no-fund --loglevel=error && npm run build >/dev/null"
@@ -28,4 +27,4 @@ echo "==> Caches"
 as_app "php artisan optimize >/dev/null"
 
 systemctl reload "php${PHP_V}-fpm" 2>/dev/null || true
-echo "==> Updated to $(as_app 'git log --oneline -1')"
+echo "==> Up to date: $(as_app 'git log --oneline -1')"
