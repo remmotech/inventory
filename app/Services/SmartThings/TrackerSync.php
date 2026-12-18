@@ -54,13 +54,27 @@ class TrackerSync
                 ?? ($serial ? Tracker::whereNull('smartthings_device_id')->where('identifier', $serial)->first() : null);
             $isNew = $tracker === null;
 
+            // SmartThings' factory name ("Tag2(UWB)", …) says which generation the tag is.
+            $model = Tracker::smartTagModelFrom(
+                is_string($device['name'] ?? null) ? $device['name'] : null,
+                is_string($device['deviceTypeName'] ?? null) ? $device['deviceTypeName'] : null,
+                is_string($device['ocf']['modelNumber'] ?? null) ? $device['ocf']['modelNumber'] : null,
+            );
+
             $tracker ??= new Tracker([
                 'label' => $stName,
-                'model' => 'Galaxy SmartTag',
+                'model' => $model,
                 'battery_type' => 'CR2032',
-                'battery_life_days' => Tracker::SMARTTAG_LIFE_DAYS,
+                'battery_life_days' => Tracker::smartTagLifeDays($model)[0],
                 'warn_days_before' => 30,
             ]);
+
+            // A tag first synced as a plain "Galaxy SmartTag" gets its generation once it's known.
+            // A model the user picked by hand is left alone.
+            if (! $isNew && $tracker->model === Tracker::SMARTTAG && $model !== Tracker::SMARTTAG) {
+                $tracker->battery_life_days = Tracker::lifeDaysForModelChange((int) $tracker->battery_life_days, $tracker->model, $model);
+                $tracker->model = $model;
+            }
 
             $battery = $meta['battery'] ?? null;
             $seen = $meta['lastKnownConnection']['updated'] ?? null;

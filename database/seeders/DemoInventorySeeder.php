@@ -75,7 +75,7 @@ class DemoInventorySeeder extends Seeder
             ['AirTag #3', 'AirTag', 'LGT-001', 120],   // fine
             ['Tile Mate #1', 'Tile', 'AUD-002', 340],  // due soon
             ['AirTag #4', 'AirTag', 'TLS-001', 30],    // fresh
-            ['SmartTag #1', 'Galaxy SmartTag', 'BAT-V150', null], // unknown — no date yet
+            ['SmartTag #1', 'Galaxy SmartTag2', 'BAT-V150', null], // unknown — no date yet
         ];
 
         foreach ($trackers as $i => [$label, $model, $sku, $daysAgo]) {

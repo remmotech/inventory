@@ -17,12 +17,74 @@ use Illuminate\Support\Carbon;
  */
 class Tracker extends Model
 {
-    public const MODELS = ['AirTag', 'Tile', 'Galaxy SmartTag', 'Chipolo', 'Pebblebee', 'Other'];
+    public const SMARTTAG = 'Galaxy SmartTag';
+
+    public const SMARTTAG2 = 'Galaxy SmartTag2';
+
+    public const SMARTTAG3 = 'Galaxy SmartTag3';
+
+    /** "Galaxy SmartTag" on its own means "a SmartTag, generation not known" (older syncs, the original tag). */
+    public const MODELS = ['AirTag', 'Tile', self::SMARTTAG3, self::SMARTTAG2, self::SMARTTAG, 'Chipolo', 'Pebblebee', 'Other'];
 
     /** Samsung's figures for the Galaxy SmartTag2: 500 days normally, 700 in Power Saving Mode. */
     public const SMARTTAG_LIFE_DAYS = 500;
 
     public const SMARTTAG_POWER_SAVING_LIFE_DAYS = 700;
+
+    /** Samsung's figures for the Galaxy SmartTag3: 550 days normally, 790 in Power Saving Mode. */
+    public const SMARTTAG3_LIFE_DAYS = 550;
+
+    public const SMARTTAG3_POWER_SAVING_LIFE_DAYS = 790;
+
+    /**
+     * Samsung's battery life per SmartTag model: [normal, Power Saving Mode].
+     * An unknown generation keeps the SmartTag2 figures the app has always used.
+     *
+     * @return array{0: int, 1: int}|null
+     */
+    public static function smartTagLifeDays(?string $model): ?array
+    {
+        return match ($model) {
+            self::SMARTTAG3 => [self::SMARTTAG3_LIFE_DAYS, self::SMARTTAG3_POWER_SAVING_LIFE_DAYS],
+            self::SMARTTAG2, self::SMARTTAG => [self::SMARTTAG_LIFE_DAYS, self::SMARTTAG_POWER_SAVING_LIFE_DAYS],
+            default => null,
+        };
+    }
+
+    /**
+     * Which SmartTag generation a SmartThings device is, from the factory name SmartThings
+     * reports (e.g. "Tag2(UWB)") — not the label the user gave it.
+     */
+    public static function smartTagModelFrom(?string ...$names): string
+    {
+        $text = strtolower(implode(' ', array_filter($names)));
+
+        return match (true) {
+            (bool) preg_match('/(smart\s*)?tag\s*3|t59\d\d/', $text) => self::SMARTTAG3,
+            (bool) preg_match('/(smart\s*)?tag\s*2|t56\d\d/', $text) => self::SMARTTAG2,
+            default => self::SMARTTAG,
+        };
+    }
+
+    /**
+     * Battery life to use after switching SmartTag model: Samsung's figure for the same mode
+     * (normal or Power Saving) on the new model, or the current value if it was set by hand.
+     */
+    public static function lifeDaysForModelChange(int $days, ?string $from, string $to): int
+    {
+        $old = self::smartTagLifeDays($from);
+        $new = self::smartTagLifeDays($to);
+
+        if ($new === null) {
+            return $days;
+        }
+
+        if ($old !== null && ($mode = array_search($days, $old, true)) !== false) {
+            return $new[$mode];
+        }
+
+        return $days === 365 ? $new[0] : $days; // 365 = the form's generic default.
+    }
 
     public const LEVEL_OK = 'ok';
 

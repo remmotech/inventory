@@ -28,7 +28,7 @@ class SmartThingsTrackerSyncTest extends TestCase
     }
 
     /** Shape of a real /v1/devices answer (three SmartTag2s), keys trimmed. */
-    private function tag(string $id, string $label, string $serial, ?array $battery, int $seen): array
+    private function tag(string $id, string $label, string $serial, ?array $battery, int $seen, string $name = 'Tag2(UWB)'): array
     {
         $meta = ['lastKnownConnection' => ['updated' => $seen, 'nearby' => true, 'connectedDevice' => ['id' => 'phone-1']], 'searchingStatus' => 'stop'];
 
@@ -38,7 +38,7 @@ class SmartThingsTrackerSyncTest extends TestCase
 
         return [
             'deviceId' => $id,
-            'name' => 'Tag2(UWB)',
+            'name' => $name,
             'label' => $label,
             'type' => 'BLE_D2D',
             'locationId' => '6e72c1d4',
@@ -77,7 +77,7 @@ class SmartThingsTrackerSyncTest extends TestCase
 
         $white = Tracker::where('identifier', 'Y54281030610')->sole();
         $this->assertSame('white tag', $white->label);
-        $this->assertSame('Galaxy SmartTag', $white->model);
+        $this->assertSame(Tracker::SMARTTAG2, $white->model);
         $this->assertSame('LOW', $white->synced_battery_level);
         $this->assertSame('2026-11-03', $white->synced_battery_at->toDateString());
         $this->assertSame('2026-11-03', $white->last_seen_at->toDateString());
@@ -361,5 +361,66 @@ class SmartThingsTrackerSyncTest extends TestCase
         $this->assertNull($t->smartthings_device_id);
         $this->assertNull($t->synced_battery_level);
         $this->assertSame('none', $t->battery_source);
+    }
+
+    /** @param  list<array<string, mixed>>  $devices */
+    private function fakeOnly(array $devices): void
+    {
+        Http::fake([
+            'api.smartthings.com/v1/devices/*/geolocation/status' => Http::response(self::NO_POSITION),
+            'api.smartthings.com/v1/locations/*/rooms/*' => Http::response(['roomId' => 'r1', 'name' => 'Front desk']),
+            'api.smartthings.com/v1/locations/*' => Http::response(['locationId' => '6e72c1d4', 'name' => 'Remmo Office']),
+            'api.smartthings.com/v1/locations' => Http::response(['items' => []]),
+            'api.smartthings.com/v1/devices' => Http::response(['items' => $devices, '_links' => []]),
+        ]);
+    }
+
+    public function test_a_smarttag3_is_recognised_and_gets_its_longer_battery_life()
+    {
+        $this->fakeOnly([$this->tag('d3', 'Tag v3', 'RF7L9K20F8XCYB', null, 1793745115, 'Tag3(UWB)')]);
+
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN])->assertRedirect('/trackers');
+
+        $tag = Tracker::sole();
+        $this->assertSame(Tracker::SMARTTAG3, $tag->model);
+        $this->assertSame(550, $tag->battery_life_days);
+    }
+
+    public function test_a_tag_synced_before_as_plain_smarttag_is_upgraded_keeping_its_mode()
+    {
+        $normal = Tracker::forceCreate(['label' => 'a', 'model' => Tracker::SMARTTAG, 'battery_type' => 'CR2032',
+            'battery_life_days' => 500, 'warn_days_before' => 30, 'smartthings_device_id' => 'd1']);
+        $saving = Tracker::forceCreate(['label' => 'b', 'model' => Tracker::SMARTTAG, 'battery_type' => 'CR2032',
+            'battery_life_days' => 700, 'warn_days_before' => 30, 'smartthings_device_id' => 'd2']);
+        $custom = Tracker::forceCreate(['label' => 'c', 'model' => Tracker::SMARTTAG, 'battery_type' => 'CR2032',
+            'battery_life_days' => 420, 'warn_days_before' => 30, 'smartthings_device_id' => 'd3']);
+        $picked = Tracker::forceCreate(['label' => 'd', 'model' => Tracker::SMARTTAG2, 'battery_type' => 'CR2032',
+            'battery_life_days' => 500, 'warn_days_before' => 30, 'smartthings_device_id' => 'd4']);
+
+        $this->fakeOnly([
+            $this->tag('d1', 'a', 'S1', null, 1793745115, 'Tag3(UWB)'),
+            $this->tag('d2', 'b', 'S2', null, 1793745115, 'Tag3(UWB)'),
+            $this->tag('d3', 'c', 'S3', null, 1793745115, 'Tag3(UWB)'),
+            $this->tag('d4', 'd', 'S4', null, 1793745115, 'Tag3(UWB)'),
+        ]);
+
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN])->assertRedirect('/trackers');
+
+        $this->assertSame([Tracker::SMARTTAG3, 550], [$normal->fresh()->model, $normal->fresh()->battery_life_days]);
+        $this->assertSame([Tracker::SMARTTAG3, 790], [$saving->fresh()->model, $saving->fresh()->battery_life_days]);
+        $this->assertSame([Tracker::SMARTTAG3, 420], [$custom->fresh()->model, $custom->fresh()->battery_life_days]);
+        // A model the user chose by hand is not overwritten.
+        $this->assertSame([Tracker::SMARTTAG2, 500], [$picked->fresh()->model, $picked->fresh()->battery_life_days]);
+    }
+
+    public function test_smarttag_generation_is_read_from_the_factory_name()
+    {
+        $this->assertSame(Tracker::SMARTTAG3, Tracker::smartTagModelFrom('Tag3(UWB)'));
+        $this->assertSame(Tracker::SMARTTAG3, Tracker::smartTagModelFrom('Galaxy SmartTag3'));
+        $this->assertSame(Tracker::SMARTTAG3, Tracker::smartTagModelFrom(null, null, 'EI-T5900'));
+        $this->assertSame(Tracker::SMARTTAG2, Tracker::smartTagModelFrom('Tag2(UWB)'));
+        $this->assertSame(Tracker::SMARTTAG2, Tracker::smartTagModelFrom('EI-T5600'));
+        $this->assertSame(Tracker::SMARTTAG, Tracker::smartTagModelFrom('SmartTag'));
+        $this->assertSame(Tracker::SMARTTAG, Tracker::smartTagModelFrom(null));
     }
 }

@@ -20,11 +20,41 @@ const genericLifePresets = [
     { label: '2 years', days: 730 },
 ];
 
-// Samsung's figures for the Galaxy SmartTag2.
-const smartTagLifePresets = [
-    { label: 'Normal mode · 500 days', days: 500 },
-    { label: 'Power Saving Mode · 700 days', days: 700 },
-];
+// Samsung's figures per SmartTag model: [normal, Power Saving Mode].
+// A plain "Galaxy SmartTag" (generation unknown) uses the SmartTag2 figures.
+const smartTagLife: Record<string, [number, number]> = {
+    'Galaxy SmartTag3': [550, 790],
+    'Galaxy SmartTag2': [500, 700],
+    'Galaxy SmartTag': [500, 700],
+};
+
+function smartTagPresets(model: string) {
+    const life = smartTagLife[model];
+
+    return life
+        ? [
+              { label: `Normal mode · ${life[0]} days`, days: life[0] },
+              { label: `Power Saving Mode · ${life[1]} days`, days: life[1] },
+          ]
+        : null;
+}
+
+/** Same mode (normal / Power Saving) on the new model; a hand-typed value is kept. */
+function lifeForModelChange(days: string, from: string, to: string): string {
+    const next = smartTagLife[to];
+
+    if (!next) {
+        return days;
+    }
+
+    const mode = smartTagLife[from]?.indexOf(Number(days)) ?? -1;
+
+    if (mode >= 0) {
+        return String(next[mode]);
+    }
+
+    return days === '365' ? String(next[0]) : days;
+}
 
 function addDays(iso: string, days: number): string {
     const d = new Date(`${iso}T00:00:00`);
@@ -125,12 +155,13 @@ export default function TrackerForm({
                                         form.setData((d) => ({
                                             ...d,
                                             model,
-                                            // New SmartTag with the generic default → Samsung's 500 days.
+                                            // Switching SmartTag model → Samsung's figure for that model.
                                             battery_life_days:
-                                                model === 'Galaxy SmartTag' &&
-                                                d.battery_life_days === '365'
-                                                    ? '500'
-                                                    : d.battery_life_days,
+                                                lifeForModelChange(
+                                                    d.battery_life_days,
+                                                    d.model,
+                                                    model,
+                                                ),
                                         }));
                                     }}
                                 >
@@ -216,7 +247,7 @@ export default function TrackerForm({
                                 htmlFor="battery_life_days"
                                 error={form.errors.battery_life_days}
                                 hint={
-                                    form.data.model === 'Galaxy SmartTag'
+                                    smartTagPresets(form.data.model)
                                         ? 'SmartThings doesn’t say whether Power Saving Mode is on — check the tag in the SmartThings app and pick the matching one.'
                                         : undefined
                                 }
@@ -230,9 +261,9 @@ export default function TrackerForm({
                                     required
                                 />
                                 <div className="flex flex-wrap gap-1.5">
-                                    {(form.data.model === 'Galaxy SmartTag'
-                                        ? smartTagLifePresets
-                                        : genericLifePresets
+                                    {(
+                                        smartTagPresets(form.data.model) ??
+                                        genericLifePresets
                                     ).map((p) => (
                                         <button
                                             key={p.days}
