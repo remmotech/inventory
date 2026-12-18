@@ -235,10 +235,9 @@ One-time setup (free, about 10 minutes), using Google Firebase:
    Google Analytics not needed).
 2. **Add app → Android**, package name `com.remmotech.inventory` → **Register app** →
    **Download google-services.json**. Skip the remaining steps of that wizard.
-3. **For the app (GitHub):** base64-encode that file and add it as the repository secret
-   `GOOGLE_SERVICES_JSON_BASE64` (Settings → Secrets and variables → Actions):
-   - Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("google-services.json")) | Set-Clipboard`
-   - Linux/macOS: `base64 -w0 google-services.json`
+3. **For the app (GitHub):** open `google-services.json` in Notepad, copy everything, and
+   paste it as the repository secret `GOOGLE_SERVICES_JSON_BASE64` (Settings → Secrets and
+   variables → Actions). A base64-encoded copy of the file works too.
    The next APK build includes push. Without the secret, APKs build as before, without push.
 4. **For the server:** Firebase → ⚙ **Project settings → Service accounts → Generate new
    private key**. Upload that JSON file (WinSCP) to the server as
