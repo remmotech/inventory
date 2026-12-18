@@ -52,15 +52,19 @@ function installId(): string {
     }
 }
 
-/** Tell the server which app version this phone runs (Admin → App installs). Once per app start. */
-let checkedIn = false;
+/**
+ * Tell the server which app version this phone runs and that it is open (Admin → App installs).
+ * Sent when the app opens, every minute while it is on screen, and when it comes back to the front.
+ * Android pauses the app in the background, so it then shows as offline after a couple of minutes.
+ */
+let lastCheckIn = 0;
 
 async function checkIn(): Promise<void> {
-    if (checkedIn) {
+    if (Date.now() - lastCheckIn < 45_000) {
         return;
     }
 
-    checkedIn = true;
+    lastCheckIn = Date.now();
     const id = installId();
 
     if (!id) {
@@ -119,10 +123,26 @@ export function NativeAppBridge() {
 
     // Push notifications (only in app builds that include Firebase).
     useEffect(() => {
-        if (isNativeApp()) {
-            void startPush().catch(() => undefined);
-            void checkIn().catch(() => undefined);
+        if (!isNativeApp()) {
+            return;
         }
+
+        void startPush().catch(() => undefined);
+
+        const ping = () => {
+            if (document.visibilityState === 'visible') {
+                void checkIn().catch(() => undefined);
+            }
+        };
+
+        ping();
+        const timer = window.setInterval(ping, 60_000);
+        document.addEventListener('visibilitychange', ping);
+
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener('visibilitychange', ping);
+        };
     }, []);
 
     useEffect(() => {

@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, router, usePoll } from '@inertiajs/react';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ type Install = {
     build: number;
     outdated: boolean;
     active: boolean;
+    online: boolean;
     first_seen_at: string;
     last_seen_at: string;
 };
@@ -21,6 +22,7 @@ type Props = {
     activeDays: number;
     latest: { version: string | null; build: number } | null;
     summary: {
+        online: number;
         active: number;
         total: number;
         people: number;
@@ -46,6 +48,9 @@ export default function AdminInstalls({
     versions,
     installs,
 }: Props) {
+    // Keep "online now" current while this page is open.
+    usePoll(30_000, { only: ['summary', 'versions', 'installs'] });
+
     const remove = (i: Install) => {
         if (
             confirm(
@@ -62,10 +67,11 @@ export default function AdminInstalls({
             <PageShell className="max-w-3xl">
                 <PageHeader
                     title="App installs"
-                    description={`Phones with the Android app. Each one reports its version when the app is opened while logged in. “Active” = opened in the last ${activeDays} days.`}
+                    description={`Phones with the Android app. Each reports in while the app is open and logged in. “Online now” = open on screen in the last 2 minutes; “active” = opened in the last ${activeDays} days.`}
                 />
 
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                    <Stat label="Online now" value={summary.online} />
                     <Stat label="Active installs" value={summary.active} />
                     <Stat label="People using it" value={summary.people} />
                     <Stat
@@ -118,8 +124,14 @@ export default function AdminInstalls({
                                     key={i.id}
                                     className={`flex items-center gap-3 px-4 py-3 ${i.active ? '' : 'opacity-60'}`}
                                 >
-                                    <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                                    <div className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                                         <Smartphone className="size-4" />
+                                        {i.online && (
+                                            <span
+                                                className="absolute -right-0.5 -bottom-0.5 size-3 rounded-full border-2 border-background bg-emerald-500"
+                                                title="Online now"
+                                            />
+                                        )}
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate text-sm font-medium">
@@ -137,8 +149,17 @@ export default function AdminInstalls({
                                             {i.android
                                                 ? ` · Android ${i.android}`
                                                 : ''}{' '}
-                                            · last opened{' '}
-                                            {lastSeen(i.last_seen_at)}
+                                            ·{' '}
+                                            {i.online ? (
+                                                <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                                                    online now
+                                                </span>
+                                            ) : (
+                                                <>
+                                                    last opened{' '}
+                                                    {lastSeen(i.last_seen_at)}
+                                                </>
+                                            )}
                                             {i.active ? '' : ' · inactive'}
                                         </p>
                                     </div>

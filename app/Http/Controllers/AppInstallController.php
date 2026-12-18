@@ -18,6 +18,9 @@ class AppInstallController extends Controller
     /** Phones that haven't opened the app for this long count as inactive (maybe uninstalled). */
     public const ACTIVE_DAYS = 30;
 
+    /** The app checks in every minute while it's on screen; within this many minutes = online now. */
+    public const ONLINE_MINUTES = 2;
+
     public function checkin(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -49,11 +52,13 @@ class AppInstallController extends Controller
         $activeSince = now()->subDays(self::ACTIVE_DAYS);
         $installs = AppInstall::with('user:id,name')->latest('last_seen_at')->get();
         $active = $installs->filter(fn (AppInstall $i) => $i->last_seen_at->gte($activeSince));
+        $onlineSince = now()->subMinutes(self::ONLINE_MINUTES);
 
         return Inertia::render('admin/installs', [
             'activeDays' => self::ACTIVE_DAYS,
             'latest' => $latest ? ['version' => $latest['version_name'] ?? null, 'build' => (int) $latest['version_code']] : null,
             'summary' => [
+                'online' => $installs->filter(fn (AppInstall $i) => $i->last_seen_at->gte($onlineSince))->count(),
                 'active' => $active->count(),
                 'total' => $installs->count(),
                 'people' => $active->pluck('user_id')->filter()->unique()->count(),
@@ -71,6 +76,7 @@ class AppInstallController extends Controller
                 'build' => $i->app_build,
                 'outdated' => $latest !== null && $i->app_build < (int) $latest['version_code'],
                 'active' => $i->last_seen_at->gte($activeSince),
+                'online' => $i->last_seen_at->gte($onlineSince),
                 'first_seen_at' => $i->first_seen_at->toIso8601String(),
                 'last_seen_at' => $i->last_seen_at->toIso8601String(),
             ]),

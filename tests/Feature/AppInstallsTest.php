@@ -59,12 +59,17 @@ class AppInstallsTest extends TestCase
 
         $this->actingAs($admin)->get('/admin/installs')->assertOk()
             ->assertInertia(fn ($page) => $page->component('admin/installs')
+                ->where('summary.online', 2)
                 ->where('summary.active', 2)
                 ->where('summary.people', 2)
                 ->where('summary.total', 3)
                 ->has('versions', 2)
                 ->where('versions.0.version', '1.1.0')
                 ->has('installs', 3));
+
+        $this->travel(5)->minutes();
+        $this->actingAs($admin)->get('/admin/installs')
+            ->assertInertia(fn ($page) => $page->where('summary.online', 0)->where('installs.0.online', false));
 
         $this->actingAs($admin)->delete('/admin/installs/'.AppInstall::first()->id)->assertRedirect();
         $this->assertSame(2, AppInstall::count());
