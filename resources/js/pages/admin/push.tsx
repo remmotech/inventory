@@ -3,6 +3,7 @@ import { BellRing, Loader2, Send, Smartphone, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
+import { lastSeen } from '@/lib/when';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 
@@ -22,18 +23,6 @@ type Props = {
     kinds: Kind[];
     devices: Device[];
 };
-
-function ago(iso: string | null): string {
-    if (!iso) {
-        return 'never';
-    }
-
-    const days = Math.floor(
-        (Date.now() - new Date(iso).getTime()) / 86_400_000,
-    );
-
-    return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
-}
 
 export default function AdminPush({ configured, kinds, devices }: Props) {
     const settings = useForm({
@@ -229,7 +218,7 @@ export default function AdminPush({ configured, kinds, devices }: Props) {
                                         </p>
                                         <p className="truncate text-xs text-muted-foreground">
                                             {d.user ?? 'Unknown user'} · last
-                                            opened {ago(d.last_seen_at)}
+                                            opened {lastSeen(d.last_seen_at)}
                                         </p>
                                     </div>
                                     <Button

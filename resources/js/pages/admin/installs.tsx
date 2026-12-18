@@ -2,6 +2,7 @@ import { Head, router } from '@inertiajs/react';
 import { Smartphone, Trash2 } from 'lucide-react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
+import { lastSeen } from '@/lib/when';
 
 type Install = {
     id: number;
@@ -28,14 +29,6 @@ type Props = {
     versions: { version: string; build: number; count: number }[];
     installs: Install[];
 };
-
-function ago(iso: string): string {
-    const days = Math.floor(
-        (Date.now() - new Date(iso).getTime()) / 86_400_000,
-    );
-
-    return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
-}
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
     return (
@@ -144,7 +137,8 @@ export default function AdminInstalls({
                                             {i.android
                                                 ? ` · Android ${i.android}`
                                                 : ''}{' '}
-                                            · last opened {ago(i.last_seen_at)}
+                                            · last opened{' '}
+                                            {lastSeen(i.last_seen_at)}
                                             {i.active ? '' : ' · inactive'}
                                         </p>
                                     </div>
