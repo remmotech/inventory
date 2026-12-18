@@ -54,11 +54,14 @@ class TrackerSync
                 ?? ($serial ? Tracker::whereNull('smartthings_device_id')->where('identifier', $serial)->first() : null);
             $isNew = $tracker === null;
 
-            // SmartThings' factory name ("Tag2(UWB)", …) says which generation the tag is.
+            // Which generation the tag is: Samsung's model number (EI-T5900 = SmartTag3,
+            // EI-T5600 = SmartTag2), its presentation id (IM-SmartTag3-BLE-UWB) and factory
+            // name (Tag3(UWB)) all say it; any one is enough.
+            $text = fn (mixed $v): ?string => is_string($v) ? $v : null;
             $model = Tracker::smartTagModelFrom(
-                is_string($device['name'] ?? null) ? $device['name'] : null,
-                is_string($device['deviceTypeName'] ?? null) ? $device['deviceTypeName'] : null,
-                is_string($device['ocf']['modelNumber'] ?? null) ? $device['ocf']['modelNumber'] : null,
+                $text($meta['vendor']['modelName'] ?? null),
+                $text($device['presentationId'] ?? null),
+                $text($device['name'] ?? null),
             );
 
             $tracker ??= new Tracker([

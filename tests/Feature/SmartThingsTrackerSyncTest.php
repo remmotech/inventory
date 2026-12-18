@@ -422,5 +422,19 @@ class SmartThingsTrackerSyncTest extends TestCase
         $this->assertSame(Tracker::SMARTTAG2, Tracker::smartTagModelFrom('EI-T5600'));
         $this->assertSame(Tracker::SMARTTAG, Tracker::smartTagModelFrom('SmartTag'));
         $this->assertSame(Tracker::SMARTTAG, Tracker::smartTagModelFrom(null));
+        // The model number wins over a factory name that says something else.
+        $this->assertSame(Tracker::SMARTTAG3, Tracker::smartTagModelFrom('EI-T5900', null, 'Tag2(UWB)'));
+    }
+
+    public function test_a_smarttag3_is_recognised_from_its_model_number_alone()
+    {
+        $tag = $this->tag('d3', 'Tag v3', 'RF7L9K20F8XCYB', ['level' => 'FULL', 'updated' => 1797604176], 1797604176, 'Tag');
+        $tag['bleD2D']['metadata']['vendor'] = ['mnId' => '0AFD', 'setupId' => '461', 'modelName' => 'EI-T5900'];
+        $tag['presentationId'] = 'IM-SmartTag3-BLE-UWB';
+        $this->fakeOnly([$tag]);
+
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN])->assertRedirect('/trackers');
+
+        $this->assertSame([Tracker::SMARTTAG3, 550], [Tracker::sole()->model, Tracker::sole()->battery_life_days]);
     }
 }

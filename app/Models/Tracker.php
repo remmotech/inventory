@@ -52,18 +52,26 @@ class Tracker extends Model
     }
 
     /**
-     * Which SmartTag generation a SmartThings device is, from the factory name SmartThings
-     * reports (e.g. "Tag2(UWB)") — not the label the user gave it.
+     * Which SmartTag generation a SmartThings device is, from what SmartThings reports about
+     * the hardware (model number "EI-T5900", presentation id "IM-SmartTag3-BLE-UWB", factory
+     * name "Tag3(UWB)") — never the label the user gave it. The first value that names a
+     * generation wins, so pass the most specific one first.
      */
     public static function smartTagModelFrom(?string ...$names): string
     {
-        $text = strtolower(implode(' ', array_filter($names)));
+        foreach ($names as $name) {
+            $text = strtolower((string) $name);
 
-        return match (true) {
-            (bool) preg_match('/(smart\s*)?tag\s*3|t59\d\d/', $text) => self::SMARTTAG3,
-            (bool) preg_match('/(smart\s*)?tag\s*2|t56\d\d/', $text) => self::SMARTTAG2,
-            default => self::SMARTTAG,
-        };
+            if (preg_match('/(smart\s*)?tag\s*3|t59\d\d/', $text)) {
+                return self::SMARTTAG3;
+            }
+
+            if (preg_match('/(smart\s*)?tag\s*2|t56\d\d/', $text)) {
+                return self::SMARTTAG2;
+            }
+        }
+
+        return self::SMARTTAG;
     }
 
     /**
