@@ -4,7 +4,7 @@ namespace App\Notifications;
 
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Carbon;
+use Carbon\CarbonInterface;
 
 /** Invite email: website + Android app links and a one-time username and password. */
 class UserInvited extends Notification
@@ -13,7 +13,7 @@ class UserInvited extends Notification
         public string $invitedBy,
         public string $username,
         public string $password,
-        public Carbon $expiresAt,
+        public CarbonInterface $expiresAt,
         public ?string $appUrl,
     ) {}
 

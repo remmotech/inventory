@@ -52,7 +52,8 @@ class InviteUsersTest extends TestCase
         $this->assertMatchesRegularExpression('/^new-[a-z0-9]{6}$/', $username);
         $this->assertSame($username, $user->username);
 
-        $mail = (new UserInvited('Shiya Sherman', $username, $password, $user->invite_expires_at, url('/app/android/download')))->toMail($user);
+        // The server's dates are immutable (CarbonImmutable); the email must accept both kinds.
+        $mail = (new UserInvited('Shiya Sherman', $username, $password, $user->invite_expires_at->toImmutable(), url('/app/android/download')))->toMail($user);
         $text = implode("\n", $mail->introLines).implode("\n", $mail->outroLines);
         $this->assertStringContainsString($username, $text);
         $this->assertStringContainsString($password, $text);
