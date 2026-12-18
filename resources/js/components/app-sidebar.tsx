@@ -12,6 +12,7 @@ import {
     Receipt,
     ScanLine,
     ShieldCheck,
+    Smartphone,
     Tags,
     Users,
 } from 'lucide-react';
@@ -52,6 +53,11 @@ export function AppSidebar() {
               ...setupNav,
               { title: 'Users', href: '/admin/users', icon: ShieldCheck },
               { title: 'Push', href: '/admin/push', icon: BellRing },
+              {
+                  title: 'App installs',
+                  href: '/admin/installs',
+                  icon: Smartphone,
+              },
           ]
         : setupNav;
 

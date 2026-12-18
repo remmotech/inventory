@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AndroidAppController;
+use App\Http\Controllers\AppInstallController;
 use App\Http\Controllers\AutotaskController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ChargeController;
@@ -60,11 +61,17 @@ Route::middleware(['auth'])->group(function () {
         Route::post('users/{user}/password', [UserAdminController::class, 'resetPassword'])->name('users.password');
         Route::delete('users/{user}', [UserAdminController::class, 'destroy'])->name('users.destroy');
 
+        Route::get('installs', [AppInstallController::class, 'index'])->name('installs.index');
+        Route::delete('installs/{install}', [AppInstallController::class, 'destroy'])->name('installs.destroy');
+
         Route::get('push', [PushController::class, 'index'])->name('push.index');
         Route::put('push', [PushController::class, 'update'])->name('push.update');
         Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:20,1')->name('push.test');
         Route::delete('push/devices/{device}', [PushController::class, 'destroyDevice'])->name('push.devices.destroy');
     });
+
+    // The Android app reports its version each time it opens (Admin → App installs).
+    Route::post('app/checkin', [AppInstallController::class, 'checkin'])->middleware('throttle:30,1')->name('app.checkin');
 
     // The Android app registers its push token here.
     Route::post('push/devices', [PushController::class, 'register'])->middleware('throttle:20,1')->name('push.register');

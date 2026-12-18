@@ -25,6 +25,68 @@ export function isNativeApp(): boolean {
     return typeof window !== 'undefined' && !!cap?.isNativePlatform?.();
 }
 
+function xsrfToken(): string {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+
+    return match ? decodeURIComponent(match[1]) : '';
+}
+
+/** A random id this installed app keeps, so the server can count installs (no personal data). */
+function installId(): string {
+    const key = 'inventory.install-id';
+
+    try {
+        let id = localStorage.getItem(key);
+
+        if (!id) {
+            id =
+                typeof crypto !== 'undefined' && 'randomUUID' in crypto
+                    ? crypto.randomUUID()
+                    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+            localStorage.setItem(key, id);
+        }
+
+        return id;
+    } catch {
+        return '';
+    }
+}
+
+/** Tell the server which app version this phone runs (Admin → App installs). Once per app start. */
+let checkedIn = false;
+
+async function checkIn(): Promise<void> {
+    if (checkedIn) {
+        return;
+    }
+
+    checkedIn = true;
+    const id = installId();
+
+    if (!id) {
+        return;
+    }
+
+    const { App } = await import('@capacitor/app');
+    const info = await App.getInfo();
+
+    await fetch('/app/checkin', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-XSRF-TOKEN': xsrfToken(),
+        },
+        body: JSON.stringify({
+            install_id: id,
+            version: info.version,
+            build: parseInt(info.build, 10) || 0,
+        }),
+    });
+}
+
 /** Refresh the page's data when you come back to it after a while (app or browser tab). */
 function useRefreshOnReturn(afterMs = 30_000) {
     useEffect(() => {
@@ -59,6 +121,7 @@ export function NativeAppBridge() {
     useEffect(() => {
         if (isNativeApp()) {
             void startPush().catch(() => undefined);
+            void checkIn().catch(() => undefined);
         }
     }, []);
 
