@@ -1,4 +1,5 @@
 import { router } from '@inertiajs/react';
+import { toast } from 'sonner';
 
 /**
  * Push notifications inside the Android app.
@@ -49,10 +50,23 @@ export async function startPush(): Promise<void> {
         },
     );
 
-    // A push while the app is open: refresh the alert badge instead of a system notification.
-    await PushNotifications.addListener('pushNotificationReceived', () => {
-        router.reload({ only: ['unreadAlerts'] });
-    });
+    // A push while the app is open: Android shows no system notification then, so show it
+    // in the app instead (tap "Open" to go to it) and refresh the alert badge.
+    await PushNotifications.addListener(
+        'pushNotificationReceived',
+        (notification) => {
+            const path = safePath(notification.data?.url);
+
+            toast(notification.title ?? 'Notification', {
+                description: notification.body,
+                duration: 8000,
+                action: path
+                    ? { label: 'Open', onClick: () => router.visit(path) }
+                    : undefined,
+            });
+            router.reload({ only: ['unreadAlerts'] });
+        },
+    );
 
     await PushNotifications.addListener('registration', async ({ value }) => {
         try {
