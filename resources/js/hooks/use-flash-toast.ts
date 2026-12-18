@@ -3,6 +3,33 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 import type { FlashToast } from '@/types/ui';
 
+/** Short, plain message for an error answer from the server. */
+function errorMessage(status: number, data: unknown): string {
+    const fromServer =
+        data && typeof data === 'object' && 'message' in data
+            ? String((data as { message: unknown }).message || '')
+            : '';
+
+    switch (true) {
+        case status === 429:
+            return 'Too many tries in a short time. Wait a minute and try again.';
+        case status === 419:
+            return 'This page was open too long. Refreshing it…';
+        case status === 403:
+            return fromServer || 'You don’t have access to that.';
+        case status === 404:
+            return 'That page or item doesn’t exist (any more).';
+        case status === 503:
+            return 'The app is being updated. Try again in a minute.';
+        case status >= 500:
+            return 'Something went wrong on the server. Try again; if it keeps happening, tell an admin.';
+        default:
+            return (
+                fromServer || `The server answered with an error (${status}).`
+            );
+    }
+}
+
 export function useFlashToast(): void {
     useEffect(() => {
         return router.on('flash', (event) => {
@@ -15,5 +42,37 @@ export function useFlashToast(): void {
 
             toast[data.type](data.message);
         });
+    }, []);
+
+    // Errors (too many requests, server errors, no access…) show as a message at the bottom
+    // instead of a full-screen error page, so the page you're on keeps working.
+    // While developing on your PC the full error page still shows, to help debugging.
+    useEffect(() => {
+        if (import.meta.env.DEV) {
+            return;
+        }
+
+        const offHttp = router.on('httpException', (event) => {
+            event.preventDefault();
+
+            const { status, data } = event.detail.response;
+            toast.error(errorMessage(status, data));
+
+            if (status === 419) {
+                window.setTimeout(() => window.location.reload(), 1500);
+            }
+        });
+
+        const offNetwork = router.on('networkError', (event) => {
+            event.preventDefault();
+            toast.error(
+                'No connection to the server. Check your internet and try again.',
+            );
+        });
+
+        return () => {
+            offHttp();
+            offNetwork();
+        };
     }, []);
 }

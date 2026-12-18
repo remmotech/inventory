@@ -62,7 +62,7 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('push', [PushController::class, 'index'])->name('push.index');
         Route::put('push', [PushController::class, 'update'])->name('push.update');
-        Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:10,1')->name('push.test');
+        Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:20,1')->name('push.test');
         Route::delete('push/devices/{device}', [PushController::class, 'destroyDevice'])->name('push.devices.destroy');
     });
 

@@ -32,7 +32,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('settings/notifications', [NotificationController::class, 'edit'])->name('notifications.edit');
     Route::put('settings/notifications', [NotificationController::class, 'update'])->name('notifications.update');
-    Route::post('settings/notifications/test', [NotificationController::class, 'test'])->middleware('throttle:3,1')->name('notifications.test');
+    Route::post('settings/notifications/test', [NotificationController::class, 'test'])->middleware('throttle:6,1')->name('notifications.test');
 });
 
 /* @chisel-passkeys */
