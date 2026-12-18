@@ -19,6 +19,8 @@ trait ProfileValidationRules
         return [
             'name' => $this->nameRules(),
             'email' => $this->emailRules($userId),
+            // Optional for people who sign in with their email; set during account set-up for invites.
+            'username' => \App\Support\Username::rules($userId, required: false),
         ];
     }
 

@@ -74,6 +74,29 @@ export default function Profile(
                             </div>
 
                             <div className="grid gap-2">
+                                <Label htmlFor="username">
+                                    Username (optional)
+                                </Label>
+
+                                <Input
+                                    id="username"
+                                    className="mt-1 block w-full"
+                                    defaultValue={auth.user.username ?? ''}
+                                    name="username"
+                                    autoCapitalize="none"
+                                    autoCorrect="off"
+                                    spellCheck={false}
+                                    maxLength={30}
+                                    placeholder="Sign in with this or your email"
+                                />
+
+                                <InputError
+                                    className="mt-2"
+                                    message={errors.username}
+                                />
+                            </div>
+
+                            <div className="grid gap-2">
                                 <Label htmlFor="email">Email address</Label>
 
                                 <Input

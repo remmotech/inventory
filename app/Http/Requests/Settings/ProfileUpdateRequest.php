@@ -19,6 +19,16 @@ class ProfileUpdateRequest extends FormRequest
         if (config('fortify.lowercase_usernames') && is_string($this->input('email'))) {
             $this->merge(['email' => Str::lower($this->input('email'))]);
         }
+
+        if ($this->has('username')) {
+            $this->merge(['username' => \App\Support\Username::normalize($this->input('username'))]);
+        }
+    }
+
+    /** @return array<string, string> */
+    public function messages(): array
+    {
+        return \App\Support\Username::messages();
     }
 
     /**

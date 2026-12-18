@@ -30,7 +30,13 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        $data = $request->validated();
+        // username isn't mass-assignable; set it here (only when the form sent it).
+        $request->user()->fill(collect($data)->except('username')->all());
+
+        if ($request->has('username')) {
+            $request->user()->username = $data['username'] ?? null;
+        }
 
         if ($request->user()->isDirty('email')) {
             $request->user()->email_verified_at = null;

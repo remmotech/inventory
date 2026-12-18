@@ -4,8 +4,10 @@ import {
     Copy,
     KeyRound,
     Loader2,
+    Mail,
     Pencil,
     Plus,
+    Send,
     ShieldCheck,
     Trash2,
     UserRound,
@@ -27,7 +29,11 @@ import { Input } from '@/components/ui/input';
 type AdminUser = {
     id: number;
     name: string;
+    username: string | null;
     email: string;
+    invite_pending: boolean;
+    invite_expires_at: string | null;
+    invite_expired: boolean;
     is_admin: boolean;
     two_factor: boolean;
     created_at: string | null;
@@ -38,6 +44,9 @@ type NewPassword = {
     email: string;
     password: string | null;
     created: boolean;
+    username?: string;
+    invite?: boolean;
+    problem?: string | null;
 } | null;
 
 function AdminCheckbox({
@@ -168,6 +177,104 @@ function AddUserDialog({
                                 <Plus />
                             )}{' '}
                             Add user
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function InviteDialog({
+    open,
+    onClose,
+    emailReady,
+    inviteDays,
+}: {
+    open: boolean;
+    onClose: () => void;
+    emailReady: boolean;
+    inviteDays: number;
+}) {
+    const form = useForm({ email: '', name: '', is_admin: false });
+
+    const submit = (e: React.FormEvent) => {
+        e.preventDefault();
+        form.post('/admin/users/invite', {
+            preserveScroll: true,
+            onSuccess: () => {
+                form.reset();
+                onClose();
+            },
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+            <DialogContent>
+                <form onSubmit={submit} className="space-y-4">
+                    <DialogHeader>
+                        <DialogTitle>Invite someone</DialogTitle>
+                        <DialogDescription>
+                            They get an email with the website and Android app
+                            links and a one-time username and password (valid{' '}
+                            {inviteDays} days). On first sign-in they choose
+                            their own.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {!emailReady && (
+                        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+                            Email isn’t set up on the server, so the login
+                            details will be shown here for you to pass on.
+                        </p>
+                    )}
+                    <Field
+                        label="Email"
+                        htmlFor="invite-email"
+                        error={form.errors.email}
+                    >
+                        <Input
+                            id="invite-email"
+                            type="email"
+                            value={form.data.email}
+                            onChange={(e) =>
+                                form.setData('email', e.target.value)
+                            }
+                            className="h-11"
+                            required
+                            autoFocus
+                        />
+                    </Field>
+                    <Field
+                        label="Name (optional)"
+                        htmlFor="invite-name"
+                        error={form.errors.name}
+                        hint="Used in the email. They can change it when they set up."
+                    >
+                        <Input
+                            id="invite-name"
+                            value={form.data.name}
+                            onChange={(e) =>
+                                form.setData('name', e.target.value)
+                            }
+                            className="h-11"
+                        />
+                    </Field>
+                    <AdminCheckbox
+                        checked={form.data.is_admin}
+                        onChange={(v) => form.setData('is_admin', v)}
+                    />
+                    <DialogFooter>
+                        <Button type="button" variant="ghost" onClick={onClose}>
+                            Cancel
+                        </Button>
+                        <Button type="submit" disabled={form.processing}>
+                            {form.processing ? (
+                                <Loader2 className="animate-spin" />
+                            ) : (
+                                <Mail />
+                            )}{' '}
+                            Send invite
                         </Button>
                     </DialogFooter>
                 </form>
@@ -326,6 +433,34 @@ function ResetPasswordDialog({
 function PasswordNotice({ info }: { info: NonNullable<NewPassword> }) {
     const [copied, setCopied] = useState(false);
 
+    if (info.invite) {
+        const text = `Website: ${window.location.origin}/login\nUsername: ${info.username}\nPassword: ${info.password}`;
+
+        return (
+            <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                <p>
+                    Invited <b>{info.email}</b>, but no email went out
+                    {info.problem ? ` (${info.problem})` : ''}. Pass on these
+                    one-time details; they’re shown only now:
+                </p>
+                <pre className="rounded bg-background px-3 py-2 font-mono text-sm whitespace-pre-wrap text-foreground">
+                    {text}
+                </pre>
+                <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                        void navigator.clipboard
+                            ?.writeText(text)
+                            .then(() => setCopied(true));
+                    }}
+                >
+                    {copied ? <Check /> : <Copy />} {copied ? 'Copied' : 'Copy'}
+                </Button>
+            </div>
+        );
+    }
+
     if (!info.password) {
         return (
             <div className="rounded-lg border border-green-300 bg-green-50 px-4 py-3 text-sm text-green-900 dark:border-green-900 dark:bg-green-950 dark:text-green-100">
@@ -366,11 +501,35 @@ function PasswordNotice({ info }: { info: NonNullable<NewPassword> }) {
 export default function AdminUsers({
     users,
     newPassword,
+    emailReady,
+    inviteDays,
 }: {
     users: AdminUser[];
     newPassword: NewPassword;
+    emailReady: boolean;
+    inviteDays: number;
 }) {
     const [adding, setAdding] = useState(false);
+    const [inviting, setInviting] = useState(false);
+    const [resending, setResending] = useState<number | null>(null);
+
+    const resend = (u: AdminUser) => {
+        if (
+            confirm(
+                `Send ${u.name} a new invite? The one-time login in their earlier email stops working.`,
+            )
+        ) {
+            setResending(u.id);
+            router.post(
+                `/admin/users/${u.id}/invite`,
+                {},
+                {
+                    preserveScroll: true,
+                    onFinish: () => setResending(null),
+                },
+            );
+        }
+    };
     const [editing, setEditing] = useState<AdminUser | null>(null);
     const [resetting, setResetting] = useState<AdminUser | null>(null);
     const errors = usePage().props.errors as Record<string, string>;
@@ -393,9 +552,17 @@ export default function AdminUsers({
                     title="Users"
                     description="Who can log in to the inventory app."
                     actions={
-                        <Button onClick={() => setAdding(true)}>
-                            <Plus /> Add user
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                            <Button onClick={() => setInviting(true)}>
+                                <Mail /> Invite
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => setAdding(true)}
+                            >
+                                <Plus /> Add user
+                            </Button>
+                        </div>
                     }
                 />
 
@@ -431,6 +598,7 @@ export default function AdminUsers({
                                         )}
                                     </p>
                                     <p className="truncate text-sm text-muted-foreground">
+                                        {u.username ? `@${u.username} · ` : ''}
                                         {u.email}
                                     </p>
                                 </div>
@@ -445,8 +613,38 @@ export default function AdminUsers({
                                             2FA
                                         </span>
                                     )}
+                                    {u.invite_pending && (
+                                        <span
+                                            className={`rounded-full px-2 py-0.5 font-medium ${u.invite_expired ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}
+                                            title={
+                                                u.invite_expires_at
+                                                    ? `One-time login ${u.invite_expired ? 'expired' : 'works until'} ${new Date(u.invite_expires_at).toLocaleDateString()}`
+                                                    : undefined
+                                            }
+                                        >
+                                            {u.invite_expired
+                                                ? 'Invite expired'
+                                                : 'Invite pending'}
+                                        </span>
+                                    )}
                                 </div>
                                 <div className="flex gap-1">
+                                    {u.invite_pending && (
+                                        <Button
+                                            size="icon"
+                                            variant="ghost"
+                                            title="Send a new invite"
+                                            aria-label={`Send ${u.name} a new invite`}
+                                            disabled={resending === u.id}
+                                            onClick={() => resend(u)}
+                                        >
+                                            {resending === u.id ? (
+                                                <Loader2 className="animate-spin" />
+                                            ) : (
+                                                <Send />
+                                            )}
+                                        </Button>
+                                    )}
                                     <Button
                                         size="icon"
                                         variant="ghost"
@@ -482,6 +680,12 @@ export default function AdminUsers({
             </PageShell>
 
             <AddUserDialog open={adding} onClose={() => setAdding(false)} />
+            <InviteDialog
+                open={inviting}
+                onClose={() => setInviting(false)}
+                emailReady={emailReady}
+                inviteDays={inviteDays}
+            />
             {editing && (
                 <EditUserDialog
                     user={editing}

@@ -17,8 +17,11 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
 /**
  * @property int $id
  * @property string $name
+ * @property string|null $username
  * @property string $email
  * @property bool $is_admin
+ * @property bool $setup_required
+ * @property Carbon|null $invite_expires_at
  * @property list<string>|null $email_alerts
  * @property Carbon|null $email_verified_at
  * @property string $password
@@ -48,6 +51,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'email_alerts' => 'array',
+            'setup_required' => 'boolean',
+            'invite_expires_at' => 'datetime',
             /* @chisel-2fa */
             'two_factor_confirmed_at' => 'datetime',
             /* @end-chisel-2fa */

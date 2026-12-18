@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountSetupController;
 use App\Http\Controllers\AndroidAppController;
 use App\Http\Controllers\AppInstallController;
 use App\Http\Controllers\AutotaskController;
@@ -57,6 +58,8 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware(EnsureUserIsAdmin::class)->prefix('admin')->name('admin.')->group(function () {
         Route::get('users', [UserAdminController::class, 'index'])->name('users.index');
         Route::post('users', [UserAdminController::class, 'store'])->name('users.store');
+        Route::post('users/invite', [UserAdminController::class, 'invite'])->middleware('throttle:20,1')->name('users.invite');
+        Route::post('users/{user}/invite', [UserAdminController::class, 'resendInvite'])->middleware('throttle:20,1')->name('users.reinvite');
         Route::put('users/{user}', [UserAdminController::class, 'update'])->name('users.update');
         Route::post('users/{user}/password', [UserAdminController::class, 'resetPassword'])->name('users.password');
         Route::delete('users/{user}', [UserAdminController::class, 'destroy'])->name('users.destroy');
@@ -69,6 +72,10 @@ Route::middleware(['auth'])->group(function () {
         Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:20,1')->name('push.test');
         Route::delete('push/devices/{device}', [PushController::class, 'destroyDevice'])->name('push.devices.destroy');
     });
+
+    // First sign-in after an invite: choose your own username and password.
+    Route::get('welcome/setup', [AccountSetupController::class, 'show'])->name('account.setup');
+    Route::post('welcome/setup', [AccountSetupController::class, 'store'])->middleware('throttle:10,1')->name('account.setup.store');
 
     // The Android app reports its version each time it opens (Admin → App installs).
     Route::post('app/checkin', [AppInstallController::class, 'checkin'])->middleware('throttle:30,1')->name('app.checkin');
