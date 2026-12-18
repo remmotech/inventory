@@ -1,8 +1,9 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
     Bell,
     Boxes,
     CalendarClock,
+    ChevronLeft,
     LayoutGrid,
     MapPin,
     Radar,
@@ -12,6 +13,7 @@ import {
     Tags,
     Users,
 } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -26,6 +28,7 @@ import {
     SidebarMenuBadge,
     SidebarMenuButton,
     SidebarMenuItem,
+    useSidebar,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import type { NavItem } from '@/types';
@@ -69,22 +72,61 @@ export function AppSidebar() {
         { title: 'Trackers', href: '/trackers', icon: Radar },
     ];
     const { isCurrentOrParentUrl } = useCurrentUrl();
+    const { isMobile, openMobile, setOpenMobile } = useSidebar();
+
+    // On phones the menu slides over the page: close it as soon as a link in it is tapped…
+    const closeOnLinkTap = (e: React.MouseEvent) => {
+        if (isMobile && (e.target as HTMLElement).closest('a')) {
+            setOpenMobile(false);
+        }
+    };
+
+    // …and whenever the app moves to another page some other way (e.g. Settings in the
+    // account menu). Same-page reloads, like the dashboard's polling, leave it open.
+    const lastPath = useRef(
+        typeof window !== 'undefined' ? window.location.pathname : '',
+    );
+    useEffect(
+        () =>
+            router.on('navigate', () => {
+                const path = window.location.pathname;
+
+                if (path !== lastPath.current) {
+                    lastPath.current = path;
+                    setOpenMobile(false);
+                }
+            }),
+        [setOpenMobile],
+    );
 
     return (
         <Sidebar collapsible="icon" variant="inset">
-            <SidebarHeader>
-                <SidebarMenu>
-                    <SidebarMenuItem>
-                        <SidebarMenuButton size="lg" asChild>
-                            <Link href="/dashboard" prefetch>
-                                <AppLogo />
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
+            <SidebarHeader onClickCapture={closeOnLinkTap}>
+                <div className="flex items-center gap-1">
+                    <SidebarMenu className="min-w-0 flex-1">
+                        <SidebarMenuItem>
+                            <SidebarMenuButton size="lg" asChild>
+                                <Link href="/dashboard" prefetch>
+                                    <AppLogo />
+                                </Link>
+                            </SidebarMenuButton>
+                        </SidebarMenuItem>
+                    </SidebarMenu>
+                    {isMobile && openMobile && (
+                        <button
+                            type="button"
+                            onClick={() => setOpenMobile(false)}
+                            className="flex size-10 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                            aria-label="Close menu"
+                            title="Close menu"
+                        >
+                            <ChevronLeft className="size-6" />
+                        </button>
+                    )}
+                </div>
             </SidebarHeader>
 
-            <SidebarContent>
+            <SidebarContent onClickCapture={closeOnLinkTap}>
                 <NavMain items={inventoryNav} />
 
                 <SidebarGroup className="px-2 py-0">
@@ -130,7 +172,7 @@ export function AppSidebar() {
                 </SidebarGroup>
             </SidebarContent>
 
-            <SidebarFooter>
+            <SidebarFooter onClickCapture={closeOnLinkTap}>
                 <NavUser />
             </SidebarFooter>
         </Sidebar>
