@@ -8,13 +8,14 @@ import {
     LayoutGrid,
     MapPin,
     Radar,
+    RefreshCw,
     Receipt,
     ScanLine,
     ShieldCheck,
     Tags,
     Users,
 } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -75,6 +76,7 @@ export function AppSidebar() {
     ];
     const { isCurrentOrParentUrl } = useCurrentUrl();
     const { isMobile, openMobile, setOpenMobile } = useSidebar();
+    const [refreshing, setRefreshing] = useState(false);
 
     // On phones the menu slides over the page: close it as soon as a link in it is tapped…
     const closeOnLinkTap = (e: React.MouseEvent) => {
@@ -114,6 +116,23 @@ export function AppSidebar() {
                             </SidebarMenuButton>
                         </SidebarMenuItem>
                     </SidebarMenu>
+                    {isMobile && openMobile && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                // Full reload: fresh data and the newest version of the app's pages.
+                                setRefreshing(true);
+                                window.location.reload();
+                            }}
+                            className="flex size-10 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                            aria-label="Refresh"
+                            title="Refresh"
+                        >
+                            <RefreshCw
+                                className={`size-5 ${refreshing ? 'animate-spin' : ''}`}
+                            />
+                        </button>
+                    )}
                     {isMobile && openMobile && (
                         <button
                             type="button"
