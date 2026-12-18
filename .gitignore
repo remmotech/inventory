@@ -43,3 +43,7 @@ yarn-error.log
 /boost.json
 /opencode.json
 /opencode.jsonc
+
+# Firebase (push notifications): keys stay out of git
+google-services.json
+*firebase*service-account*.json

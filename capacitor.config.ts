@@ -37,6 +37,10 @@ const config: CapacitorConfig = {
         allowMixedContent: false,
         captureInput: true,
         webContentsDebuggingEnabled: process.env.CAP_DEBUG === 'true',
+        // Set by the build when it includes Firebase (google-services.json): tells the web app
+        // that this APK can receive push notifications.
+        appendUserAgent:
+            process.env.CAP_PUSH === 'true' ? 'RemmoPush/1' : undefined,
     },
 };
 

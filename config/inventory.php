@@ -52,6 +52,15 @@ return [
         'days_left_when_very_low' => (int) env('INVENTORY_TRACKER_DAYS_LEFT_VERY_LOW', 7),
     ],
 
+    /*
+    | Push notifications to the Android app, through Firebase Cloud Messaging.
+    | Put the Firebase service-account key file here (never commit it). Without it,
+    | push is off. Which alerts are pushed is chosen by an admin on Admin → Push.
+    */
+    'push' => [
+        'credentials' => env('FIREBASE_CREDENTIALS', storage_path('app/private/firebase-service-account.json')),
+    ],
+
     'android' => [
         // Where the "Android APK" workflow publishes releases (for php artisan android:publish).
         'github_repo' => env('ANDROID_GITHUB_REPO', 'remmotech/inventory'),

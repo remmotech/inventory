@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { Download, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { startPush } from '@/lib/push';
 
 type Latest = {
     available: boolean;
@@ -53,6 +54,13 @@ export function NativeAppBridge() {
     const [hidden, setHidden] = useState(false);
 
     useRefreshOnReturn();
+
+    // Push notifications (only in app builds that include Firebase).
+    useEffect(() => {
+        if (isNativeApp()) {
+            void startPush().catch(() => undefined);
+        }
+    }, []);
 
     useEffect(() => {
         if (!isNativeApp()) {

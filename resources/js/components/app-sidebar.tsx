@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     Bell,
+    BellRing,
     Boxes,
     CalendarClock,
     ChevronLeft,
@@ -49,6 +50,7 @@ export function AppSidebar() {
         ? [
               ...setupNav,
               { title: 'Users', href: '/admin/users', icon: ShieldCheck },
+              { title: 'Push', href: '/admin/push', icon: BellRing },
           ]
         : setupNav;
 

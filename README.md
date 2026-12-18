@@ -223,6 +223,36 @@ php artisan android:publish path/to/app.apk --build=12 --app-version=1.0.5
 
 The dashboard refreshes itself every minute, and any page refreshes when you come back to the app after a while.
 
+### Push notifications (Android app)
+
+The daily alerts (rentals, tracker batteries, low stock) can pop up on phones that have the
+Android app, even when it's closed. **Admin → Push** chooses which alert types are pushed,
+lists the phones, and sends test pushes.
+
+One-time setup (free, about 10 minutes), using Google Firebase:
+
+1. Go to https://console.firebase.google.com → **Create a project** (e.g. "Remmo Inventory";
+   Google Analytics not needed).
+2. **Add app → Android**, package name `com.remmotech.inventory` → **Register app** →
+   **Download google-services.json**. Skip the remaining steps of that wizard.
+3. **For the app (GitHub):** base64-encode that file and add it as the repository secret
+   `GOOGLE_SERVICES_JSON_BASE64` (Settings → Secrets and variables → Actions):
+   - Windows PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("google-services.json")) | Set-Clipboard`
+   - Linux/macOS: `base64 -w0 google-services.json`
+   The next APK build includes push. Without the secret, APKs build as before, without push.
+4. **For the server:** Firebase → ⚙ **Project settings → Service accounts → Generate new
+   private key**. Upload that JSON file (WinSCP) to the server as
+   `storage/app/private/firebase-service-account.json`, then on the server:
+   ```bash
+   cd /var/www/shiyaswebsite.com/remmo/inventory
+   sudo chown inventory:inventory storage/app/private/firebase-service-account.json
+   sudo chmod 600 storage/app/private/firebase-service-account.json
+   ```
+   (Or put it elsewhere and set `FIREBASE_CREDENTIALS=/path/to/file.json` in `.env`.)
+   This file is a password for sending pushes: never commit it or email it around.
+5. Install the new APK, log in, tap **Allow** when asked about notifications, then use
+   **Admin → Push → Send to my phone**.
+
 ### Connecting Autotask
 
 1. In Autotask: **Admin → Resources (Users) → New → API User**. Give it a security level that can read Companies, Contracts and Tickets and add Contract/Ticket charges. Note the username, secret and the **tracking identifier** (integration code).

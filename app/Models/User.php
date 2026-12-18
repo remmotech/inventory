@@ -51,4 +51,10 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             /* @end-chisel-2fa */
         ];
     }
+
+    /** @return \Illuminate\Database\Eloquent\Relations\HasMany<PushDevice, $this> */
+    public function pushDevices(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(PushDevice::class);
+    }
 }

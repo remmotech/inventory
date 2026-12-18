@@ -9,6 +9,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PushController;
 use App\Http\Controllers\RentalController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\ScanController;
@@ -58,7 +59,16 @@ Route::middleware(['auth'])->group(function () {
         Route::put('users/{user}', [UserAdminController::class, 'update'])->name('users.update');
         Route::post('users/{user}/password', [UserAdminController::class, 'resetPassword'])->name('users.password');
         Route::delete('users/{user}', [UserAdminController::class, 'destroy'])->name('users.destroy');
+
+        Route::get('push', [PushController::class, 'index'])->name('push.index');
+        Route::put('push', [PushController::class, 'update'])->name('push.update');
+        Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:10,1')->name('push.test');
+        Route::delete('push/devices/{device}', [PushController::class, 'destroyDevice'])->name('push.devices.destroy');
     });
+
+    // The Android app registers its push token here.
+    Route::post('push/devices', [PushController::class, 'register'])->middleware('throttle:20,1')->name('push.register');
+    Route::delete('push/devices', [PushController::class, 'unregister'])->name('push.unregister');
 
     Route::get('settings/android', [AndroidAppController::class, 'settings'])->name('android.settings');
     Route::get('settings/autotask', [AutotaskController::class, 'setup'])->name('autotask.setup');

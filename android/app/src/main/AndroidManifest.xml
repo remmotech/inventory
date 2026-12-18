@@ -33,6 +33,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+
+        <!-- Push notifications: small white icon and the "Inventory alerts" channel. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_notify" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="alerts" />
     </application>
 
     <!-- Permissions -->
@@ -40,5 +48,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Barcode / QR scanner and item photos -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Android 13+: ask before showing push notifications. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 </manifest>

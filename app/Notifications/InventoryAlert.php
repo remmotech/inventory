@@ -2,6 +2,10 @@
 
 namespace App\Notifications;
 
+use App\Models\User;
+use App\Notifications\Channels\PushChannel;
+use App\Services\Push\Firebase;
+use App\Support\PushSettings;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -29,7 +33,39 @@ class InventoryAlert extends Notification
             $channels[] = 'mail';
         }
 
+        if ($notifiable instanceof User && $notifiable->pushDevices()->exists() && app(Firebase::class)->configured()) {
+            $channels[] = PushChannel::class;
+        }
+
         return $channels;
+    }
+
+    /**
+     * The push notification: only the alert types an admin chose on the Push page.
+     *
+     * @return array{title: string, body: string, url: string}|null
+     */
+    public function toPush(object $notifiable): ?array
+    {
+        $enabled = PushSettings::enabled();
+        $lines = array_values(array_filter($this->lines, fn (array $l) => in_array(PushSettings::kindOf($l), $enabled, true)));
+
+        if ($lines === []) {
+            return null;
+        }
+
+        $body = collect($lines)->take(3)->map(fn (array $l) => "{$l['title']} — {$l['detail']}")->implode("\n");
+
+        if (count($lines) > 3) {
+            $body .= "\n+".(count($lines) - 3).' more';
+        }
+
+        return [
+            'title' => (new self($lines))->summary(),
+            'body' => $body,
+            // One alert opens that rental / tracker / item; several open the Alerts page.
+            'url' => count($lines) === 1 ? $lines[0]['url'] : '/alerts',
+        ];
     }
 
     public function toMail(object $notifiable): MailMessage
