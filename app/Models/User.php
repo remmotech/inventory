@@ -19,6 +19,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string $name
  * @property string $email
  * @property bool $is_admin
+ * @property list<string>|null $email_alerts
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -46,6 +47,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_admin' => 'boolean',
+            'email_alerts' => 'array',
             /* @chisel-2fa */
             'two_factor_confirmed_at' => 'datetime',
             /* @end-chisel-2fa */
@@ -56,5 +58,15 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function pushDevices(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(PushDevice::class);
+    }
+
+    /**
+     * Alert types this person chose to get by email (Settings → Notifications). None by default.
+     *
+     * @return list<string>
+     */
+    public function emailAlertKinds(): array
+    {
+        return array_values(array_intersect(array_keys(\App\Support\PushSettings::KINDS), $this->email_alerts ?? []));
     }
 }

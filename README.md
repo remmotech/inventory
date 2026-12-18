@@ -240,17 +240,39 @@ One-time setup (free, about 10 minutes), using Google Firebase:
    variables → Actions). A base64-encoded copy of the file works too.
    The next APK build includes push. Without the secret, APKs build as before, without push.
 4. **For the server:** Firebase → ⚙ **Project settings → Service accounts → Generate new
-   private key**. Upload that JSON file (WinSCP) to the server as
-   `storage/app/private/firebase-service-account.json`, then on the server:
-   ```bash
-   cd /var/www/shiyaswebsite.com/remmo/inventory
-   sudo chown inventory:inventory storage/app/private/firebase-service-account.json
-   sudo chmod 600 storage/app/private/firebase-service-account.json
-   ```
-   (Or put it elsewhere and set `FIREBASE_CREDENTIALS=/path/to/file.json` in `.env`.)
-   This file is a password for sending pushes: never commit it or email it around.
+   private key**. Upload that JSON file (WinSCP) to `/etc/inventory/` as
+   `firebase-service-account.json`, then on the server:
+
+    ```bash
+    sudo chown root:inventory /etc/inventory /etc/inventory/firebase-service-account.json
+    sudo chmod 750 /etc/inventory && sudo chmod 640 /etc/inventory/firebase-service-account.json
+    ```
+
+    and in `.env`: `FIREBASE_CREDENTIALS=/etc/inventory/firebase-service-account.json`.
+    This file is a password for sending pushes: never commit it or email it around.
+
 5. Install the new APK, log in, tap **Allow** when asked about notifications, then use
    **Admin → Push → Send to my phone**.
+
+### Email (alerts, password resets)
+
+Any SMTP service works; this server uses Mailtrap with the verified sending domain
+`inventory.shiyaswebsite.com`. In the server's `.env`:
+
+```
+MAIL_MAILER=smtp
+MAIL_HOST=live.smtp.mailtrap.io
+MAIL_PORT=587
+MAIL_USERNAME=api
+MAIL_PASSWORD=<Mailtrap token with Admin on the sending domain only>
+MAIL_FROM_ADDRESS="alerts@inventory.shiyaswebsite.com"
+MAIL_FROM_NAME="Remmo Inventory"
+INVENTORY_ALERTS_MAIL=true
+```
+
+then `sudo bash deploy/artisan.sh optimize`. Each user chooses which alert emails they get in
+**Settings → Notifications** (none by default) and can send themselves a test email there.
+"Forgot password" on the login page uses the same settings.
 
 ### Connecting Autotask
 

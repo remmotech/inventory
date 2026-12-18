@@ -29,7 +29,8 @@ class InventoryAlert extends Notification
     {
         $channels = ['database'];
 
-        if (config('inventory.alerts.mail')) {
+        // Email: only to people who ticked at least one of today's alert types.
+        if (config('inventory.alerts.mail') && $notifiable instanceof User && $this->linesFor($notifiable->emailAlertKinds()) !== []) {
             $channels[] = 'mail';
         }
 
@@ -47,8 +48,7 @@ class InventoryAlert extends Notification
      */
     public function toPush(object $notifiable): ?array
     {
-        $enabled = PushSettings::enabled();
-        $lines = array_values(array_filter($this->lines, fn (array $l) => in_array(PushSettings::kindOf($l), $enabled, true)));
+        $lines = $this->linesFor(PushSettings::enabled());
 
         if ($lines === []) {
             return null;
@@ -68,14 +68,28 @@ class InventoryAlert extends Notification
         ];
     }
 
+    /**
+     * The lines of this digest whose alert type is in $kinds.
+     *
+     * @param  list<string>  $kinds
+     * @return list<array<string, string>>
+     */
+    public function linesFor(array $kinds): array
+    {
+        return array_values(array_filter($this->lines, fn (array $l) => in_array(PushSettings::kindOf($l), $kinds, true)));
+    }
+
     public function toMail(object $notifiable): MailMessage
     {
+        // Only the alert types this person chose in Settings → Notifications.
+        $lines = $notifiable instanceof User ? $this->linesFor($notifiable->emailAlertKinds()) : $this->lines;
+
         $mail = (new MailMessage)
-            ->subject($this->summary())
+            ->subject((new self($lines))->summary())
             ->greeting('Inventory alerts')
             ->line('These need your attention:');
 
-        foreach ($this->lines as $line) {
+        foreach ($lines as $line) {
             $icon = match ($line['level']) {
                 'overdue' => '🔴',
                 'due_soon' => '🟠',
@@ -84,7 +98,8 @@ class InventoryAlert extends Notification
             $mail->line("{$icon} **{$line['title']}** — {$line['detail']}");
         }
 
-        return $mail->action('Open dashboard', url('/dashboard'));
+        return $mail->action('Open alerts', url('/alerts'))
+            ->line('Change which alerts you get by email in Settings → Notifications.');
     }
 
     /** @return array<string, mixed> */
