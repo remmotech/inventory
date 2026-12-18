@@ -5,10 +5,11 @@ import type { FlashToast } from '@/types/ui';
 
 /** Short, plain message for an error answer from the server. */
 function errorMessage(status: number, data: unknown): string {
-    const fromServer =
+    const message =
         data && typeof data === 'object' && 'message' in data
-            ? String((data as { message: unknown }).message || '')
-            : '';
+            ? (data as { message: unknown }).message
+            : null;
+    const fromServer = typeof message === 'string' ? message : '';
 
     switch (true) {
         case status === 429:
