@@ -175,7 +175,9 @@ export function NativeAppBridge() {
 
         let cancelled = false;
 
-        void (async () => {
+        // Is there a newer version? Asked when the app starts, whenever it comes back to the
+        // front (it may have been open in the background for days), and every 15 minutes.
+        const checkForUpdate = async () => {
             try {
                 const [{ App }, res] = await Promise.all([
                     import('@capacitor/app'),
@@ -198,15 +200,35 @@ export function NativeAppBridge() {
                     (latest.version_code ?? 0) > installed &&
                     latest.version_code !== skipped
                 ) {
-                    setUpdate(latest);
+                    setUpdate((current) =>
+                        current?.version_code === latest.version_code
+                            ? current
+                            : latest,
+                    );
+                    setHidden(false);
                 }
             } catch {
-                // No update info — try again next launch.
+                // No update info right now; asked again later.
             }
-        })();
+        };
+
+        void checkForUpdate();
+
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') {
+                void checkForUpdate();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        const timer = window.setInterval(
+            () => void checkForUpdate(),
+            15 * 60_000,
+        );
 
         return () => {
             cancelled = true;
+            document.removeEventListener('visibilitychange', onVisible);
+            window.clearInterval(timer);
         };
     }, []);
 
@@ -214,7 +236,13 @@ export function NativeAppBridge() {
         return null;
     }
 
-    return <UpdateBanner update={update} onHide={() => setHidden(true)} />;
+    return (
+        <UpdateBanner
+            key={update.version_code}
+            update={update}
+            onHide={() => setHidden(true)}
+        />
+    );
 }
 
 type UpdateState =
@@ -257,7 +285,21 @@ function UpdateBanner({
                 return;
             }
 
-            const can = await updater.canInstall();
+            let can: Awaited<ReturnType<AppUpdater['canInstall']>>;
+
+            try {
+                can = await updater.canInstall();
+            } catch (e) {
+                // Show the problem (and the browser download) instead of nothing.
+                if (!cancelled) {
+                    setState({
+                        step: 'error',
+                        message: `${e instanceof Error ? e.message : 'The app couldn’t prepare the update.'} You can also use Download.`,
+                    });
+                }
+
+                return;
+            }
 
             if (cancelled) {
                 return;
@@ -387,12 +429,23 @@ function UpdateBanner({
                 </Button>
             )}
             {state.step === 'error' && (
-                <Button
-                    size="sm"
-                    onClick={() => setState({ step: 'countdown', seconds: 0 })}
-                >
-                    Try again
-                </Button>
+                <>
+                    <Button
+                        size="sm"
+                        onClick={() =>
+                            setState({ step: 'countdown', seconds: 0 })
+                        }
+                    >
+                        Try again
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={browserDownload}
+                    >
+                        Download
+                    </Button>
+                </>
             )}
             {state.step !== 'installing' && (
                 <Button
