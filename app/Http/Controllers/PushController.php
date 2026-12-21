@@ -122,8 +122,8 @@ class PushController extends Controller
 
         $result = $this->pusher->send(
             $to,
-            $data['title'] ?: 'Test notification',
-            $data['body'] ?: 'Push notifications from Remmo Inventory are working.',
+            ($data['title'] ?? null) ?: 'Test notification',
+            ($data['body'] ?? null) ?: 'Push notifications from Remmo Inventory are working.',
             '/dashboard',
         );
 

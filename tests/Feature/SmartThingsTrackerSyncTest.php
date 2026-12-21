@@ -364,14 +364,30 @@ class SmartThingsTrackerSyncTest extends TestCase
     }
 
     /** @param  list<array<string, mixed>>  $devices */
+    /** @var array<int, array<string, mixed>> The tags SmartThings "has" right now. */
+    private array $fakeDevices = [];
+
+    private bool $fakedOnce = false;
+
+    /**
+     * SmartThings answers with just these tags. Calling it again swaps the tags: Laravel keeps
+     * the first fake it was given, so the answer reads the current list each time.
+     */
     private function fakeOnly(array $devices): void
     {
+        $this->fakeDevices = $devices;
+
+        if ($this->fakedOnce) {
+            return;
+        }
+
+        $this->fakedOnce = true;
         Http::fake([
             'api.smartthings.com/v1/devices/*/geolocation/status' => Http::response(self::NO_POSITION),
             'api.smartthings.com/v1/locations/*/rooms/*' => Http::response(['roomId' => 'r1', 'name' => 'Front desk']),
             'api.smartthings.com/v1/locations/*' => Http::response(['locationId' => '6e72c1d4', 'name' => 'Remmo Office']),
             'api.smartthings.com/v1/locations' => Http::response(['items' => []]),
-            'api.smartthings.com/v1/devices' => Http::response(['items' => $devices, '_links' => []]),
+            'api.smartthings.com/v1/devices' => fn () => Http::response(['items' => $this->fakeDevices, '_links' => []]),
         ]);
     }
 

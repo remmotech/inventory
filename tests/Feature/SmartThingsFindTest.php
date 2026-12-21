@@ -210,7 +210,8 @@ class SmartThingsFindTest extends TestCase
 
         $status = app(FindConnection::class)->status();
         $this->assertStringContainsString('403: Forbidden', (string) $status['last_error']);
-        $this->assertStringContainsString('Share location', (string) $status['last_error']);
+        // Its own copy of Find was refused: open Find once with this account.
+        $this->assertStringContainsString('smartthingsfind.samsung.com', (string) $status['last_error']);
     }
 
     public function test_a_chosen_home_limits_which_find_plugin_and_devices_are_used()

@@ -67,7 +67,7 @@ class UserAdminController extends Controller
 
         $user = new User;
         $user->forceFill([
-            'name' => $data['name'] ?: Str::of($data['email'])->before('@')->replace(['.', '_', '-'], ' ')->title()->toString(),
+            'name' => ($data['name'] ?? null) ?: Str::of($data['email'])->before('@')->replace(['.', '_', '-'], ' ')->title()->toString(),
             'email' => $data['email'],
             'is_admin' => (bool) ($data['is_admin'] ?? false),
             'email_verified_at' => now(), // the admin vouches for the address

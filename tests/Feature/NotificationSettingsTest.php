@@ -33,7 +33,7 @@ class NotificationSettingsTest extends TestCase
         $this->actingAs($user)->get('/settings/notifications')->assertOk()
             ->assertInertia(fn ($page) => $page->component('settings/notifications')
                 ->where('emailReady', true)
-                ->has('kinds', 5)
+                ->has('kinds', count(\App\Support\PushSettings::KINDS))
                 ->where('kinds.0.email', false)); // nothing by default
 
         $this->actingAs($user)->put('/settings/notifications', ['email' => ['rental_overdue', 'low_stock'], 'push' => []])->assertRedirect();
