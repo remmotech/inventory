@@ -18,7 +18,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const isAdmin = page.props.auth.user?.is_admin === true;
     const items = settingsNavGroups(isAdmin).flatMap((g) => g.items);
     // Admin pages (lists of users and phones) need more room than a settings form.
-    const wide = page.url.startsWith('/admin');
+    const wide = /^\/(admin|categories|locations)/.test(page.url);
 
     // Keep the current tab in view in the phone tab row.
     const tabs = useRef<HTMLDivElement>(null);

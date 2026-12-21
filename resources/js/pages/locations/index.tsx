@@ -67,7 +67,7 @@ export default function LocationsIndex({
     return (
         <>
             <Head title="Locations" />
-            <PageShell className="max-w-4xl">
+            <PageShell className="mx-0 max-w-none p-0 md:p-0">
                 <PageHeader
                     title="Locations"
                     description="Where things live. Nest them: Warehouse › Shelf A › Box 3."
@@ -245,5 +245,8 @@ export default function LocationsIndex({
 }
 
 LocationsIndex.layout = {
-    breadcrumbs: [{ title: 'Locations', href: '/locations' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Locations', href: '/locations' },
+    ],
 };

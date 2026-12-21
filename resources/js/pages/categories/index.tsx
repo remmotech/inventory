@@ -78,7 +78,7 @@ export default function CategoriesIndex({
     return (
         <>
             <Head title="Categories" />
-            <PageShell className="max-w-3xl">
+            <PageShell className="mx-0 max-w-none p-0 md:p-0">
                 <PageHeader
                     title="Categories"
                     description="Group similar items together."
@@ -230,5 +230,8 @@ export default function CategoriesIndex({
 }
 
 CategoriesIndex.layout = {
-    breadcrumbs: [{ title: 'Categories', href: '/categories' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Categories', href: '/categories' },
+    ],
 };

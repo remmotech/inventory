@@ -6,13 +6,11 @@ import {
     CalendarClock,
     ChevronLeft,
     LayoutGrid,
-    MapPin,
     MessagesSquare,
     Radar,
     Receipt,
     RefreshCw,
     ScanLine,
-    Tags,
     Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -37,11 +35,6 @@ import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useChatUnread } from '@/lib/chat-live';
 import type { NavItem } from '@/types';
 
-const setupNav: NavItem[] = [
-    { title: 'Locations', href: '/locations', icon: MapPin },
-    { title: 'Categories', href: '/categories', icon: Tags },
-];
-
 export function AppSidebar() {
     const page = usePage<{
         unreadAlerts: number;
@@ -54,8 +47,6 @@ export function AppSidebar() {
     const chatUnreadCount = useChatUnread();
     // In Settings the side menu shows the Settings links instead.
     const inSettings = isSettingsUrl(page.url);
-    // Settings (with Users, Push and App installs for admins) is in the account menu at the bottom.
-    const setupLinks: NavItem[] = setupNav;
 
     const inventoryNav: NavItem[] = [
         { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
@@ -266,28 +257,6 @@ export function AppSidebar() {
                                         </SidebarMenuBadge>
                                     )}
                                 </SidebarMenuItem>
-                            </SidebarMenu>
-                        </SidebarGroup>
-
-                        <SidebarGroup className="px-2 py-0">
-                            <SidebarGroupLabel>Setup</SidebarGroupLabel>
-                            <SidebarMenu>
-                                {setupLinks.map((item) => (
-                                    <SidebarMenuItem key={item.title}>
-                                        <SidebarMenuButton
-                                            asChild
-                                            isActive={isCurrentOrParentUrl(
-                                                item.href,
-                                            )}
-                                            tooltip={{ children: item.title }}
-                                        >
-                                            <Link href={item.href} prefetch>
-                                                {item.icon && <item.icon />}
-                                                <span>{item.title}</span>
-                                            </Link>
-                                        </SidebarMenuButton>
-                                    </SidebarMenuItem>
-                                ))}
                             </SidebarMenu>
                         </SidebarGroup>
                     </>

@@ -5,9 +5,11 @@ import {
     ChartColumn,
     History,
     Lock,
+    MapPin,
     Palette,
     PlugZap,
     Smartphone,
+    Tags,
     UserRound,
     Users,
 } from 'lucide-react';
@@ -32,6 +34,13 @@ export function settingsNavGroups(isAdmin: boolean): SettingsNavGroup[] {
                     icon: Bell,
                 },
                 { title: 'Appearance', href: editAppearance(), icon: Palette },
+            ],
+        },
+        {
+            title: 'Inventory setup',
+            items: [
+                { title: 'Locations', href: '/locations', icon: MapPin },
+                { title: 'Categories', href: '/categories', icon: Tags },
             ],
         },
         {
@@ -81,5 +90,5 @@ export function settingsNavGroups(isAdmin: boolean): SettingsNavGroup[] {
 
 /** Settings and the admin pages share the Settings menu. */
 export function isSettingsUrl(url: string): boolean {
-    return /^\/(settings|admin)(\/|$|\?)/.test(url);
+    return /^\/(settings|admin|categories|locations)(\/|$|\?)/.test(url);
 }
