@@ -27,11 +27,16 @@ type AppUpdater = {
     }): Promise<{ started: boolean }>;
 };
 
-async function appUpdater(): Promise<AppUpdater | null> {
+/**
+ * The plugin comes back wrapped in an object on purpose: a Capacitor plugin is a proxy that
+ * answers every property, including `then`, so returning it bare from an async function makes
+ * JavaScript treat it as a promise and wait for it forever.
+ */
+async function appUpdater(): Promise<{ api: AppUpdater } | null> {
     const { Capacitor, registerPlugin } = await import('@capacitor/core');
 
     return Capacitor.isPluginAvailable('AppUpdater')
-        ? registerPlugin<AppUpdater>('AppUpdater')
+        ? { api: registerPlugin<AppUpdater>('AppUpdater') }
         : null;
 }
 
@@ -109,7 +114,7 @@ export async function phoneUpdateStatus(): Promise<PhoneUpdateStatus> {
     }
 
     try {
-        const updater = await appUpdater();
+        const updater = (await appUpdater())?.api;
 
         if (updater) {
             status.updater = true;
@@ -371,7 +376,7 @@ function UpdateBanner({
         let cancelled = false;
 
         const check = async () => {
-            const updater = await appUpdater().catch(() => null);
+            const updater = (await appUpdater().catch(() => null))?.api;
 
             if (!updater || !update.sha256) {
                 if (!cancelled) {
@@ -436,7 +441,7 @@ function UpdateBanner({
             setState({ step: 'installing' });
             void (async () => {
                 try {
-                    const updater = await appUpdater();
+                    const updater = (await appUpdater())?.api;
                     await updater?.install({
                         url,
                         sha256: update.sha256 ?? '',
@@ -518,7 +523,7 @@ function UpdateBanner({
                 <Button
                     size="sm"
                     onClick={() =>
-                        void appUpdater().then((u) => u?.openSettings())
+                        void appUpdater().then((u) => u?.api.openSettings())
                     }
                 >
                     Allow
