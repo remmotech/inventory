@@ -6,10 +6,26 @@
             name="viewport"
             content="width=device-width, initial-scale=1, viewport-fit=cover"
         />
-        <title>Can’t reach the server</title>
+        <title>Remmo Inventory</title>
+        <!--
+            Built into the Android app: shown when the website doesn't load (no connection,
+            a server problem, or the server sending the app somewhere it can't go).
+            The app passes ?reason=offline|server|redirect&code=…&server=…&from=…
+        -->
         <style>
+            :root {
+                --coral: #f07569;
+            }
+            * {
+                box-sizing: border-box;
+            }
             body {
-                font-family: system-ui, sans-serif;
+                font-family:
+                    system-ui,
+                    -apple-system,
+                    'Segoe UI',
+                    Roboto,
+                    sans-serif;
                 margin: 0;
                 min-height: 100vh;
                 display: grid;
@@ -17,8 +33,52 @@
                 background: #fafafa;
                 color: #111;
                 padding: 24px;
-                box-sizing: border-box;
+                padding-top: max(24px, env(safe-area-inset-top));
                 text-align: center;
+            }
+            main {
+                max-width: 22rem;
+            }
+            .logo {
+                width: 72px;
+                height: 72px;
+                border-radius: 18px;
+                background: var(--coral);
+                display: grid;
+                place-items: center;
+                margin: 0 auto 20px;
+                box-shadow: 0 6px 20px rgb(240 117 105 / 0.35);
+            }
+            .logo svg {
+                width: 40px;
+                height: 40px;
+            }
+            h1 {
+                font-size: 1.35rem;
+                margin: 0 0 8px;
+            }
+            p {
+                color: #555;
+                line-height: 1.5;
+                margin: 0 0 24px;
+            }
+            .small {
+                font-size: 0.8rem;
+                color: #888;
+                margin: 16px 0 0;
+            }
+            button {
+                font: inherit;
+                font-weight: 600;
+                width: 100%;
+                padding: 14px 24px;
+                border-radius: 12px;
+                border: 0;
+                background: var(--coral);
+                color: #fff;
+            }
+            button:disabled {
+                opacity: 0.7;
             }
             @media (prefers-color-scheme: dark) {
                 body {
@@ -29,43 +89,90 @@
                     color: #aaa;
                 }
             }
-            p {
-                color: #666;
-                max-width: 22rem;
-                line-height: 1.5;
-                margin: 0 auto 1.5rem;
-            }
-            button {
-                font: inherit;
-                font-weight: 600;
-                padding: 12px 24px;
-                border-radius: 10px;
-                border: 0;
-                background: #111;
-                color: #fff;
-            }
-            @media (prefers-color-scheme: dark) {
-                button {
-                    background: #fff;
-                    color: #111;
-                }
-            }
         </style>
     </head>
     <body>
-        <div>
-            <h1>Can’t reach the server</h1>
-            <p>
-                Check your internet connection. If the server is a Codespace, it
-                may be stopped, or port 8000 isn’t set to Public.
+        <main>
+            <div class="logo" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <path id="icon" d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01" />
+                </svg>
+            </div>
+            <h1 id="title">Can’t reach Remmo Inventory</h1>
+            <p id="text">
+                Check your internet connection. The app tries again by itself
+                as soon as you’re back online.
             </p>
-            <button
-                onclick="
-                    history.length > 1 ? history.back() : location.reload()
-                "
-            >
-                Try again
-            </button>
-        </div>
+            <button id="retry" type="button">Try again</button>
+            <p class="small" id="note"></p>
+        </main>
+
+        <script>
+            (function () {
+                var q = new URLSearchParams(location.search);
+                var reason = q.get('reason') || 'offline';
+                var code = q.get('code') || '';
+                var server = q.get('server') || '';
+                var from = q.get('from') || server;
+                var title = document.getElementById('title');
+                var text = document.getElementById('text');
+                var note = document.getElementById('note');
+                var button = document.getElementById('retry');
+                var icon = document.getElementById('icon');
+
+                if (reason === 'server') {
+                    title.textContent = 'The server has a problem';
+                    text.textContent =
+                        'Remmo Inventory isn’t answering properly right now. It’s usually fixed quickly; your work isn’t lost.';
+                    note.textContent = code
+                        ? 'Error ' + code + '. If it keeps happening, tell your admin.'
+                        : '';
+                    icon.setAttribute(
+                        'd',
+                        'M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z',
+                    );
+                } else if (reason === 'redirect') {
+                    title.textContent = 'Something went wrong';
+                    text.textContent =
+                        'The server sent the app to a page it can’t open. This usually means the server is being updated or set up. Try again in a minute.';
+                    note.textContent = 'If it keeps happening, tell your admin.';
+                    icon.setAttribute(
+                        'd',
+                        'M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z',
+                    );
+                }
+
+                function go() {
+                    if (!from) {
+                        location.reload();
+                        return;
+                    }
+                    button.disabled = true;
+                    button.textContent = 'Opening…';
+                    location.href = from;
+                }
+
+                button.addEventListener('click', go);
+
+                // Back online, or the server answers again: open it by itself.
+                var tries = 0;
+                function check() {
+                    if (!server || !navigator.onLine) {
+                        return;
+                    }
+                    fetch(server + '/up', { mode: 'no-cors', cache: 'no-store' })
+                        .then(function () {
+                            // Reached it. For a server problem, only go back now and then.
+                            if (reason === 'offline' || ++tries % 4 === 0) {
+                                go();
+                            }
+                        })
+                        .catch(function () {});
+                }
+
+                window.addEventListener('online', check);
+                setInterval(check, 15000);
+            })();
+        </script>
     </body>
 </html>
