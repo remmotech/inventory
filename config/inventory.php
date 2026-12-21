@@ -61,6 +61,18 @@ return [
         'credentials' => env('FIREBASE_CREDENTIALS', storage_path('app/private/firebase-service-account.json')),
     ],
 
+    /*
+    | Voice and video calls. Calls go phone to phone; when two networks can't reach each other
+    | directly, a relay (TURN, coturn on this server: deploy/turn-setup.sh) passes the call along.
+    | It can't listen in: the call is encrypted end to end either way.
+    */
+    'calls' => [
+        'turn_host' => env('TURN_HOST'),
+        'turn_secret' => env('TURN_SECRET'),
+        'turn_tls' => (bool) env('TURN_TLS', false),
+        'stun' => env('CALLS_STUN', 'stun:stun.l.google.com:19302'),
+    ],
+
     'android' => [
         // Where the "Android APK" workflow publishes releases (for php artisan android:publish).
         'github_repo' => env('ANDROID_GITHUB_REPO', 'remmotech/inventory'),

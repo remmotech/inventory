@@ -19,6 +19,7 @@ import { ChatAvatar, Conversation } from '@/components/chat/conversation';
 import type { OpenChat } from '@/components/chat/conversation';
 import { openChat, useChatEvents, useOnline } from '@/lib/chat-live';
 import type { ChatEvent } from '@/lib/chat-live';
+import { FullScreenCallsTip } from '@/components/call/full-screen-tip';
 import { decrypt } from '@/lib/e2e';
 import type { Cipher } from '@/lib/e2e';
 import { echoConnected } from '@/lib/echo';
@@ -222,6 +223,7 @@ export default function ChatPage({
                             <MessageSquarePlus /> New message
                         </Button>
                     </div>
+                    <FullScreenCallsTip />
                     <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
                         {list.map((c) => {
                             const isOnline = c.other

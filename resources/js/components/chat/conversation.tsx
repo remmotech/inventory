@@ -12,11 +12,16 @@ import {
     MoreHorizontal,
     NotebookPen,
     Pencil,
+    Phone,
+    PhoneIncoming,
+    PhoneMissed,
+    PhoneOutgoing,
     SendHorizontal,
     ShieldCheck,
     Timer,
     Trash2,
     Users,
+    Video,
     X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -52,6 +57,7 @@ import {
     securityCode,
     shareMissingKeys,
 } from '@/lib/e2e';
+import { startCall } from '@/lib/calls';
 import { echo, echoConnected } from '@/lib/echo';
 import { cn } from '@/lib/utils';
 import { lastSeen } from '@/lib/when';
@@ -141,6 +147,100 @@ function initials(name: string): string {
             .slice(0, 2)
             .map((w) => w[0]?.toUpperCase())
             .join('') || '?'
+    );
+}
+
+/** A call in the chat: "Missed voice call", "Video call · 4:12", with Call back. */
+function CallNote({
+    m,
+    mine,
+    onCallBack,
+}: {
+    m: ChatMessage;
+    mine: boolean;
+    onCallBack?: (media: 'audio' | 'video') => void;
+}) {
+    const media = m.meta?.media === 'video' ? 'video' : 'audio';
+    const outcome = m.meta?.outcome ?? 'ended';
+    const kind = media === 'video' ? 'video call' : 'voice call';
+    const seconds = m.meta?.seconds ?? 0;
+    const length =
+        seconds >= 3600
+            ? `${Math.floor(seconds / 3600)}:${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
+            : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    const missed = !mine && (outcome === 'missed' || outcome === 'busy');
+    const text = mine
+        ? outcome === 'ended'
+            ? `Outgoing ${kind}`
+            : outcome === 'declined'
+              ? `${kind[0].toUpperCase()}${kind.slice(1)} declined`
+              : `No answer · ${kind}`
+        : outcome === 'ended'
+          ? `Incoming ${kind}`
+          : outcome === 'declined'
+            ? `Declined ${kind}`
+            : `Missed ${kind}`;
+    const Icon =
+        media === 'video'
+            ? Video
+            : missed
+              ? PhoneMissed
+              : mine
+                ? PhoneOutgoing
+                : PhoneIncoming;
+
+    return (
+        <div
+            className={cn(
+                'my-1.5 flex',
+                mine ? 'justify-end' : 'justify-start',
+            )}
+        >
+            <div
+                className={cn(
+                    'flex items-center gap-3 rounded-2xl border bg-card px-3 py-2 shadow-sm',
+                    missed && 'border-red-200 dark:border-red-900',
+                )}
+            >
+                <span
+                    className={cn(
+                        'flex size-9 items-center justify-center rounded-full',
+                        missed
+                            ? 'bg-red-100 text-red-600 dark:bg-red-950'
+                            : 'bg-muted',
+                    )}
+                >
+                    <Icon className="size-4" />
+                </span>
+                <span className="text-sm">
+                    <span
+                        className={cn(
+                            'block font-medium',
+                            missed && 'text-red-600',
+                        )}
+                    >
+                        {text}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                        {new Date(m.at).toLocaleTimeString([], {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                        })}
+                        {outcome === 'ended' && seconds > 0 && ` · ${length}`}
+                    </span>
+                </span>
+                {onCallBack && (
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-[#F07569]"
+                        onClick={() => onCallBack(media)}
+                    >
+                        Call {mine && outcome !== 'ended' ? 'again' : 'back'}
+                    </Button>
+                )}
+            </div>
+        </div>
     );
 }
 
@@ -821,6 +921,23 @@ export function Conversation({
         }
     };
 
+    /** Voice or video call with the other person in this chat. */
+    const call = (media: 'audio' | 'video') => {
+        if (!open.other) {
+            return;
+        }
+
+        void startCall(
+            open.id,
+            { id: open.other.id, name: open.other.name },
+            media,
+        ).catch((e: unknown) =>
+            toast.error(
+                e instanceof Error ? e.message : 'The call didn’t start.',
+            ),
+        );
+    };
+
     const showCode = async () => {
         setCodeOpen(true);
         setCode(null);
@@ -951,6 +1068,26 @@ export function Conversation({
                         <Users />
                     </Button>
                 )}
+                {(open.type === 'direct' || secure) && open.other && (
+                    <>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Voice call"
+                            onClick={() => call('audio')}
+                        >
+                            <Phone />
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Video call"
+                            onClick={() => call('video')}
+                        >
+                            <Video />
+                        </Button>
+                    </>
+                )}
                 {open.type === 'direct' && (
                     <Button
                         variant="ghost"
@@ -1069,6 +1206,27 @@ export function Conversation({
                         new Date(m.at).getTime() - new Date(prev.at).getTime() <
                             5 * 60_000;
                     const body = textOf(m);
+
+                    if (m.kind === 'call' || m.kind === 'missed_call') {
+                        return (
+                            <div key={m.id} id={`msg-${m.id}`}>
+                                {newDay && (
+                                    <p className="py-3 text-center text-xs text-muted-foreground">
+                                        {dayLabel(m.at)}
+                                    </p>
+                                )}
+                                <CallNote
+                                    m={m}
+                                    mine={m.user_id === me.id}
+                                    onCallBack={
+                                        open.other
+                                            ? (media) => call(media)
+                                            : undefined
+                                    }
+                                />
+                            </div>
+                        );
+                    }
 
                     if (m.kind !== 'text') {
                         return (

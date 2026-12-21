@@ -39,6 +39,17 @@ Route::middleware(['auth'])->group(function () {
     Route::inertia('tools/calculator', 'tools/calculator')->name('tools.calculator');
 
     // Team chat and direct messages.
+    // Voice and video calls (set up here; the call itself goes phone to phone).
+    Route::get('calls/ice', [\App\Http\Controllers\CallController::class, 'ice'])->middleware('throttle:60,1,calls.ice')->name('calls.ice');
+    Route::get('calls/current', [\App\Http\Controllers\CallController::class, 'current'])->middleware('throttle:120,1,calls.current')->name('calls.current');
+    Route::post('chat/{conversation}/call', [\App\Http\Controllers\CallController::class, 'start'])->middleware('throttle:20,1,calls.start')->name('calls.start');
+    Route::get('calls/{call}', [\App\Http\Controllers\CallController::class, 'show'])->middleware('throttle:120,1,calls.show')->name('calls.show');
+    Route::post('calls/{call}/answer', [\App\Http\Controllers\CallController::class, 'answer'])->middleware('throttle:30,1,calls.answer')->name('calls.answer');
+    Route::post('calls/{call}/decline', [\App\Http\Controllers\CallController::class, 'decline'])->middleware('throttle:30,1,calls.decline')->name('calls.decline');
+    Route::post('calls/{call}/end', [\App\Http\Controllers\CallController::class, 'end'])->middleware('throttle:30,1,calls.end')->name('calls.end');
+    Route::post('calls/{call}/signal', [\App\Http\Controllers\CallController::class, 'signal'])->middleware('throttle:600,1,calls.signal')->name('calls.signal');
+    Route::post('calls/{call}/ping', [\App\Http\Controllers\CallController::class, 'ping'])->middleware('throttle:60,1,calls.ping')->name('calls.ping');
+
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
     Route::get('chat/with/{user}', [\App\Http\Controllers\ChatController::class, 'direct'])->name('chat.direct');
     Route::get('chat/secure/{user}', [\App\Http\Controllers\ChatController::class, 'secure'])->name('chat.secure');

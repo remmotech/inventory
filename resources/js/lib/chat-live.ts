@@ -9,7 +9,14 @@ export type ChatMessage = {
     conversation_id: number;
     user_id: number | null;
     user_name: string;
-    kind: 'text' | 'timer';
+    kind: 'text' | 'timer' | 'history' | 'call' | 'missed_call';
+    /** Call notes: which call, voice/video, how it went, how long (seconds). */
+    meta?: {
+        call_id?: number;
+        media?: 'audio' | 'video';
+        outcome?: string;
+        seconds?: number;
+    } | null;
     body: string;
     cipher: import('@/lib/e2e').Cipher | null;
     client_id: string | null;

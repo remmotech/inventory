@@ -56,7 +56,11 @@ export async function startPush(): Promise<void> {
         'pushNotificationReceived',
         (notification) => {
             // An end-to-end chat message: the open app already shows its own note.
-            if (notification.data?.type === 'e2e-chat') {
+            if (
+                notification.data?.type === 'e2e-chat' ||
+                notification.data?.type === 'call' ||
+                notification.data?.type === 'call-end'
+            ) {
                 return;
             }
 

@@ -19,6 +19,8 @@ as_app "php /usr/local/bin/composer install --no-dev --optimize-autoloader --no-
 
 # Live chat settings first: the web pages are built with them.
 bash "$APP_DIR/deploy/reverb-setup.sh"
+# Call relay (voice/video calls between networks that can't reach each other directly).
+bash "$APP_DIR/deploy/turn-setup.sh" || echo "   ! Call relay setup didn't finish; calls still work on most networks." >&2
 
 echo "==> Building the web pages"
 as_app "npm ci --no-audit --no-fund --loglevel=error && npm run build >/dev/null"

@@ -23,3 +23,9 @@ Schedule::command('model:prune', ['--model' => [\App\Models\Activity::class]])->
     $this->info(app(\App\Services\Chat\Chat::class)->expire().' expired chat messages removed.');
 })->purpose('Remove disappeared secure chat messages');
 Schedule::command('chat:expire')->everyMinute()->withoutOverlapping();
+
+// Calls: ringing too long → missed; calls whose phones went quiet → ended.
+\Illuminate\Support\Facades\Artisan::command('calls:cleanup', function () {
+    $this->info(app(\App\Services\Calls\Calls::class)->cleanup().' calls closed.');
+})->purpose('Close calls that rang out or went quiet');
+Schedule::command('calls:cleanup')->everyMinute()->withoutOverlapping();

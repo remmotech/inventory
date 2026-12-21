@@ -27,6 +27,7 @@ class Message extends Model
         return [
             'body' => 'encrypted',
             'cipher' => 'array',
+            'meta' => 'array',
             'edited_at' => 'datetime',
             'deleted_at' => 'datetime',
             'expires_at' => 'datetime',
@@ -91,6 +92,8 @@ class Message extends Model
             'user_id' => $this->user_id,
             'user_name' => $this->user?->name ?? ($this->kind === 'text' ? 'Former member' : ''),
             'kind' => $this->kind,
+            // Call notes: which call, voice/video, how it went, how long.
+            'meta' => $this->meta,
             'body' => $deleted || $this->cipher ? '' : (string) $this->body,
             'cipher' => $deleted ? null : $this->cipher,
             'client_id' => $this->client_id,

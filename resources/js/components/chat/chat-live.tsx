@@ -76,8 +76,12 @@ export function ChatLive() {
             }) => {
                 emitChatEvent({ kind: 'message', ...e });
 
-                // Your own, and notes like "set to disappear after…", don't count.
-                if (e.message.user_id === userId || e.message.kind !== 'text') {
+                // Your own, and notes like "set to disappear after…", don't count (missed calls do).
+                if (
+                    e.message.user_id === userId ||
+                    (e.message.kind !== 'text' &&
+                        e.message.kind !== 'missed_call')
+                ) {
                     return;
                 }
 

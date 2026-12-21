@@ -96,7 +96,7 @@ class Firebase
      * @param  array<string, string>  $data
      * @return bool false when the token is no longer valid
      */
-    public function sendData(string $token, array $data): bool
+    public function sendData(string $token, array $data, ?int $ttlSeconds = null): bool
     {
         $creds = $this->credentials() ?? throw new RuntimeException('Push is not set up: the Firebase key file is missing.');
 
@@ -107,7 +107,8 @@ class Firebase
                 'message' => [
                     'token' => $token,
                     'data' => $data,
-                    'android' => ['priority' => 'high'],
+                    // A ring that arrives late is worse than none.
+                    'android' => array_filter(['priority' => 'high', 'ttl' => $ttlSeconds !== null ? "{$ttlSeconds}s" : null]),
                 ],
             ]);
 

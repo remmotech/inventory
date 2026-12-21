@@ -26,8 +26,32 @@ public class ChatMessagingService extends MessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage message) {
         Map<String, String> data = message.getData();
+        String type = data.get("type");
 
-        if (!"e2e-chat".equals(data.get("type")) || Updater.appVisible) {
+        // Calls: ring (the app rings itself when it's open), or stop ringing.
+        if ("call".equals(type)) {
+            if (!Updater.appVisible && !CallNativePlugin.isInCall()) {
+                long expires = 0;
+
+                try {
+                    expires = Long.parseLong(data.get("expires")) * 1000L;
+                } catch (Exception ignored) {
+                    expires = System.currentTimeMillis() + 40000;
+                }
+
+                CallNotifications.showIncoming(this, data.get("call_id"), data.get("name") != null ? data.get("name") : "Someone",
+                        "video".equals(data.get("media")), expires);
+            }
+
+            return;
+        }
+
+        if ("call-end".equals(type)) {
+            CallNotifications.cancel(this, data.get("call_id"));
+            return;
+        }
+
+        if (!"e2e-chat".equals(type) || Updater.appVisible) {
             // The app shows its own note when it's open.
             super.onMessageReceived(message);
             return;
