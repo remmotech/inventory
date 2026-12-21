@@ -45,7 +45,7 @@ export function ChatLive() {
                 .then(() => shareMissingKeys())
                 .catch(() => undefined);
         const t0 = window.setTimeout(run, 3000);
-        const t = window.setInterval(run, 5 * 60_000);
+        const t = window.setInterval(run, 60_000);
         const onVisible = () => {
             if (document.visibilityState === 'visible') {
                 run();

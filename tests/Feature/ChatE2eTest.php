@@ -113,13 +113,17 @@ class ChatE2eTest extends TestCase
             ->assertJsonPath('work.0.missing.0.id', self::DOVID_NEW);
 
         $entry = ['message_id' => $id, 'device_id' => self::DOVID_NEW, 'iv' => 'bmV3', 'k' => 'cmV3cmFw'];
+        \Illuminate\Support\Facades\Event::fake([\App\Events\ChatMessageUpdated::class]);
         $this->actingAs($this->shiya)->postJson('/chat-rewrap', ['device_id' => self::SHIYA_LAPTOP, 'entries' => [$entry]])
             ->assertJsonPath('added', 1);
+        // Sent again live, so Dovid's new phone unlocks it right away.
+        \Illuminate\Support\Facades\Event::assertDispatchedTimes(\App\Events\ChatMessageUpdated::class, 1);
         $this->assertSame(['iv' => 'bmV3', 'k' => 'cmV3cmFw', 'by' => self::SHIYA_LAPTOP], Message::find($id)->cipher['keys'][self::DOVID_NEW]);
 
         // Once is enough: nobody can overwrite it.
         $this->actingAs($this->dovid)->postJson('/chat-rewrap', ['device_id' => self::DOVID_PHONE, 'entries' => [[...$entry, 'k' => 'b3RoZXI=']]])
             ->assertJsonPath('added', 0);
+        \Illuminate\Support\Facades\Event::assertDispatchedTimes(\App\Events\ChatMessageUpdated::class, 1); // nothing changed: not again
         $this->assertSame('cmV3cmFw', Message::find($id)->cipher['keys'][self::DOVID_NEW]['k']);
 
         // Only from your own device, and only for members' devices.

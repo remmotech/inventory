@@ -216,12 +216,14 @@ const inFlight = new Map<number, Promise<DeviceKey[]>>();
  */
 export async function chatKeys(
     conversationId: number,
-    fresh = false,
+    fresh: boolean | 'force' = false,
 ): Promise<DeviceKey[]> {
     const hit = keyLists.get(conversationId);
     const age = hit ? Date.now() - hit.at : Infinity;
+    // force: a key we need is missing (someone's new device): ask now, unless we just did.
+    const maxAge = fresh === 'force' ? 1_500 : fresh ? 5_000 : 30_000;
 
-    if (hit && (fresh ? age < 5_000 : age < 30_000)) {
+    if (hit && age < maxAge) {
         return hit.keys;
     }
 
@@ -331,7 +333,8 @@ export async function encryptFor(
     options: { myUserId: number; notifications: boolean },
 ): Promise<Cipher> {
     const me = await myDevice();
-    const keys = (await chatKeys(conversationId, true)).filter(
+    // The newest list, so a device added a moment ago gets this message too.
+    const keys = (await chatKeys(conversationId, 'force')).filter(
         (k) =>
             (k.kind ?? 'device') === 'device' ||
             (options.notifications && k.user_id !== options.myUserId),
@@ -419,7 +422,7 @@ async function messageKeyRaw(
     }
 
     if (!locker) {
-        keys = await chatKeys(conversationId, true);
+        keys = await chatKeys(conversationId, 'force');
         locker = find(keys);
     }
 

@@ -568,14 +568,43 @@ export function Conversation({
 
     const replace = useCallback((m: ChatMessage) => {
         setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...m } : x)));
-        // An edited secure message is read again.
+        // An edited message (or one just unlocked for this device by another) is read again.
         setPlain((p) => {
             const next = { ...p };
             delete next[`id:${m.id}`];
 
             return next;
         });
+        setUnreadable((u) => {
+            const next = { ...u };
+            delete next[m.id];
+
+            return next;
+        });
     }, []);
+
+    // Not unlocked yet: try again every few seconds for a minute (a new device's key may
+    // just be arriving), then wait for another device to unlock it (it updates live).
+    const retries = useRef(0);
+
+    useEffect(() => {
+        if (!Object.keys(unreadable).length) {
+            retries.current = 0;
+
+            return;
+        }
+
+        if (retries.current >= 12) {
+            return;
+        }
+
+        const t = window.setTimeout(() => {
+            retries.current += 1;
+            setUnreadable({});
+        }, 5000);
+
+        return () => window.clearTimeout(t);
+    }, [unreadable]);
 
     // Live: new messages, changes and "seen" moves.
     const onEvent = useCallback(

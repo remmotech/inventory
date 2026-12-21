@@ -409,9 +409,11 @@ class Chat
     {
         abort_unless(\App\Models\ChatDeviceKey::where('user_id', $me->id)->where('device_id', $myDeviceId)->where('kind', 'device')->exists(), 403);
         $added = 0;
+        $changed = [];
 
         foreach (collect($entries)->groupBy('message_id') as $messageId => $forMessage) {
-            DB::transaction(function () use ($me, $myDeviceId, $messageId, $forMessage, &$added) {
+            DB::transaction(function () use ($me, $myDeviceId, $messageId, $forMessage, &$added, &$changed) {
+                $before = $added;
                 $m = Message::lockForUpdate()->find($messageId);
 
                 if (! $m || ! $m->cipher || ! isset($m->cipher['keys'][$myDeviceId]) || ! $this->isMember($me, $m->conversation)) {
@@ -432,8 +434,16 @@ class Chat
                     }
                 }
 
-                $m->forceFill(['cipher' => $cipher])->save();
+                if ($added > $before) {
+                    $m->forceFill(['cipher' => $cipher])->save();
+                    $changed[] = $m->id;
+                }
             });
+        }
+
+        // The devices that just got keys unlock these right away (they arrive as updates).
+        foreach (Message::whereIn('id', array_unique($changed))->get() as $m) {
+            $this->updated($m);
         }
 
         return $added;
