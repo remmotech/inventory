@@ -35,6 +35,95 @@ async function appUpdater(): Promise<AppUpdater | null> {
         : null;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const t = window.setTimeout(
+            () => reject(new Error('The app didn’t answer the update check.')),
+            ms,
+        );
+        promise.then(
+            (v) => {
+                window.clearTimeout(t);
+                resolve(v);
+            },
+            (e) => {
+                window.clearTimeout(t);
+                reject(e);
+            },
+        );
+    });
+}
+
+/** Ask the update banner to check right now (Settings → Android app → Check for updates). */
+export const CHECK_UPDATE_EVENT = 'inventory:check-update';
+
+export type PhoneUpdateStatus = {
+    installedName: string;
+    installedBuild: number;
+    updater: boolean;
+    allowed: boolean | null;
+    lastError: string | null;
+    serverName: string | null;
+    serverBuild: number | null;
+    skippedBuild: number | null;
+    problem: string | null;
+};
+
+/** What this phone sees: its own version, the server's, and whether it can update itself. */
+export async function phoneUpdateStatus(): Promise<PhoneUpdateStatus> {
+    const status: PhoneUpdateStatus = {
+        installedName: '?',
+        installedBuild: 0,
+        updater: false,
+        allowed: null,
+        lastError: null,
+        serverName: null,
+        serverBuild: null,
+        skippedBuild:
+            parseInt(
+                localStorage.getItem('android-update-skipped') ?? '',
+                10,
+            ) || null,
+        problem: null,
+    };
+
+    try {
+        const { App } = await import('@capacitor/app');
+        const info = await withTimeout(App.getInfo(), 5000);
+        status.installedName = info.version;
+        status.installedBuild = parseInt(info.build, 10) || 0;
+    } catch (e) {
+        status.problem = `Couldn’t read the app version: ${e instanceof Error ? e.message : String(e)}`;
+    }
+
+    try {
+        const res = await fetch('/app/android/latest', {
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+        });
+        const latest: Latest = await res.json();
+        status.serverName = latest.version_name ?? null;
+        status.serverBuild = latest.version_code ?? null;
+    } catch (e) {
+        status.problem ??= `Couldn’t ask the server: ${e instanceof Error ? e.message : String(e)}`;
+    }
+
+    try {
+        const updater = await appUpdater();
+
+        if (updater) {
+            status.updater = true;
+            const can = await withTimeout(updater.canInstall(), 8000);
+            status.allowed = can.allowed;
+            status.lastError = can.lastError;
+        }
+    } catch (e) {
+        status.problem ??= `The updater didn’t answer: ${e instanceof Error ? e.message : String(e)}`;
+    }
+
+    return status;
+}
+
 type CapacitorGlobal = {
     isNativePlatform?: () => boolean;
     getPlatform?: () => string;
@@ -214,6 +303,12 @@ export function NativeAppBridge() {
 
         void checkForUpdate();
 
+        const onManualCheck = () => {
+            localStorage.removeItem('android-update-skipped');
+            void checkForUpdate();
+        };
+        window.addEventListener(CHECK_UPDATE_EVENT, onManualCheck);
+
         const onVisible = () => {
             if (document.visibilityState === 'visible') {
                 void checkForUpdate();
@@ -227,6 +322,7 @@ export function NativeAppBridge() {
 
         return () => {
             cancelled = true;
+            window.removeEventListener(CHECK_UPDATE_EVENT, onManualCheck);
             document.removeEventListener('visibilitychange', onVisible);
             window.clearInterval(timer);
         };
@@ -288,7 +384,7 @@ function UpdateBanner({
             let can: Awaited<ReturnType<AppUpdater['canInstall']>>;
 
             try {
-                can = await updater.canInstall();
+                can = await withTimeout(updater.canInstall(), 8000);
             } catch (e) {
                 // Show the problem (and the browser download) instead of nothing.
                 if (!cancelled) {

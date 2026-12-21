@@ -2,6 +2,7 @@ import { Head } from '@inertiajs/react';
 import { Download, Smartphone } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import Heading from '@/components/heading';
+import { PhoneUpdateStatusPanel } from '@/components/inventory/phone-update-status';
 import { Button } from '@/components/ui/button';
 
 type Latest = {
@@ -36,6 +37,8 @@ export default function AndroidSettings({
                     title="Android app"
                     description="The app opens this server, so changes here show up in the app right away. Only the app shell itself needs the occasional update."
                 />
+
+                <PhoneUpdateStatusPanel />
 
                 {latest ? (
                     <div className="flex flex-wrap items-center gap-5 rounded-lg border p-4">
