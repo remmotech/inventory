@@ -34,6 +34,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('scan/lookup', [ScanController::class, 'lookup'])->middleware('throttle:60,1')->name('scan.lookup');
 
     Route::get('items/similar', [ItemController::class, 'similar'])->middleware('throttle:60,1')->name('items.similar');
+    // Tools (profile menu): handy extras, like the Remmo Calculator.
+    Route::inertia('tools', 'tools/index')->name('tools.index');
+    Route::inertia('tools/calculator', 'tools/calculator')->name('tools.calculator');
+
     // Team chat and direct messages.
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
     Route::get('chat/with/{user}', [\App\Http\Controllers\ChatController::class, 'direct'])->name('chat.direct');

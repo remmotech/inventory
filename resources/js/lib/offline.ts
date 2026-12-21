@@ -16,6 +16,7 @@ const OFFLINE_PAGES = [
     '/customers',
     '/alerts',
     '/trackers',
+    '/tools/calculator',
 ];
 
 const WARM_EVERY_MS = 10 * 60_000;
@@ -97,6 +98,7 @@ export async function warmOfflineCopy(userId: number, inertiaVersion: string) {
                 'customers/index',
                 'alerts/index',
                 'trackers/index',
+                'tools/calculator',
             ]
                 .map((name) => pages[`../pages/${name}.tsx`])
                 .filter(Boolean)
