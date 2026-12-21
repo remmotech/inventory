@@ -43,7 +43,15 @@ class HandleInertiaRequests extends Middleware
             ],
             'unreadAlerts' => fn () => $request->user()?->unreadNotifications()->count() ?? 0,
             // Unread chat messages (the badge on Chat in the menu).
-            'chatUnread' => fn () => $request->user() ? app(\App\Services\Chat\Chat::class)->unreadCount($request->user()) : 0,
+            'chatUnread' => function () use ($request) {
+                try {
+                    return $request->user() ? app(\App\Services\Chat\Chat::class)->unreadCount($request->user()) : 0;
+                } catch (\Throwable $e) {
+                    report($e); // e.g. mid-update, before the chat tables exist
+
+                    return 0;
+                }
+            },
             // Stays up until the item is back (not cleared by reading the alert).
             'overdueRentals' => fn () => $request->user() ? \App\Models\Rental::overdue()->count() : 0,
             // Charges Autotask didn't accept — shown on Customers until retried.

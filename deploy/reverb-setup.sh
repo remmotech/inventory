@@ -12,7 +12,14 @@ PORT="${REVERB_PORT_LOCAL:-8085}"   # only on this server (127.0.0.1), never ope
 
 has() { grep -qE "^$1=.+" "$ENV"; }
 get() { grep -E "^$1=" "$ENV" | tail -n1 | cut -d= -f2- | tr -d '"'; }
-put() { if grep -qE "^#?\s*$1=" "$ENV"; then sed -i -E "s|^#?\s*$1=.*|$1=$2|" "$ENV"; else echo "$1=$2" >> "$ENV"; fi; }
+put() {
+  if grep -qE "^#?\s*$1=" "$ENV"; then sed -i -E "s|^#?\s*$1=.*|$1=$2|" "$ENV"
+  else
+    # Start on a new line even if the file doesn't end with one.
+    [ -z "$(tail -c1 "$ENV")" ] || echo >> "$ENV"
+    echo "$1=$2" >> "$ENV"
+  fi
+}
 rand() { tr -dc 'a-z0-9' < /dev/urandom | head -c "$1"; }
 
 echo "==> Live chat (Reverb)"
