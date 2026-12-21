@@ -133,6 +133,15 @@ class FortifyServiceProvider extends ServiceProvider
         });
         /* @end-chisel-2fa */
 
+        // Confirming your password (e.g. to open Settings -> Security): 6 tries a minute.
+        RateLimiter::for('confirm-password', function (Request $request) {
+            return Limit::perMinute(6)->by('confirm-password|'.($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        });
+
+        RateLimiter::for('verification', function (Request $request) {
+            return Limit::perMinute(6)->by('verification|'.($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        });
+
         RateLimiter::for('login', function (Request $request) {
             $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
 

@@ -116,6 +116,10 @@ return [
 
     'limiters' => [
         'login' => 'login',
+        // Named limiters, each with its own count (Fortify's default "6,1" would share one
+        // count with every other plain limit in the app, e.g. the chat's).
+        'confirm-password' => 'confirm-password',
+        'verification' => 'verification',
         /* @chisel-2fa */
         'two-factor' => 'two-factor',
         /* @end-chisel-2fa */

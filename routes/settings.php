@@ -26,7 +26,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('security.edit');
 
     Route::put('settings/password', [SecurityController::class, 'update'])
-        ->middleware('throttle:6,1')
+        // Its own count (a plain throttle:6,1 shares one count with every other plain limit).
+        ->middleware('throttle:6,1,user-password.update')
         ->name('user-password.update');
 
     Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
@@ -34,8 +35,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('settings/archive', [ArchiveController::class, 'index'])->name('archive.index');
     Route::get('settings/notifications', [NotificationController::class, 'edit'])->name('notifications.edit');
     Route::put('settings/notifications', [NotificationController::class, 'update'])->name('notifications.update');
-    Route::post('settings/notifications/test', [NotificationController::class, 'test'])->middleware('throttle:6,1')->name('notifications.test');
-    Route::post('settings/notifications/test-push', [NotificationController::class, 'testPush'])->middleware('throttle:6,1')->name('notifications.test-push');
+    Route::post('settings/notifications/test', [NotificationController::class, 'test'])->middleware('throttle:6,1,notifications.test')->name('notifications.test');
+    Route::post('settings/notifications/test-push', [NotificationController::class, 'testPush'])->middleware('throttle:6,1,notifications.test-push')->name('notifications.test-push');
 });
 
 /* @chisel-passkeys */

@@ -24,16 +24,16 @@ use Illuminate\Support\Facades\Route;
 Route::redirect('/', '/dashboard')->name('home');
 
 // Android app updates: the app checks this (logged in or not) and downloads the APK.
-Route::get('app/android/latest', [AndroidAppController::class, 'latest'])->middleware('throttle:60,1')->name('android.latest');
-Route::get('app/android/download', [AndroidAppController::class, 'download'])->middleware('throttle:20,1')->name('android.download');
+Route::get('app/android/latest', [AndroidAppController::class, 'latest'])->middleware('throttle:60,1,android.latest')->name('android.latest');
+Route::get('app/android/download', [AndroidAppController::class, 'download'])->middleware('throttle:20,1,android.download')->name('android.download');
 
 Route::middleware(['auth'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('scan', [ScanController::class, 'index'])->name('scan');
-    Route::get('scan/lookup', [ScanController::class, 'lookup'])->middleware('throttle:60,1')->name('scan.lookup');
+    Route::get('scan/lookup', [ScanController::class, 'lookup'])->middleware('throttle:60,1,scan.lookup')->name('scan.lookup');
 
-    Route::get('items/similar', [ItemController::class, 'similar'])->middleware('throttle:60,1')->name('items.similar');
+    Route::get('items/similar', [ItemController::class, 'similar'])->middleware('throttle:60,1,items.similar')->name('items.similar');
     // Tools (profile menu): handy extras, like the Remmo Calculator.
     Route::inertia('tools', 'tools/index')->name('tools.index');
     Route::inertia('tools/calculator', 'tools/calculator')->name('tools.calculator');
@@ -44,15 +44,15 @@ Route::middleware(['auth'])->group(function () {
     Route::get('chat/secure/{user}', [\App\Http\Controllers\ChatController::class, 'secure'])->name('chat.secure');
     Route::get('chat/notes', [\App\Http\Controllers\ChatController::class, 'notes'])->name('chat.notes');
     Route::get('chat/{conversation}', [\App\Http\Controllers\ChatController::class, 'show'])->name('chat.show');
-    Route::get('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'messages'])->middleware('throttle:120,1')->name('chat.messages');
-    Route::post('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'send'])->middleware('throttle:60,1')->name('chat.send');
-    Route::post('chat/{conversation}/read', [\App\Http\Controllers\ChatController::class, 'read'])->middleware('throttle:120,1')->name('chat.read');
-    Route::patch('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'edit'])->middleware('throttle:60,1')->name('chat.edit');
-    Route::delete('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'destroy'])->middleware('throttle:60,1')->name('chat.destroy');
-    Route::post('chat/{conversation}/messages/{message}/react', [\App\Http\Controllers\ChatController::class, 'react'])->middleware('throttle:120,1')->name('chat.react');
-    Route::post('chat/{conversation}/timer', [\App\Http\Controllers\ChatController::class, 'timer'])->middleware('throttle:30,1')->name('chat.timer');
-    Route::get('chat/{conversation}/keys', [\App\Http\Controllers\ChatController::class, 'keys'])->middleware('throttle:120,1')->name('chat.keys');
-    Route::post('chat-keys', [\App\Http\Controllers\ChatController::class, 'registerKey'])->middleware('throttle:30,1')->name('chat.register-key');
+    Route::get('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'messages'])->middleware('throttle:120,1,chat.messages')->name('chat.messages');
+    Route::post('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'send'])->middleware('throttle:60,1,chat.send')->name('chat.send');
+    Route::post('chat/{conversation}/read', [\App\Http\Controllers\ChatController::class, 'read'])->middleware('throttle:120,1,chat.read')->name('chat.read');
+    Route::patch('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'edit'])->middleware('throttle:60,1,chat.edit')->name('chat.edit');
+    Route::delete('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'destroy'])->middleware('throttle:60,1,chat.destroy')->name('chat.destroy');
+    Route::post('chat/{conversation}/messages/{message}/react', [\App\Http\Controllers\ChatController::class, 'react'])->middleware('throttle:120,1,chat.react')->name('chat.react');
+    Route::post('chat/{conversation}/timer', [\App\Http\Controllers\ChatController::class, 'timer'])->middleware('throttle:30,1,chat.timer')->name('chat.timer');
+    Route::get('chat/{conversation}/keys', [\App\Http\Controllers\ChatController::class, 'keys'])->middleware('throttle:120,1,chat.keys')->name('chat.keys');
+    Route::post('chat-keys', [\App\Http\Controllers\ChatController::class, 'registerKey'])->middleware('throttle:30,1,chat.register-key')->name('chat.register-key');
 
     Route::get('items/labels', [ItemController::class, 'labels'])->name('items.labels');
     Route::resource('items', ItemController::class);
@@ -83,8 +83,8 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware(EnsureUserIsAdmin::class)->prefix('admin')->name('admin.')->group(function () {
         Route::get('users', [UserAdminController::class, 'index'])->name('users.index');
         Route::post('users', [UserAdminController::class, 'store'])->name('users.store');
-        Route::post('users/invite', [UserAdminController::class, 'invite'])->middleware('throttle:20,1')->name('users.invite');
-        Route::post('users/{user}/invite', [UserAdminController::class, 'resendInvite'])->middleware('throttle:20,1')->name('users.reinvite');
+        Route::post('users/invite', [UserAdminController::class, 'invite'])->middleware('throttle:20,1,users.invite')->name('users.invite');
+        Route::post('users/{user}/invite', [UserAdminController::class, 'resendInvite'])->middleware('throttle:20,1,users.reinvite')->name('users.reinvite');
         Route::put('users/{user}', [UserAdminController::class, 'update'])->name('users.update');
         Route::post('users/{user}/password', [UserAdminController::class, 'resetPassword'])->name('users.password');
         Route::delete('users/{user}', [UserAdminController::class, 'destroy'])->name('users.destroy');
@@ -95,40 +95,40 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('installs/{install}', [AppInstallController::class, 'destroy'])->name('installs.destroy');
 
         Route::get('push', [PushController::class, 'index'])->name('push.index');
-        Route::post('push/announce', [PushController::class, 'announce'])->middleware('throttle:10,1')->name('push.announce');
-        Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:20,1')->name('push.test');
+        Route::post('push/announce', [PushController::class, 'announce'])->middleware('throttle:10,1,push.announce')->name('push.announce');
+        Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:20,1,push.test')->name('push.test');
         Route::delete('push/devices/{device}', [PushController::class, 'destroyDevice'])->name('push.devices.destroy');
     });
 
     // First sign-in after an invite: choose your own username and password.
     Route::get('welcome/setup', [AccountSetupController::class, 'show'])->name('account.setup');
-    Route::post('welcome/setup', [AccountSetupController::class, 'store'])->middleware('throttle:10,1')->name('account.setup.store');
+    Route::post('welcome/setup', [AccountSetupController::class, 'store'])->middleware('throttle:10,1,account.setup.store')->name('account.setup.store');
 
     // The Android app reports its version each time it opens (Admin → App installs).
-    Route::post('app/checkin', [AppInstallController::class, 'checkin'])->middleware('throttle:30,1')->name('app.checkin');
+    Route::post('app/checkin', [AppInstallController::class, 'checkin'])->middleware('throttle:30,1,app.checkin')->name('app.checkin');
 
     // The Android app registers its push token here.
-    Route::post('push/devices', [PushController::class, 'register'])->middleware('throttle:20,1')->name('push.register');
+    Route::post('push/devices', [PushController::class, 'register'])->middleware('throttle:20,1,push.register')->name('push.register');
     Route::delete('push/devices', [PushController::class, 'unregister'])->name('push.unregister');
 
     Route::get('settings/android', [AndroidAppController::class, 'settings'])->name('android.settings');
     Route::get('settings/autotask', [AutotaskController::class, 'setup'])->name('autotask.setup');
-    Route::post('settings/autotask/test', [AutotaskController::class, 'test'])->middleware('throttle:10,1')->name('autotask.test');
-    Route::post('autotask/sync', [AutotaskController::class, 'sync'])->middleware('throttle:6,1')->name('autotask.sync');
-    Route::get('autotask/customers/{customer}/contracts', [AutotaskController::class, 'contracts'])->middleware('throttle:30,1')->name('autotask.contracts');
+    Route::post('settings/autotask/test', [AutotaskController::class, 'test'])->middleware('throttle:10,1,autotask.test')->name('autotask.test');
+    Route::post('autotask/sync', [AutotaskController::class, 'sync'])->middleware('throttle:6,1,autotask.sync')->name('autotask.sync');
+    Route::get('autotask/customers/{customer}/contracts', [AutotaskController::class, 'contracts'])->middleware('throttle:30,1,autotask.contracts')->name('autotask.contracts');
 
-    Route::post('trackers/smartthings/sync', [TrackerController::class, 'syncSmartThings'])->middleware('throttle:10,1')->name('trackers.smartthings');
+    Route::post('trackers/smartthings/sync', [TrackerController::class, 'syncSmartThings'])->middleware('throttle:10,1,trackers.smartthings')->name('trackers.smartthings');
     Route::delete('trackers/smartthings', [TrackerController::class, 'disconnectSmartThings'])->name('trackers.smartthings.disconnect');
     // SmartThings Find (unofficial, admins only): tag locations.
     Route::middleware(EnsureUserIsAdmin::class)->prefix('trackers/find')->name('trackers.find.')->group(function () {
-        Route::post('start', [SmartThingsFindController::class, 'start'])->middleware('throttle:10,1')->name('start');
-        Route::post('connect', [SmartThingsFindController::class, 'connect'])->middleware('throttle:10,1')->name('connect');
-        Route::post('sync', [SmartThingsFindController::class, 'sync'])->middleware('throttle:10,1')->name('sync');
+        Route::post('start', [SmartThingsFindController::class, 'start'])->middleware('throttle:10,1,find.start')->name('start');
+        Route::post('connect', [SmartThingsFindController::class, 'connect'])->middleware('throttle:10,1,find.connect')->name('connect');
+        Route::post('sync', [SmartThingsFindController::class, 'sync'])->middleware('throttle:10,1,find.sync')->name('sync');
         Route::put('home', [SmartThingsFindController::class, 'home'])->name('home');
         Route::delete('/', [SmartThingsFindController::class, 'disconnect'])->name('disconnect');
     });
     Route::get('trackers/smartthings/connect', [TrackerController::class, 'connectSmartThings'])->name('trackers.smartthings.connect');
-    Route::get('trackers/smartthings/callback', [TrackerController::class, 'smartThingsCallback'])->middleware('throttle:20,1')->name('trackers.smartthings.callback');
+    Route::get('trackers/smartthings/callback', [TrackerController::class, 'smartThingsCallback'])->middleware('throttle:20,1,trackers.smartthings.callback')->name('trackers.smartthings.callback');
     Route::post('trackers/{tracker}/archive', [TrackerController::class, 'archive'])->name('trackers.archive');
     Route::post('trackers/{tracker}/restore', [TrackerController::class, 'restore'])->name('trackers.restore');
     Route::delete('trackers/ignored/{ignored}', [TrackerController::class, 'unignore'])->name('trackers.unignore');
