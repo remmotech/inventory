@@ -382,7 +382,7 @@ class FindConnection
 
                 throw new RuntimeException(($data['own_plugin'] ?? false)
                     ? "SmartThings Find refused this account (403{$reason}). Open smartthingsfind.samsung.com once in a browser, signed in with this account, then press Update now."
-                    : "SmartThings Find refused (403{$reason}): this account has no SmartThings Find of its own yet. Open smartthingsfind.samsung.com once in a browser, signed in with this account (accept the terms if asked), then press Update now.");
+                    : "SmartThings Find refused (403{$reason}): this account only has tags shared from another account, and the owner hasn’t shared them in SmartThings Find yet. On the owner’s phone: SmartThings → the tag → More (⋮) → Share location → pick this account. Then press Update now.");
             }
 
             throw new RuntimeException("SmartThings Find didn’t answer as expected ({$code}{$reason}).");

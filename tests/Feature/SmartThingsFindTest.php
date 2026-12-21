@@ -207,6 +207,6 @@ class SmartThingsFindTest extends TestCase
 
         $status = app(FindConnection::class)->status();
         $this->assertStringContainsString('403: Forbidden', (string) $status['last_error']);
-        $this->assertStringContainsString('smartthingsfind.samsung.com', (string) $status['last_error']);
+        $this->assertStringContainsString('Share location', (string) $status['last_error']);
     }
 }
