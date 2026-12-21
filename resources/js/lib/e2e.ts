@@ -26,7 +26,7 @@ export type DeviceKey = {
     user_id: number;
     public_key: string;
     /** device: a phone/computer; push: the Android app's notification key (Keystore). */
-    kind?: 'device' | 'push';
+    kind?: 'device' | 'push' | 'retired';
 };
 
 const DB = 'remmo-chat-keys';
@@ -107,10 +107,34 @@ type Mine = { id: string; pair: CryptoKeyPair; publicJwk: string };
 
 let mine: Promise<Mine> | null = null;
 
-/** This device's id and key pair (made the first time). */
+/**
+ * Whose device this is. Each account signed in on this browser gets its own key: two
+ * people sharing a computer must never share a key (each could read the other's messages).
+ */
+let owner: number | null = null;
+
+export function setDeviceOwner(userId: number | null) {
+    if (userId === owner) {
+        return;
+    }
+
+    owner = userId;
+    mine = null;
+    registered = false;
+    keyLists.clear();
+    shared.clear();
+}
+
+/** This device's id and key pair for the signed-in account (made the first time). */
 export function myDevice(): Promise<Mine> {
+    if (owner === null) {
+        return Promise.reject(new Error('Not signed in.'));
+    }
+
+    const idKey = `${ID_KEY}:${owner}`;
+
     mine ??= (async () => {
-        let id = localStorage.getItem(ID_KEY);
+        let id = localStorage.getItem(idKey);
         let pair = id
             ? await idbGet<CryptoKeyPair>(`pair:${id}`).catch(() => undefined)
             : undefined;
@@ -123,7 +147,7 @@ export function myDevice(): Promise<Mine> {
                 ['deriveBits'],
             )) as CryptoKeyPair;
             await idbPut(`pair:${id}`, pair);
-            localStorage.setItem(ID_KEY, id);
+            localStorage.setItem(idKey, id);
         }
 
         const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
@@ -377,7 +401,14 @@ async function messageKeyRaw(
 ): Promise<ArrayBuffer> {
     const me = await myDevice();
     let keys = await chatKeys(conversationId);
-    let locker = keys.find((k) => k.id === lockedBy);
+    // The device AND its account (a device id must belong to the expected person).
+    const find = (list: DeviceKey[]) =>
+        list.find(
+            (k) =>
+                k.id === lockedBy &&
+                (expectUserId === null || k.user_id === expectUserId),
+        ) ?? list.find((k) => k.id === lockedBy);
+    let locker = find(keys);
 
     if (!locker && lockedBy === me.id) {
         locker = {
@@ -389,7 +420,7 @@ async function messageKeyRaw(
 
     if (!locker) {
         keys = await chatKeys(conversationId, true);
-        locker = keys.find((k) => k.id === lockedBy);
+        locker = find(keys);
     }
 
     // The locking device must belong to who it should (the sender, for the original lock).
@@ -574,11 +605,12 @@ export async function registerPushKey(pushToken: string): Promise<void> {
             return;
         }
 
-        let id = localStorage.getItem('chat.push-key-id');
+        const idKey = `chat.push-key-id:${owner ?? 0}`;
+        let id = localStorage.getItem(idKey);
 
         if (!id) {
             id = crypto.randomUUID();
-            localStorage.setItem('chat.push-key-id', id);
+            localStorage.setItem(idKey, id);
         }
 
         await fetch('/chat-keys', {

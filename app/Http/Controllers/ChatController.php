@@ -159,6 +159,11 @@ class ChatController extends Controller
 
         $kind = $data['kind'] ?? 'device';
 
+        // A device belongs to one account (two accounts on one browser each get their own).
+        abort_if(ChatDeviceKey::where('device_id', $data['device_id'])->where('user_id', '!=', $request->user()->id)->exists(), 422, 'That device is registered to another account.');
+        // A retired key (once shared between accounts) never comes back.
+        abort_if(ChatDeviceKey::where('device_id', $data['device_id'])->where('kind', 'retired')->exists(), 422, 'That device key was retired.');
+
         // One notification key per push token (a reinstall gets a new one).
         if ($kind === 'push') {
             ChatDeviceKey::where('push_token', $data['push_token'])->where('device_id', '!=', $data['device_id'])->delete();
@@ -186,7 +191,8 @@ class ChatController extends Controller
         return response()->json(['keys' => ChatDeviceKey::whereIn('user_id', $conversation->members()->pluck('users.id'))
             ->where('updated_at', '>', now()->subDays(90))
             // Secure chats and notes are never shown in notifications.
-            ->when($conversation->isSecure() || $conversation->isNotes(), fn ($q) => $q->where('kind', 'device'))
+            // (Retired keys are listed so older messages they locked can still be read.)
+            ->when($conversation->isSecure() || $conversation->isNotes(), fn ($q) => $q->whereIn('kind', ['device', 'retired']))
             ->orderBy('id')
             ->get(['device_id', 'user_id', 'public_key', 'kind'])
             ->map(fn (ChatDeviceKey $k) => ['id' => $k->device_id, 'user_id' => $k->user_id, 'public_key' => $k->public_key, 'kind' => $k->kind])]);

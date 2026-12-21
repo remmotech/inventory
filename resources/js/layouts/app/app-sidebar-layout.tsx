@@ -12,6 +12,7 @@ import { ScanFab } from '@/components/inventory/scan-fab';
 import { NativeAppBridge } from '@/components/native-app';
 import { OfflineCopy } from '@/components/offline-copy';
 import { isSettingsUrl } from '@/components/settings-nav';
+import { setDeviceOwner } from '@/lib/e2e';
 import type { AppLayoutProps } from '@/types';
 
 export default function AppSidebarLayout({
@@ -19,7 +20,10 @@ export default function AppSidebarLayout({
     breadcrumbs = [],
 }: AppLayoutProps) {
     // Same page with other filters, or a background refresh, keeps the page as it is.
-    const path = usePage().url.split(/[?#]/)[0];
+    const page = usePage<{ auth?: { user?: { id: number } } }>();
+    const path = page.url.split(/[?#]/)[0];
+    // Encryption keys belong to the signed-in account on this browser (set before any page uses them).
+    setDeviceOwner(page.props.auth?.user?.id ?? null);
 
     return (
         <AppShell variant="sidebar">

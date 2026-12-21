@@ -211,4 +211,26 @@ class ChatE2eTest extends TestCase
             'public_key' => json_encode(['kty' => 'EC', 'crv' => 'P-256', 'x' => 'a', 'y' => 'b']),
         ])->assertStatus(422);
     }
+
+    public function test_a_device_key_belongs_to_one_account()
+    {
+        $this->key($this->shiya, self::SHIYA_LAPTOP);
+
+        // Another account signed in on the same browser gets its own key, never this one.
+        $this->actingAs($this->dovid)->postJson('/chat-keys', [
+            'device_id' => self::SHIYA_LAPTOP,
+            'public_key' => json_encode(['kty' => 'EC', 'crv' => 'P-256', 'x' => 'a', 'y' => 'b']),
+        ])->assertStatus(422);
+        $this->assertSame(1, \App\Models\ChatDeviceKey::where('device_id', self::SHIYA_LAPTOP)->count());
+
+        // A key that was shared (from before) is retired: listed for reading old messages,
+        // but nothing new is locked for it and it can't be registered again.
+        \App\Models\ChatDeviceKey::where('device_id', self::SHIYA_LAPTOP)->update(['kind' => 'retired']);
+        $c = $this->dm();
+        $this->actingAs($this->dovid)->getJson("/chat/{$c->id}/keys")->assertJsonFragment(['id' => self::SHIYA_LAPTOP, 'kind' => 'retired']);
+        $this->actingAs($this->shiya)->postJson('/chat-keys', [
+            'device_id' => self::SHIYA_LAPTOP,
+            'public_key' => json_encode(['kty' => 'EC', 'crv' => 'P-256', 'x' => 'a', 'y' => 'b']),
+        ])->assertStatus(422);
+    }
 }
