@@ -36,11 +36,20 @@ class SmartThingsFindController extends Controller
     /** Step 2: the ms-app:// address copied after signing in. */
     public function connect(Request $request, FindSync $sync): RedirectResponse
     {
-        $data = $request->validate(['address' => ['required', 'string', 'max:8000']]);
+        $data = $request->validate([
+            'address' => ['required', 'string', 'max:8000'],
+            'home' => ['nullable', 'string', 'max:300'],
+        ]);
         $pending = $request->session()->get('smartthings_find_pending');
 
         if (! is_array($pending)) {
             return back()->withErrors(['address' => 'Start with step 1 (open the Samsung sign-in) in this browser, then paste the address.']);
+        }
+
+        try {
+            $this->find->setHome($data['home'] ?? null);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['home' => $e->getMessage()]);
         }
 
         try {
@@ -61,6 +70,22 @@ class SmartThingsFindController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
 
         return to_route('trackers.index');
+    }
+
+    /** Only use one SmartThings home (or any, when emptied). */
+    public function home(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['home' => ['nullable', 'string', 'max:300']]);
+
+        try {
+            $home = $this->find->setHome($data['home'] ?? null);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['home' => $e->getMessage()]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $home ? 'SmartThings Find will only use that home.' : 'SmartThings Find will use any home the account can see.']);
+
+        return back();
     }
 
     public function sync(FindSync $sync): RedirectResponse

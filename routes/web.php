@@ -98,6 +98,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('start', [SmartThingsFindController::class, 'start'])->middleware('throttle:10,1')->name('start');
         Route::post('connect', [SmartThingsFindController::class, 'connect'])->middleware('throttle:10,1')->name('connect');
         Route::post('sync', [SmartThingsFindController::class, 'sync'])->middleware('throttle:10,1')->name('sync');
+        Route::put('home', [SmartThingsFindController::class, 'home'])->name('home');
         Route::delete('/', [SmartThingsFindController::class, 'disconnect'])->name('disconnect');
     });
     Route::get('trackers/smartthings/connect', [TrackerController::class, 'connectSmartThings'])->name('trackers.smartthings.connect');

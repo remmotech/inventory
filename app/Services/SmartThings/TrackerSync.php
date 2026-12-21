@@ -29,14 +29,15 @@ class TrackerSync
     /**
      * @param  bool  $ownToken  false when the token isn't the pasted / signed-in one (e.g. the
      *                          SmartThings Find sign-in's): then a refusal doesn't touch that status.
+     * @param  string|null  $home  only tags in this SmartThings home (location ID)
      * @return array{created: list<string>, updated: list<string>, total: int}
      */
-    public function run(string $token, bool $ownToken = true): array
+    public function run(string $token, bool $ownToken = true, ?string $home = null): array
     {
         $created = $updated = [];
 
         try {
-            $tags = $this->tags($token);
+            $tags = $this->tags($token, $home);
         } catch (TokenRejected $e) {
             if ($ownToken) {
                 $this->connection->markExpired();
@@ -135,17 +136,17 @@ class TrackerSync
     }
 
     /** @return list<array<string, mixed>> */
-    private function tags(string $token): array
+    private function tags(string $token, ?string $home = null): array
     {
         $tags = [];
-        $url = self::API.'devices';
+        $url = self::API.'devices'.($home ? '?locationId='.rawurlencode($home) : '');
         $pages = 0;
 
         while ($url && $pages++ < self::MAX_PAGES) {
             $res = $this->get($token, $url);
 
             foreach ($res->json('items') ?? [] as $device) {
-                if ($this->isTag($device)) {
+                if ($this->isTag($device) && (! $home || ($device['locationId'] ?? null) === $home)) {
                     $tags[] = $device;
                 }
             }

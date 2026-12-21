@@ -229,6 +229,47 @@ class FindConnection
         $this->updateStatus(['connected_at' => now()->toIso8601String(), 'last_error' => null]);
     }
 
+    // ---- Which SmartThings home --------------------------------------------------------
+
+    /** The SmartThings home (location ID) to use, if one was chosen. */
+    public function home(): ?string
+    {
+        $home = Setting::get('smartthings_find_home');
+
+        return is_string($home) && self::isLocationId($home) ? $home : null;
+    }
+
+    /**
+     * Only use this SmartThings home: a location ID, or a my.smartthings.com/location/… link.
+     * Null = any home the account can see.
+     */
+    public function setHome(?string $input): ?string
+    {
+        $home = null;
+
+        if ($input !== null && trim($input) !== '') {
+            if (! preg_match('/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i', $input, $m)) {
+                throw new RuntimeException('Paste the home’s link from my.smartthings.com (…/location/xxxxxxxx-xxxx-…), or leave it empty.');
+            }
+
+            $home = strtolower($m[0]);
+        }
+
+        Setting::put('smartthings_find_home', $home);
+
+        // Look for the Find plugin again, in that home.
+        if ($data = $this->load()) {
+            $this->save(array_merge($data, ['installed_app_id' => null, 'own_plugin' => false]));
+        }
+
+        return $home;
+    }
+
+    private static function isLocationId(string $id): bool
+    {
+        return (bool) preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $id);
+    }
+
     // ---- Reading tags -------------------------------------------------------------------
 
     public function connected(): bool
@@ -311,13 +352,14 @@ class FindConnection
         return Cache::get(self::STATUS_KEY, []);
     }
 
-    /** @return array{connected: bool, last_sync: ?string, last_error: ?string, located: ?int} */
+    /** @return array{connected: bool, home: ?string, last_sync: ?string, last_error: ?string, located: ?int} */
     public function status(): array
     {
         $s = $this->rawStatus();
 
         return [
             'connected' => $this->connected(),
+            'home' => $this->home(),
             'last_sync' => $s['last_sync'] ?? null,
             'last_error' => $s['last_error'] ?? null,
             'located' => $s['located'] ?? null,
@@ -431,6 +473,11 @@ class FindConnection
 
             foreach ((array) $res->json('items') as $item) {
                 if (($item['ui']['pluginId'] ?? null) !== self::FIND_PLUGIN || empty($item['installedAppId'])) {
+                    continue;
+                }
+
+                // A home was chosen: only the Find plugin installed there.
+                if (($home = $this->home()) && ($item['locationId'] ?? null) !== $home) {
                     continue;
                 }
 

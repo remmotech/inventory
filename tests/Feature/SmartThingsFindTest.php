@@ -209,4 +209,41 @@ class SmartThingsFindTest extends TestCase
         $this->assertStringContainsString('403: Forbidden', (string) $status['last_error']);
         $this->assertStringContainsString('Share location', (string) $status['last_error']);
     }
+
+    public function test_a_chosen_home_limits_which_find_plugin_and_devices_are_used()
+    {
+        $home = '6e72c1d4-065b-4deb-a71a-015be1952cb2';
+        $now = now()->getTimestampMs();
+        Http::fake([
+            'account.samsung.com/accounts/ANDROIDSDK/getEntryPoint' => Http::response(['signInURI' => 'https://account.samsung.com/accounts/v1/STWS/signInGate', 'pkiPublicKey' => $this->publicKey, 'chkDoNum' => '1000']),
+            'us-auth2.samsungosp.com/auth/oauth2/authenticate' => Http::response(['userauth_token' => 'M', 'userId' => 'sa-guid-1']),
+            'us-auth2.samsungosp.com/auth/oauth2/v2/authorize*' => Http::response(['code' => 'g']),
+            'us-auth2.samsungosp.com/auth/oauth2/token' => Http::response(['access_token' => 'st-1', 'refresh_token' => 'r-1', 'expires_in' => 86400]),
+            'auth.api.smartthings.com/users/me' => Http::response(['uuid' => 'st-user-1']),
+            'api.smartthings.com/installedapps/in-home/execute' => Http::response(['statusCode' => 200, 'message' => ['items' => [['deviceId' => 'tag-1', 'geolocations' => [['latitude' => 1, 'longitude' => 2, 'lastUpdateTime' => $now]]]]]]),
+            'api.smartthings.com/installedapps*' => Http::response(['items' => [
+                ['installedAppId' => 'elsewhere', 'locationId' => 'aaaaaaaa-0000-0000-0000-000000000000', 'ui' => ['pluginId' => 'com.samsung.android.plugin.fme'], 'owner' => ['ownerId' => 'st-user-1']],
+                ['installedAppId' => 'in-home', 'locationId' => $home, 'ui' => ['pluginId' => 'com.samsung.android.plugin.fme'], 'owner' => ['ownerId' => 'someone-else']],
+            ], '_links' => []]),
+            'api.smartthings.com/v1/*' => Http::response(['items' => [], '_links' => []]),
+        ]);
+        Tracker::forceCreate(['label' => 't', 'model' => Tracker::SMARTTAG3, 'battery_type' => 'CR2032',
+            'battery_life_days' => 550, 'warn_days_before' => 30, 'smartthings_device_id' => 'tag-1']);
+
+        $this->actingAs($this->admin)->postJson('/trackers/find/start');
+        $pending = session('smartthings_find_pending');
+        $this->withSession(['smartthings_find_pending' => $pending])
+            ->post('/trackers/find/connect', ['address' => $this->address($pending), 'home' => "https://my.smartthings.com/location/{$home}"])
+            ->assertRedirect('/trackers');
+
+        $this->assertSame($home, app(FindConnection::class)->home());
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/installedapps/in-home/execute'));
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/installedapps/elsewhere/'));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/v1/devices?locationId='.$home));
+
+        // Change / clear it later; junk is refused.
+        $this->actingAs($this->admin)->put('/trackers/find/home', ['home' => 'not a link'])->assertSessionHasErrors('home');
+        $this->actingAs($this->admin)->put('/trackers/find/home', ['home' => ''])->assertRedirect();
+        $this->assertNull(app(FindConnection::class)->home());
+    }
 }

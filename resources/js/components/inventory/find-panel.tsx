@@ -22,6 +22,8 @@ import { timeAgo } from './tracker-bits';
 
 export type FindStatus = {
     connected: boolean;
+    /** SmartThings home (location ID) it's limited to, if chosen. */
+    home: string | null;
     last_sync: string | null;
     last_error: string | null;
     located: number | null;
@@ -41,6 +43,8 @@ function xsrfToken(): string {
 export function FindPanel({ status }: { status: FindStatus }) {
     const [open, setOpen] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [editingHome, setEditingHome] = useState(false);
+    const homeForm = useForm({ home: status.home ?? '' });
 
     if (status.connected) {
         return (
@@ -55,6 +59,58 @@ export function FindPanel({ status }: { status: FindStatus }) {
                         {timeAgo(status.last_sync)} · every hour
                         {status.last_error ? ` · ${status.last_error}` : ''}
                     </p>
+                    {editingHome ? (
+                        <form
+                            className="flex flex-wrap items-center gap-2 pt-1"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                homeForm.put('/trackers/find/home', {
+                                    preserveScroll: true,
+                                    onSuccess: () => setEditingHome(false),
+                                });
+                            }}
+                        >
+                            <Input
+                                value={homeForm.data.home}
+                                onChange={(e) =>
+                                    homeForm.setData('home', e.target.value)
+                                }
+                                placeholder="https://my.smartthings.com/location/… (empty = any home)"
+                                className="h-9 min-w-0 flex-1 text-xs"
+                            />
+                            <Button
+                                size="sm"
+                                type="submit"
+                                disabled={homeForm.processing}
+                            >
+                                Save
+                            </Button>
+                            {homeForm.errors.home && (
+                                <p className="w-full text-xs text-red-600">
+                                    {homeForm.errors.home}
+                                </p>
+                            )}
+                        </form>
+                    ) : (
+                        <p className="text-muted-foreground">
+                            Home:{' '}
+                            {status.home ? (
+                                <span className="font-mono text-xs">
+                                    {status.home.slice(0, 8)}…
+                                </span>
+                            ) : (
+                                'any the account can see'
+                            )}{' '}
+                            ·{' '}
+                            <button
+                                type="button"
+                                className="underline underline-offset-2"
+                                onClick={() => setEditingHome(true)}
+                            >
+                                change
+                            </button>
+                        </p>
+                    )}
                 </div>
                 <div className="flex gap-2">
                     <Button
@@ -130,7 +186,7 @@ function FindConnectDialog({
     open: boolean;
     onClose: () => void;
 }) {
-    const form = useForm({ address: '' });
+    const form = useForm({ address: '', home: '' });
     const [starting, setStarting] = useState(false);
     const [startError, setStartError] = useState<string | null>(null);
     const [started, setStarted] = useState(false);
@@ -273,6 +329,26 @@ function FindConnectDialog({
                             {form.errors.address && (
                                 <p className="text-sm text-red-600">
                                     {form.errors.address}
+                                </p>
+                            )}
+                        </li>
+                        <li className="space-y-2">
+                            <span>
+                                Optional: only use one SmartThings home — paste
+                                its link from my.smartthings.com.
+                            </span>
+                            <Input
+                                value={form.data.home}
+                                onChange={(e) =>
+                                    form.setData('home', e.target.value)
+                                }
+                                placeholder="https://my.smartthings.com/location/…"
+                                className="h-11 text-xs"
+                                autoComplete="off"
+                            />
+                            {form.errors.home && (
+                                <p className="text-sm text-red-600">
+                                    {form.errors.home}
                                 </p>
                             )}
                         </li>

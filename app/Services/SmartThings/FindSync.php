@@ -27,7 +27,7 @@ class FindSync
 
         if ($this->connection->token() === null) {
             try {
-                $this->trackers->run($token, ownToken: false);
+                $this->trackers->run($token, ownToken: false, home: $this->find->home());
             } catch (Throwable) {
                 // Locations below still work; battery comes from the last readings.
             }
