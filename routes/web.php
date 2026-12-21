@@ -34,6 +34,14 @@ Route::middleware(['auth'])->group(function () {
     Route::get('scan/lookup', [ScanController::class, 'lookup'])->middleware('throttle:60,1')->name('scan.lookup');
 
     Route::get('items/similar', [ItemController::class, 'similar'])->middleware('throttle:60,1')->name('items.similar');
+    // Team chat and direct messages.
+    Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
+    Route::get('chat/with/{user}', [\App\Http\Controllers\ChatController::class, 'direct'])->name('chat.direct');
+    Route::get('chat/{conversation}', [\App\Http\Controllers\ChatController::class, 'show'])->name('chat.show');
+    Route::get('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'messages'])->middleware('throttle:120,1')->name('chat.messages');
+    Route::post('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'send'])->middleware('throttle:60,1')->name('chat.send');
+    Route::post('chat/{conversation}/read', [\App\Http\Controllers\ChatController::class, 'read'])->middleware('throttle:120,1')->name('chat.read');
+
     Route::get('items/labels', [ItemController::class, 'labels'])->name('items.labels');
     Route::resource('items', ItemController::class);
     Route::post('items/{item}/add-stock', [ItemController::class, 'addStock'])->name('items.add-stock');

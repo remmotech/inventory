@@ -4,7 +4,13 @@ import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 
-type Kind = { key: string; label: string; email: boolean; push: boolean };
+type Kind = {
+    key: string;
+    label: string;
+    email: boolean;
+    email_allowed?: boolean;
+    push: boolean;
+};
 
 type Props = {
     email: string;
@@ -41,9 +47,21 @@ export default function NotificationSettings({
         );
 
     const all = (channel: Channel) =>
-        form.data[channel].length === kinds.length;
+        form.data[channel].length ===
+        kinds.filter((k) => channel === 'push' || k.email_allowed !== false)
+            .length;
     const setAll = (channel: Channel) =>
-        form.setData(channel, all(channel) ? [] : kinds.map((k) => k.key));
+        form.setData(
+            channel,
+            all(channel)
+                ? []
+                : kinds
+                      .filter(
+                          (k) =>
+                              channel === 'push' || k.email_allowed !== false,
+                      )
+                      .map((k) => k.key),
+        );
 
     return (
         <>
@@ -91,6 +109,13 @@ export default function NotificationSettings({
                             >
                                 <span>
                                     {k.label}
+                                    {k.key.startsWith('chat_') && (
+                                        <span className="block text-xs text-muted-foreground">
+                                            {k.key === 'chat_team'
+                                                ? 'Off unless you tick it. Not while you have the chat open.'
+                                                : 'Not while you have the chat open.'}
+                                        </span>
+                                    )}
                                     {k.key === 'app_update' && (
                                         <span className="block text-xs text-muted-foreground">
                                             When a new version comes out (off
@@ -98,17 +123,30 @@ export default function NotificationSettings({
                                         </span>
                                     )}
                                 </span>
-                                <label className="flex h-12 cursor-pointer items-center justify-center">
-                                    <Checkbox
-                                        aria-label={`${k.label} by email`}
-                                        checked={form.data.email.includes(
-                                            k.key,
-                                        )}
-                                        onCheckedChange={(v) =>
-                                            toggle('email', k.key, v === true)
-                                        }
-                                    />
-                                </label>
+                                {k.email_allowed === false ? (
+                                    <span
+                                        className="flex h-12 items-center justify-center text-muted-foreground"
+                                        title="Phone only"
+                                    >
+                                        —
+                                    </span>
+                                ) : (
+                                    <label className="flex h-12 cursor-pointer items-center justify-center">
+                                        <Checkbox
+                                            aria-label={`${k.label} by email`}
+                                            checked={form.data.email.includes(
+                                                k.key,
+                                            )}
+                                            onCheckedChange={(v) =>
+                                                toggle(
+                                                    'email',
+                                                    k.key,
+                                                    v === true,
+                                                )
+                                            }
+                                        />
+                                    </label>
+                                )}
                                 <label className="flex h-12 cursor-pointer items-center justify-center">
                                     <Checkbox
                                         aria-label={`${k.label} on my phone`}

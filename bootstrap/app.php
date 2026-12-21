@@ -15,6 +15,8 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
+    // Live chat (Laravel Reverb): who may listen on which channel.
+    ->withBroadcasting(__DIR__.'/../routes/channels.php', ['middleware' => ['web', 'auth']])
     ->withMiddleware(function (Middleware $middleware): void {
         // Behind a proxy (Codespaces port forwarding, or a VPS load balancer): use its https URL.
         $middleware->trustProxies(at: '*');
@@ -27,6 +29,7 @@ return Application::configure(basePath: dirname(__DIR__))
             AddLinkHeadersForPreloadedAssets::class,
             EnsureAccountIsSetUp::class,
             \App\Http\Middleware\AcceptDraftOnce::class,
+            \App\Http\Middleware\TouchLastSeen::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

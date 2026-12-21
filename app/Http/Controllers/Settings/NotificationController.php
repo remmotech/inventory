@@ -31,6 +31,7 @@ class NotificationController extends Controller
                 'key' => $key,
                 'label' => $label,
                 'email' => in_array($key, $email, true),
+                'email_allowed' => ! in_array($key, PushSettings::PUSH_ONLY, true),
                 'push' => in_array($key, $push, true),
             ])->values(),
             'sentAt' => config('inventory.alerts.daily_at', '08:00'),
@@ -42,7 +43,7 @@ class NotificationController extends Controller
         $kinds = array_keys(PushSettings::KINDS);
         $data = $request->validate([
             'email' => ['present', 'array'],
-            'email.*' => ['string', Rule::in($kinds)],
+            'email.*' => ['string', Rule::in(array_diff($kinds, PushSettings::PUSH_ONLY))],
             'push' => ['present', 'array'],
             'push.*' => ['string', Rule::in($kinds)],
         ]);

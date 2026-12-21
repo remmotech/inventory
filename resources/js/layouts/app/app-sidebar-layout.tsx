@@ -3,6 +3,7 @@ import { AppContent } from '@/components/app-content';
 import { AppShell } from '@/components/app-shell';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
+import { ChatLive } from '@/components/chat/chat-live';
 import { DraftsTray } from '@/components/inventory/drafts-tray';
 import { ScanFab } from '@/components/inventory/scan-fab';
 import { NativeAppBridge } from '@/components/native-app';
@@ -32,6 +33,7 @@ export default function AppSidebarLayout({
                 <ScanFab />
                 <NativeAppBridge />
                 <DraftsTray />
+                <ChatLive />
             </AppContent>
         </AppShell>
     );

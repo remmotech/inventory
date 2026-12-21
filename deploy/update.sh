@@ -17,6 +17,9 @@ fi
 echo "==> PHP packages"
 as_app "php /usr/local/bin/composer install --no-dev --optimize-autoloader --no-interaction --quiet"
 
+# Live chat settings first: the web pages are built with them.
+bash "$APP_DIR/deploy/reverb-setup.sh"
+
 echo "==> Building the web pages"
 as_app "npm ci --no-audit --no-fund --loglevel=error && npm run build >/dev/null"
 
@@ -28,4 +31,6 @@ echo "==> Caches"
 as_app "php artisan optimize >/dev/null"
 
 systemctl reload "php${PHP_V}-fpm" 2>/dev/null || true
+# Live chat runs the new code too.
+systemctl restart inventory-reverb 2>/dev/null || echo "   ! The live chat service didn't start: sudo journalctl -u inventory-reverb -n 30" >&2
 echo "==> Up to date: $(git -C "$APP_DIR" log --oneline -1)"

@@ -3,13 +3,17 @@ import { ScanLine } from 'lucide-react';
 
 /**
  * Big round "Scan" button in the bottom-right corner on phones.
- * Hidden on the scan page itself and on forms (they have their own save bar).
+ * Hidden on the scan page itself, in chat (it would cover the message box) and on forms.
  */
 export function ScanFab() {
     const { url } = usePage();
     const path = url.split('?')[0];
 
-    if (path === '/scan' || /\/(create|edit)$/.test(path)) {
+    if (
+        path === '/scan' ||
+        path.startsWith('/chat') ||
+        /\/(create|edit)$/.test(path)
+    ) {
         return null;
     }
 

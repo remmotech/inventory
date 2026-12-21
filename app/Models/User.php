@@ -58,6 +58,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'is_admin' => 'boolean',
             'email_alerts' => 'array',
             'push_alerts' => 'array',
+            'last_seen_at' => 'datetime',
             'setup_required' => 'boolean',
             'invite_expires_at' => 'datetime',
             /* @chisel-2fa */
@@ -79,7 +80,10 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function emailAlertKinds(): array
     {
-        return array_values(array_intersect(array_keys(\App\Support\PushSettings::KINDS), $this->email_alerts ?? []));
+        return array_values(array_diff(
+            array_intersect(array_keys(\App\Support\PushSettings::KINDS), $this->email_alerts ?? []),
+            \App\Support\PushSettings::PUSH_ONLY,
+        ));
     }
 
     /**

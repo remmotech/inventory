@@ -7,9 +7,10 @@ import {
     ChevronLeft,
     LayoutGrid,
     MapPin,
+    MessagesSquare,
     Radar,
-    RefreshCw,
     Receipt,
+    RefreshCw,
     ScanLine,
     Tags,
     Users,
@@ -33,6 +34,7 @@ import {
     useSidebar,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
+import { useChatUnread } from '@/lib/chat-live';
 import type { NavItem } from '@/types';
 
 const setupNav: NavItem[] = [
@@ -48,6 +50,8 @@ export function AppSidebar() {
         auth: { user: { is_admin?: boolean } | null };
     }>();
     const { unreadAlerts, overdueRentals, failedCharges, auth } = page.props;
+    // Unread chat messages, kept live (see components/chat/chat-live.tsx).
+    const chatUnreadCount = useChatUnread();
     // In Settings the side menu shows the Settings links instead.
     const inSettings = isSettingsUrl(page.url);
     // Settings (with Users, Push and App installs for admins) is in the account menu at the bottom.
@@ -240,6 +244,25 @@ export function AppSidebar() {
                                     {unreadAlerts > 0 && (
                                         <SidebarMenuBadge className="bg-red-500 text-white">
                                             {unreadAlerts}
+                                        </SidebarMenuBadge>
+                                    )}
+                                </SidebarMenuItem>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentOrParentUrl('/chat')}
+                                        tooltip={{ children: 'Chat' }}
+                                    >
+                                        <Link href="/chat">
+                                            <MessagesSquare />
+                                            <span>Chat</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                    {chatUnreadCount > 0 && (
+                                        <SidebarMenuBadge className="bg-primary text-primary-foreground">
+                                            {chatUnreadCount > 99
+                                                ? '99+'
+                                                : chatUnreadCount}
                                         </SidebarMenuBadge>
                                     )}
                                 </SidebarMenuItem>
