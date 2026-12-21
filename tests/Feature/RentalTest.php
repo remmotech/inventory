@@ -36,6 +36,34 @@ class RentalTest extends TestCase
         ]);
     }
 
+    public function test_returned_rentals_show_money_made_and_still_due()
+    {
+        $paid = $this->rent(['price' => 120, 'deposit' => 50]);
+        $owed = $this->rent(['price' => 80.5, 'customer_name' => 'Ben']);
+        $free = $this->rent(['customer_name' => 'Free loan']);
+        $out = $this->rent(['price' => 999]); // still out: not counted
+        foreach ([$paid, $owed, $free] as $r) {
+            $r->forceFill(['returned_at' => now()])->save();
+        }
+
+        $this->post("/rentals/{$paid->id}/paid", ['paid' => true])->assertRedirect();
+        $this->assertNotNull($paid->fresh()->paid_at);
+
+        $this->get('/rentals?tab=returned')->assertInertia(fn ($page) => $page
+            ->where('money.made', 120)
+            ->where('money.due', 80.5)
+            ->where('money.due_count', 1));
+
+        // Search narrows the totals too.
+        $this->get('/rentals?tab=returned&search=Ben')->assertInertia(fn ($page) => $page
+            ->where('money.made', 0)->where('money.due', 80.5));
+
+        // Undo.
+        $this->post("/rentals/{$paid->id}/paid", ['paid' => false]);
+        $this->assertNull($paid->fresh()->paid_at);
+        $this->get('/rentals')->assertInertia(fn ($page) => $page->where('money', null));
+    }
+
     public function test_pages_load()
     {
         $rental = $this->rent();

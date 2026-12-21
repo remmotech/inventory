@@ -8,6 +8,7 @@ import {
     Pagination,
     Panel,
 } from '@/components/inventory/page';
+import { money as moneyText } from '@/components/inventory/customer-bits';
 import { RentalRow } from '@/components/inventory/rental-row';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,6 +23,7 @@ type Props = {
     search: string;
     counts: { active: number; due_soon: number; overdue: number };
     warnDays: number;
+    money?: { made: number; due: number; due_count: number } | null;
 };
 
 export default function RentalsIndex({
@@ -30,6 +32,7 @@ export default function RentalsIndex({
     search: initialSearch,
     counts,
     warnDays,
+    money = null,
 }: Props) {
     const [search, setSearch] = useState(initialSearch);
     const first = useRef(true);
@@ -104,6 +107,30 @@ export default function RentalsIndex({
                         {counts.overdue === 1 ? ' is' : 's are'} overdue — tap
                         to see
                     </button>
+                )}
+
+                {tab === 'returned' && money && (
+                    <div className="grid grid-cols-2 gap-3">
+                        <div className="rounded-xl border bg-emerald-50 p-3 dark:bg-emerald-950">
+                            <p className="text-xs text-emerald-800 dark:text-emerald-300">
+                                Made (paid)
+                            </p>
+                            <p className="text-2xl font-semibold text-emerald-900 tabular-nums dark:text-emerald-100">
+                                {moneyText(money.made)}
+                            </p>
+                        </div>
+                        <div className="rounded-xl border bg-amber-50 p-3 dark:bg-amber-950">
+                            <p className="text-xs text-amber-800 dark:text-amber-300">
+                                Still due
+                                {money.due_count > 0
+                                    ? ` (${money.due_count} not paid)`
+                                    : ''}
+                            </p>
+                            <p className="text-2xl font-semibold text-amber-900 tabular-nums dark:text-amber-100">
+                                {moneyText(money.due)}
+                            </p>
+                        </div>
+                    </div>
                 )}
 
                 <div className="flex flex-wrap items-center gap-2">

@@ -39,8 +39,21 @@ class RentalController extends Controller
             ? $query->orderByDesc('returned_at')
             : $query->orderBy('due_at')->orderBy('id');
 
+        // Returned: money made (paid) and still due, for what's listed (search included).
+        $money = null;
+
+        if ($tab === 'returned') {
+            $priced = (clone $query)->reorder()->whereNotNull('price')->where('price', '>', 0);
+            $money = [
+                'made' => round((float) (clone $priced)->whereNotNull('paid_at')->sum('price'), 2),
+                'due' => round((float) (clone $priced)->whereNull('paid_at')->sum('price'), 2),
+                'due_count' => (clone $priced)->whereNull('paid_at')->count(),
+            ];
+        }
+
         return Inertia::render('rentals/index', [
             'rentals' => $query->paginate(50)->withQueryString(),
+            'money' => $money,
             'tab' => $tab,
             'search' => $search,
             'counts' => [
@@ -135,6 +148,19 @@ class RentalController extends Controller
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Marked returned: {$rental->item?->name}."]);
+
+        return back();
+    }
+
+    /** The customer paid (or, undone, hasn't yet). */
+    public function paid(Request $request, Rental $rental): RedirectResponse
+    {
+        $paid = $request->validate(['paid' => ['required', 'boolean']])['paid'];
+        $rental->forceFill(['paid_at' => $paid ? ($rental->paid_at ?? now()) : null])->save();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $paid
+            ? 'Marked paid: '.($rental->item?->name ?? 'rental').'.'
+            : 'Marked not paid yet.']);
 
         return back();
     }

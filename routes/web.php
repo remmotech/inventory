@@ -64,6 +64,7 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('rentals', RentalController::class)->except(['show']);
     Route::post('rentals/{rental}/return', [RentalController::class, 'markReturned'])->name('rentals.return');
     Route::post('rentals/{rental}/reopen', [RentalController::class, 'reopen'])->name('rentals.reopen');
+    Route::post('rentals/{rental}/paid', [RentalController::class, 'paid'])->name('rentals.paid');
 
     Route::resource('customers', CustomerController::class);
     Route::get('customers/{customer}/charges/create', [ChargeController::class, 'create'])->name('charges.create');

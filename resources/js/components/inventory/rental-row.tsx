@@ -1,9 +1,17 @@
 import { Link, router } from '@inertiajs/react';
-import { ImageIcon, Pencil, Phone, RotateCcw } from 'lucide-react';
+import {
+    BadgeCheck,
+    CircleDollarSign,
+    ImageIcon,
+    Pencil,
+    Phone,
+    RotateCcw,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Rental } from '@/types';
 import { formatDate } from './battery';
+import { money } from './customer-bits';
 import {
     MarkReturnedButton,
     RentalStatusBadge,
@@ -95,6 +103,62 @@ export function RentalRow({
                     </p>
                 </div>
             </div>
+            {/* Returned: what it earned, or what's still owed. */}
+            {r.status === 'returned' && Number(r.price) > 0 && (
+                <div
+                    className={cn(
+                        'flex items-center gap-2 rounded-lg px-3 py-2 text-sm',
+                        r.paid_at
+                            ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
+                            : 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+                    )}
+                >
+                    {r.paid_at ? (
+                        <BadgeCheck className="size-4 shrink-0" />
+                    ) : (
+                        <CircleDollarSign className="size-4 shrink-0" />
+                    )}
+                    <span className="flex-1">
+                        <span className="font-semibold tabular-nums">
+                            {money(r.price)}
+                        </span>{' '}
+                        {r.paid_at
+                            ? `paid ${formatDate(r.paid_at.slice(0, 10))}`
+                            : 'still due'}
+                        {Number(r.deposit) > 0 && (
+                            <span className="opacity-75">
+                                {' '}
+                                · deposit {money(r.deposit)}
+                            </span>
+                        )}
+                    </span>
+                    <button
+                        type="button"
+                        className="shrink-0 text-xs font-medium underline underline-offset-2"
+                        onClick={() =>
+                            router.post(
+                                `/rentals/${r.id}/paid`,
+                                { paid: !r.paid_at },
+                                { preserveScroll: true },
+                            )
+                        }
+                    >
+                        {r.paid_at ? 'Mark not paid' : 'Mark paid'}
+                    </button>
+                </div>
+            )}
+            {r.status === 'returned' && !(Number(r.price) > 0) && (
+                <p className="text-xs text-muted-foreground">
+                    No price set.{' '}
+                    <Link
+                        href={`/rentals/${r.id}/edit`}
+                        className="underline underline-offset-2"
+                    >
+                        Add one
+                    </Link>{' '}
+                    to see what it earned.
+                </p>
+            )}
             <div className="flex gap-2">
                 {r.status === 'returned' ? (
                     <Button

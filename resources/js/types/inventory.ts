@@ -206,6 +206,7 @@ export type Rental = {
     rented_at: string;
     due_at: string;
     returned_at: string | null;
+    paid_at?: string | null;
     price: string | null;
     deposit: string | null;
     notes: string | null;

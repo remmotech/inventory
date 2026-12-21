@@ -43,6 +43,7 @@ class Rental extends Model
             'rented_at' => 'date:Y-m-d',
             'due_at' => 'date:Y-m-d',
             'returned_at' => 'datetime',
+            'paid_at' => 'datetime',
             'quantity' => 'integer',
             'price' => 'decimal:2',
             'deposit' => 'decimal:2',
