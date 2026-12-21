@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     Bell,
+    House,
     BellRing,
     ChartColumn,
     Lock,
@@ -77,14 +78,21 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
 
     return (
         <div className="px-4 py-6">
-            <Heading
-                title="Settings"
-                description={
-                    isAdmin
-                        ? 'Your account, the app, and managing users and phones'
-                        : 'Your account and the app'
-                }
-            />
+            <div className="flex items-start justify-between gap-4">
+                <Heading
+                    title="Settings"
+                    description={
+                        isAdmin
+                            ? 'Your account, the app, and managing users and phones'
+                            : 'Your account and the app'
+                    }
+                />
+                <Button variant="outline" asChild className="h-10 shrink-0">
+                    <Link href="/dashboard">
+                        <House /> Home
+                    </Link>
+                </Button>
+            </div>
 
             <div className="flex flex-col lg:flex-row lg:space-x-12">
                 <aside className="w-full max-w-xl lg:w-48">

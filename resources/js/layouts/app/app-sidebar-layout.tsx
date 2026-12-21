@@ -15,7 +15,10 @@ export default function AppSidebarLayout({
             <AppSidebar />
             <AppContent variant="sidebar" className="min-w-0 overflow-x-clip">
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
-                {children}
+                {/* Animated on page changes (see "Page transitions" in app.css). */}
+                <div className="page-transition flex min-w-0 flex-1 flex-col">
+                    {children}
+                </div>
                 <ScanFab />
                 <NativeAppBridge />
             </AppContent>
