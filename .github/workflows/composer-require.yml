@@ -1,0 +1,42 @@
+# Adds PHP packages and commits the updated composer.json / composer.lock back to the branch.
+# Used when packages can't be downloaded where the code is written: list them (one line,
+# e.g. "laravel/reverb") in .github/composer-require.txt and push.
+name: Composer require
+
+on:
+  push:
+    paths:
+      - '.github/composer-require.txt'
+
+permissions:
+  contents: write
+
+jobs:
+  require:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: sqlite3, pdo_sqlite, gd, zip, intl, bcmath, openssl
+          coverage: none
+
+      - name: Require the packages
+        run: |
+          cp .env.example .env
+          composer install --no-interaction --prefer-dist --no-progress
+          php artisan key:generate
+          composer require $(head -n1 .github/composer-require.txt) --no-interaction --with-all-dependencies
+          composer show | grep -E "$(head -n1 .github/composer-require.txt | tr ' ' '|' | sed 's/:[^|]*//g')" || true
+
+      - name: Commit composer.json and composer.lock
+        run: |
+          git config user.name "remmotech"
+          git config user.email "339663110+remmotech@users.noreply.github.com"
+          git add composer.json composer.lock
+          git diff --cached --quiet && { echo "Nothing changed"; exit 0; }
+          git commit -m "composer require $(head -n1 .github/composer-require.txt)"
+          git push
