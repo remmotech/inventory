@@ -1,6 +1,6 @@
 # Idea on hold: SmartTag locations via SmartThings Find
 
-_Status: parked (Dec 16, 2026). Current app uses the official SmartThings API only._
+_Status: **built (Dec 21, 2026)** as an optional, admins-only feature — see `app/Services/SmartThings/FindConnection.php` and README “Tag locations: SmartThings Find”. Original notes below._
 
 ## Why we want it
 
@@ -60,3 +60,18 @@ This goes through SmartThings Find, not the SmartThings API, so as far as we kno
 isn't covered by the $4.99/month Developer Plan. It could give tags battery **and** location
 without the plan, but only with the risks above, and Samsung could restrict it later.
 The paid plan remains the supported way to get automatic battery/last-seen syncing.
+
+## What was built (Dec 21, 2026)
+
+Source of the fork reviewed first (commit 6069bb1, 2026-09-28). Findings: it uses Samsung's
+own client IDs (sign-in `yfrtglt53o`, SmartThings app `6iado3s6jc`, Find `27zmg0v1oo`) and the
+Windows app's `ms-app://` redirect, presents itself as a Pixel 8 Pro, keeps a master
+`userauth_token` (can mint tokens for any client) plus Find and SmartThings refresh tokens,
+polls every 2 minutes with "active mode" on for tags, and logs the PKCE verifier at debug level.
+
+Our version keeps less: only the SmartThings (`iot.client`) token, encrypted in `settings`;
+the master token is used once and dropped; the Find web token is never requested. It only
+calls `/trackers/geolocation` for tags already in the app (by SmartThings device ID), through
+the account's Find plugin (`installedapps/{id}/execute`), hourly. Pasted addresses may only
+point at `*.samsung.com` / `*.samsungosp.com` over https. Encryption was cross-checked
+against the add-on's Python code.

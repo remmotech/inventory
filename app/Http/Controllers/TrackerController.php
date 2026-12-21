@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Item;
 use App\Models\Tracker;
 use App\Services\SmartThings\Connection;
+use App\Services\SmartThings\FindConnection;
 use App\Services\SmartThings\TrackerSync;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -57,6 +58,8 @@ class TrackerController extends Controller
             'smartthings' => $connection->status(Tracker::active()->whereNotNull('smartthings_device_id')->count()) + [
                 'notSeenDays' => (int) config('inventory.trackers.not_seen_days', 30),
             ],
+            // SmartThings Find (tag locations): admins connect it.
+            'find' => $request->user()?->is_admin ? app(FindConnection::class)->status() : null,
         ]);
     }
 

@@ -54,7 +54,7 @@ export type Tracker = {
     location_accuracy_m: number | null;
     location_at: string | null;
     location_checked_at: string | null;
-    location_source: 'tag' | 'phone' | null;
+    location_source: 'tag' | 'phone' | 'find' | null;
     home_name: string | null;
     room_name: string | null;
     home_lat: number | null;

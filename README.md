@@ -304,6 +304,32 @@ The tokens are stored encrypted and only sent to api.smartthings.com. **Disconne
 Trackers page forgets them. Clearing the app's cache (`php artisan cache:clear`) also forgets
 them, so you'd sign in again.
 
+### Tag locations: SmartThings Find (unofficial, admins)
+
+The official SmartThings API never gives SmartTag locations. **Trackers → Connect SmartThings
+Find** gets them from SmartThings Find instead, free, and stays connected (renews itself;
+updates every hour with the regular sync). It also gives battery / last seen, so a pasted
+token isn't needed while it's connected.
+
+**Unofficial:** it signs in the way Samsung's own app does (based on the MIT-licensed Home
+Assistant add-on github.com/PixelShober/HA-SmartThings-Find). Samsung can block it any time
+and it's against their terms, so:
+
+- Use a **separate Samsung account** that only has the work tags shared with it (SmartThings
+  → the tag's location → Invite member; and share the tag in SmartThings Find so the account
+  may see where it is). Don't sign that account in on any phone or watch.
+- The app keeps only that account's SmartThings token (encrypted); the master sign-in token
+  is discarded right after sign-in. It only asks Find for the locations of tags already in
+  the app, read-only: no ringing, no phones, no "active mode" (no extra tag battery use).
+- **Connect** (on a computer): F12 → Network → tick Preserve log → **Open Samsung sign-in** →
+  log in with the separate account → copy the `ms-app://…` address from the Network tab or
+  Console → paste it → **Connect**.
+- To fully revoke: **Disconnect** on Trackers, and sign that account out of the SmartThings
+  app session under Samsung account → Security → Devices.
+
+If it breaks, nothing else is affected: trackers keep their last location and work from the
+official API as before.
+
 ### Connecting Autotask
 
 1. In Autotask: **Admin → Resources (Users) → New → API User**. Give it a security level that can read Companies, Contracts and Tickets and add Contract/Ticket charges. Note the username, secret and the **tracking identifier** (integration code).

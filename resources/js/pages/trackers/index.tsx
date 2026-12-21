@@ -11,6 +11,8 @@ import {
     td,
     th,
 } from '@/components/inventory/page';
+import { FindPanel } from '@/components/inventory/find-panel';
+import type { FindStatus } from '@/components/inventory/find-panel';
 import { ReplaceBatteryDialog } from '@/components/inventory/replace-battery-dialog';
 import {
     BatterySourceTag,
@@ -39,11 +41,14 @@ export default function TrackersIndex({
     trackers,
     filters,
     smartthings,
+    find,
     archivedCount,
 }: {
     trackers: Tracker[];
     filters: Filters;
     smartthings: SmartThingsStatus;
+    /** SmartThings Find (tag locations), for admins only. */
+    find: FindStatus | null;
     archivedCount: number;
 }) {
     const showingArchived = !!filters.archived;
@@ -99,6 +104,7 @@ export default function TrackersIndex({
                 {!showingArchived && (
                     <SmartThingsStatusBar status={smartthings} />
                 )}
+                {!showingArchived && find && <FindPanel status={find} />}
 
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="relative w-full flex-1 sm:w-auto sm:min-w-56">

@@ -39,7 +39,9 @@ function TrackerLocation({ tracker: t }: { tracker: Tracker }) {
                         <MapPin className="size-4" />
                         {t.location_source === 'phone'
                             ? 'Near the phone that last saw it'
-                            : 'Tag’s position'}
+                            : t.location_source === 'find'
+                              ? 'Tag’s position (SmartThings Find)'
+                              : 'Tag’s position'}
                     </a>{' '}
                     <span className="text-muted-foreground">
                         · {timeAgo(t.location_at)}

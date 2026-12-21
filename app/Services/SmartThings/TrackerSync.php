@@ -26,20 +26,28 @@ class TrackerSync
 
     public function __construct(private Connection $connection) {}
 
-    /** @return array{created: list<string>, updated: list<string>, total: int} */
-    public function run(string $token): array
+    /**
+     * @param  bool  $ownToken  false when the token isn't the pasted / signed-in one (e.g. the
+     *                          SmartThings Find sign-in's): then a refusal doesn't touch that status.
+     * @return array{created: list<string>, updated: list<string>, total: int}
+     */
+    public function run(string $token, bool $ownToken = true): array
     {
         $created = $updated = [];
 
         try {
             $tags = $this->tags($token);
         } catch (TokenRejected $e) {
-            $this->connection->markExpired();
-            $this->connection->updateStatus(['last_error' => $e->getMessage()]);
+            if ($ownToken) {
+                $this->connection->markExpired();
+                $this->connection->updateStatus(['last_error' => $e->getMessage()]);
+            }
 
             throw $e;
         } catch (RuntimeException $e) {
-            $this->connection->updateStatus(['last_error' => $e->getMessage()]);
+            if ($ownToken) {
+                $this->connection->updateStatus(['last_error' => $e->getMessage()]);
+            }
 
             throw $e;
         }

@@ -15,6 +15,7 @@ use App\Http\Controllers\PushController;
 use App\Http\Controllers\RentalController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\ScanController;
+use App\Http\Controllers\SmartThingsFindController;
 use App\Http\Controllers\TrackerController;
 use App\Http\Controllers\UserAdminController;
 use App\Http\Middleware\EnsureUserIsAdmin;
@@ -92,6 +93,13 @@ Route::middleware(['auth'])->group(function () {
 
     Route::post('trackers/smartthings/sync', [TrackerController::class, 'syncSmartThings'])->middleware('throttle:10,1')->name('trackers.smartthings');
     Route::delete('trackers/smartthings', [TrackerController::class, 'disconnectSmartThings'])->name('trackers.smartthings.disconnect');
+    // SmartThings Find (unofficial, admins only): tag locations.
+    Route::middleware(EnsureUserIsAdmin::class)->prefix('trackers/find')->name('trackers.find.')->group(function () {
+        Route::post('start', [SmartThingsFindController::class, 'start'])->middleware('throttle:10,1')->name('start');
+        Route::post('connect', [SmartThingsFindController::class, 'connect'])->middleware('throttle:10,1')->name('connect');
+        Route::post('sync', [SmartThingsFindController::class, 'sync'])->middleware('throttle:10,1')->name('sync');
+        Route::delete('/', [SmartThingsFindController::class, 'disconnect'])->name('disconnect');
+    });
     Route::get('trackers/smartthings/connect', [TrackerController::class, 'connectSmartThings'])->name('trackers.smartthings.connect');
     Route::get('trackers/smartthings/callback', [TrackerController::class, 'smartThingsCallback'])->middleware('throttle:20,1')->name('trackers.smartthings.callback');
     Route::post('trackers/{tracker}/archive', [TrackerController::class, 'archive'])->name('trackers.archive');
