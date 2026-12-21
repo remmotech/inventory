@@ -63,6 +63,23 @@ export function ScanItemButton({
                 return;
             }
 
+            if (found.archived) {
+                onMessage(
+                    <>
+                        “{found.name}” is archived.{' '}
+                        <Link
+                            href={`/items/${found.id}`}
+                            className="font-medium text-primary underline underline-offset-4"
+                        >
+                            Open it
+                        </Link>{' '}
+                        and tap Restore to {words.verb} it.
+                    </>,
+                );
+
+                return;
+            }
+
             const choice = choices.find((c) => c.id === found.id);
 
             if (!choice) {

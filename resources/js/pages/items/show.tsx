@@ -1,6 +1,8 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import {
+    Archive,
+    ArchiveRestore,
     CalendarClock,
     Copy,
     ImageIcon,
@@ -64,8 +66,29 @@ export default function ItemShow({
         );
 
     const destroy = () => {
-        if (confirm(`Delete “${item.name}”? This cannot be undone.`)) {
+        if (
+            confirm(
+                `Delete “${item.name}”? This cannot be undone. To just hide it but keep its history, use Archive instead.`,
+            )
+        ) {
             router.delete(`/items/${item.id}`);
+        }
+    };
+
+    const archived = !!item.archived_at;
+    const toggleArchive = () => {
+        if (archived) {
+            router.post(
+                `/items/${item.id}/unarchive`,
+                {},
+                { preserveScroll: true },
+            );
+        } else if (
+            confirm(
+                `Archive “${item.name}”? It disappears from lists, selling, renting and alerts; its history stays. Restore it any time under Settings → Archive.`,
+            )
+        ) {
+            router.post(`/items/${item.id}/archive`);
         }
     };
 
@@ -193,6 +216,10 @@ export default function ItemShow({
                                     </p>
                                 </div>
                             )}
+                            <Button variant="outline" onClick={toggleArchive}>
+                                {archived ? <ArchiveRestore /> : <Archive />}{' '}
+                                {archived ? 'Restore' : 'Archive'}
+                            </Button>
                             <Button
                                 variant="ghost"
                                 size="icon"
@@ -204,6 +231,23 @@ export default function ItemShow({
                         </>
                     }
                 />
+
+                {archived && (
+                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                        <Archive className="size-4 shrink-0" />
+                        <p className="min-w-0 flex-1">
+                            Archived — hidden from lists, selling, renting and
+                            alerts.
+                        </p>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={toggleArchive}
+                        >
+                            <ArchiveRestore /> Restore
+                        </Button>
+                    </div>
+                )}
 
                 <div className="grid gap-6 lg:grid-cols-3">
                     <div className="space-y-6 lg:col-span-2">

@@ -24,6 +24,7 @@ class ItemController extends Controller
         $filters = $request->only(['search', 'category', 'location', 'status', 'low', 'type']);
 
         $items = Item::query()
+            ->active()
             ->with(['category:id,name,color', 'location:id,name'])
             ->withCount(['trackers' => fn ($q) => $q->whereNull('archived_at')])
             ->when($filters['search'] ?? null, function ($q, $search) {
@@ -102,6 +103,23 @@ class ItemController extends Controller
             'rental' => redirect()->to('/rentals/create?item='.$item->id),
             default => to_route('items.show', $item),
         };
+    }
+
+    /** Hide from lists, selling, renting and alerts; history, photos and barcodes are kept. */
+    public function archive(Item $item): RedirectResponse
+    {
+        $item->forceFill(['archived_at' => now()])->save();
+        Inertia::flash('toast', ['type' => 'success', 'message' => "“{$item->name}” archived. Find it under Settings → Archive."]);
+
+        return to_route('items.index');
+    }
+
+    public function unarchive(Item $item): RedirectResponse
+    {
+        $item->forceFill(['archived_at' => null])->save();
+        Inertia::flash('toast', ['type' => 'success', 'message' => "“{$item->name}” is back in the inventory."]);
+
+        return back();
     }
 
     public function show(Item $item, ItemDuplicates $duplicates): Response

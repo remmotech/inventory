@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Settings\ArchiveController;
 use App\Http\Controllers\Settings\NotificationController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
@@ -30,6 +31,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
 
+    Route::get('settings/archive', [ArchiveController::class, 'index'])->name('archive.index');
     Route::get('settings/notifications', [NotificationController::class, 'edit'])->name('notifications.edit');
     Route::put('settings/notifications', [NotificationController::class, 'update'])->name('notifications.update');
     Route::post('settings/notifications/test', [NotificationController::class, 'test'])->middleware('throttle:6,1')->name('notifications.test');

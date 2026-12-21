@@ -39,7 +39,7 @@ class SaleController extends Controller
     public function create(Request $request, AutotaskClient $autotask): Response
     {
         return Inertia::render('sales/form', [
-            'items' => Item::where('type', 'sellable')->orderBy('name')
+            'items' => Item::active()->where('type', 'sellable')->orderBy('name')
                 ->get(['id', 'name', 'sku', 'quantity', 'purchase_price', 'bought_tax_exempt', 'photo_path']),
             'customers' => Customer::pickerOptions(),
             'presetItemId' => $request->integer('item') ?: null,

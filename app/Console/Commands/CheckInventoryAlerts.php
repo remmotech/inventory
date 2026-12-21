@@ -99,7 +99,7 @@ class CheckInventoryAlerts extends Command
             $toMark[] = [$tracker, $level];
         }
 
-        $lowItems = Item::lowStock()->whereNull('low_stock_alerted_at')->get();
+        $lowItems = Item::active()->lowStock()->whereNull('low_stock_alerted_at')->get();
 
         foreach ($lowItems as $item) {
             $lines[] = [

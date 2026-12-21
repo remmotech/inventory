@@ -24,6 +24,7 @@ class Item extends Model
     protected function casts(): array
     {
         return [
+            'archived_at' => 'datetime',
             'purchase_date' => 'date:Y-m-d',
             'purchase_price' => 'decimal:2',
             'bought_tax_exempt' => 'boolean',
@@ -89,6 +90,17 @@ class Item extends Model
     /**
      * @param  Builder<Item>  $query
      */
+    /** Not archived (archived items keep their history but are hidden from day-to-day lists). */
+    public function scopeActive(Builder $query): void
+    {
+        $query->whereNull('archived_at');
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
+    }
+
     public function scopeLowStock(Builder $query): void
     {
         $query->whereNotNull('min_quantity')->whereColumn('quantity', '<=', 'min_quantity');

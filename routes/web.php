@@ -39,6 +39,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('items/{item}/merge', [ItemController::class, 'merge'])->name('items.merge');
     Route::delete('items/{item}/barcodes/{barcode}', [ItemController::class, 'removeBarcode'])->name('items.barcodes.destroy');
     Route::post('items/{item}/adjust', [ItemController::class, 'adjust'])->name('items.adjust');
+    Route::post('items/{item}/archive', [ItemController::class, 'archive'])->name('items.archive');
+    Route::post('items/{item}/unarchive', [ItemController::class, 'unarchive'])->name('items.unarchive');
 
     Route::resource('locations', LocationController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);

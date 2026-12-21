@@ -1,4 +1,5 @@
 import {
+    Archive,
     Bell,
     BellRing,
     ChartColumn,
@@ -44,6 +45,11 @@ export function settingsNavGroups(isAdmin: boolean): SettingsNavGroup[] {
                     title: 'Autotask',
                     href: '/settings/autotask',
                     icon: PlugZap,
+                },
+                {
+                    title: 'Archive',
+                    href: '/settings/archive',
+                    icon: Archive,
                 },
             ],
         },

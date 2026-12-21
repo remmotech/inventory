@@ -179,6 +179,7 @@ class ProductLookup
             'name' => $item->name,
             'type' => $item->type,
             'quantity' => $item->quantity,
+            'archived' => $item->archived_at !== null,
             'url' => "/items/{$item->id}",
         ] : null;
     }

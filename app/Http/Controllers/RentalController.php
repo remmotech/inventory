@@ -164,7 +164,7 @@ class RentalController extends Controller
         $out = Rental::active()->selectRaw('item_id, SUM(quantity) as qty')->groupBy('item_id')->pluck('qty', 'item_id');
 
         return [
-            'items' => Item::where(fn ($q) => $q->where('type', 'rentable')->when($editing, fn ($q) => $q->orWhere('id', $editing->item_id)))
+            'items' => Item::where(fn ($q) => $q->where(fn ($q) => $q->where('type', 'rentable')->whereNull('archived_at'))->when($editing, fn ($q) => $q->orWhere('id', $editing->item_id)))
                 ->orderBy('name')
                 ->get(['id', 'name', 'sku', 'barcode', 'quantity', 'status'])
                 ->map(fn (Item $i) => [

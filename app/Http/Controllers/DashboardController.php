@@ -29,10 +29,10 @@ class DashboardController extends Controller
 
         return Inertia::render('dashboard', [
             'stats' => [
-                'items' => Item::count(),
-                'units' => (int) Item::sum('quantity'),
-                'available' => Item::where('status', 'available')->count(),
-                'low_stock' => Item::lowStock()->count(),
+                'items' => Item::active()->count(),
+                'units' => (int) Item::active()->sum('quantity'),
+                'available' => Item::active()->where('status', 'available')->count(),
+                'low_stock' => Item::active()->lowStock()->count(),
                 'trackers' => $trackers->count(),
                 'due_soon' => $trackers->where('battery_level', Tracker::LEVEL_DUE_SOON)->count(),
                 'overdue' => $trackers->where('battery_level', Tracker::LEVEL_OVERDUE)->count(),
@@ -43,9 +43,9 @@ class DashboardController extends Controller
                 'out' => Rental::active()->count(),
                 'overdue' => Rental::overdue()->count(),
             ],
-            'lowStockItems' => Item::lowStock()->with('location:id,name')->orderBy('name')->limit(10)
+            'lowStockItems' => Item::active()->lowStock()->with('location:id,name')->orderBy('name')->limit(10)
                 ->get(['id', 'name', 'sku', 'quantity', 'min_quantity', 'location_id']),
-            'recentItems' => Item::with(['category:id,name,color', 'location:id,name'])->latest()->limit(8)
+            'recentItems' => Item::active()->with(['category:id,name,color', 'location:id,name'])->latest()->limit(8)
                 ->get(['id', 'name', 'sku', 'quantity', 'status', 'category_id', 'location_id', 'created_at']),
         ]);
     }

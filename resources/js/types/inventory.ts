@@ -108,6 +108,8 @@ export type Item = {
     trackers_count?: number;
     trackers?: Tracker[];
     created_at: string;
+    /** Archived: hidden from lists, selling, renting and alerts. */
+    archived_at?: string | null;
 };
 
 export type Paginated<T> = {
@@ -162,6 +164,7 @@ export type LookupResult = {
         type?: ItemType;
         quantity: number;
         url: string;
+        archived?: boolean;
     } | null;
     found: boolean;
     source: string | null;

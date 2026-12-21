@@ -315,7 +315,7 @@ class TrackerController extends Controller
     private function formOptions(): array
     {
         return [
-            'items' => Item::orderBy('name')->get(['id', 'name', 'sku']),
+            'items' => Item::active()->orderBy('name')->get(['id', 'name', 'sku']),
             'models' => Tracker::MODELS,
         ];
     }
