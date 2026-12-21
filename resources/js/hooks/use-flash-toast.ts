@@ -74,7 +74,9 @@ export function useFlashToast(): void {
             }
 
             toast.error(
-                'No connection to the server. Check your internet and try again.',
+                navigator.onLine
+                    ? 'No connection to the server. Check your internet and try again.'
+                    : 'You’re offline, and this page isn’t saved on this device yet. Sell, Rent, Add item, Scan and the main lists work offline.',
             );
         });
 

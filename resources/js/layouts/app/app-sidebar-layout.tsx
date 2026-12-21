@@ -7,6 +7,7 @@ import { ChatLive } from '@/components/chat/chat-live';
 import { DraftsTray } from '@/components/inventory/drafts-tray';
 import { ScanFab } from '@/components/inventory/scan-fab';
 import { NativeAppBridge } from '@/components/native-app';
+import { OfflineCopy } from '@/components/offline-copy';
 import { isSettingsUrl } from '@/components/settings-nav';
 import type { AppLayoutProps } from '@/types';
 
@@ -34,6 +35,7 @@ export default function AppSidebarLayout({
                 <NativeAppBridge />
                 <DraftsTray />
                 <ChatLive />
+                <OfflineCopy />
             </AppContent>
         </AppShell>
     );
