@@ -1,5 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CloudOff, Inbox, Loader2, Send, Trash2 } from 'lucide-react';
+import {
+    CloudOff,
+    GitMerge,
+    Inbox,
+    Loader2,
+    PackagePlus,
+    Send,
+    Trash2,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -13,8 +21,11 @@ import {
 import {
     DRAFTS_CHANGED,
     deleteDraft,
+    draftText,
     draftsSupported,
+    itemWithBarcode,
     listDrafts,
+    resolveDraft,
     sendDrafts,
 } from '@/lib/drafts';
 import type { Draft } from '@/lib/drafts';
@@ -61,7 +72,16 @@ export function DraftsTray() {
         setBusy(true);
 
         try {
-            const sent = await sendDrafts(userId);
+            const { sent, refused } = await sendDrafts(userId);
+
+            // Refused, e.g. sold out while this waited: say so loudly, it needs a decision.
+            refused.forEach((r) =>
+                toast.error(`Draft not saved: ${r.title}`, {
+                    description: r.reason,
+                    duration: 15_000,
+                    action: { label: 'View', onClick: () => setOpen(true) },
+                }),
+            );
 
             if (sent.length === 1) {
                 toast.success(`Draft sent: ${sent[0]}`);
@@ -190,6 +210,14 @@ export function DraftsTray() {
                                             )}
                                         </ul>
                                     )}
+                                {d.status === 'needs_fix' &&
+                                    d.kind === 'item' &&
+                                    d.errors?.barcode && (
+                                        <BarcodeConflict
+                                            draft={d}
+                                            online={online}
+                                        />
+                                    )}
                                 {d.status === 'needs_fix' && (
                                     <Link
                                         href={`${EDIT_URL[d.kind]}?draft=${d.id}`}
@@ -214,5 +242,113 @@ export function DraftsTray() {
                 </DialogContent>
             </Dialog>
         </>
+    );
+}
+
+/**
+ * A new item refused because another item already has its barcode. Decide here: it's the
+ * same thing (add the stock to that item), or a different thing (save it without the
+ * barcode). Either way the draft is done.
+ */
+function BarcodeConflict({ draft, online }: { draft: Draft; online: boolean }) {
+    const code = draftText(draft.payload.barcode);
+    const qty = Math.max(1, Number(draft.payload.quantity) || 1);
+    const [existing, setExisting] = useState<{
+        id: number;
+        name: string;
+        quantity: number;
+    } | null>(null);
+    const [busy, setBusy] = useState<'merge' | 'separate' | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (online && code) {
+            void itemWithBarcode(code).then(setExisting);
+        }
+    }, [online, code]);
+
+    const run = async (
+        kind: 'merge' | 'separate',
+        url: string,
+        payload: Record<string, unknown>,
+        done: string,
+    ) => {
+        setBusy(kind);
+        setProblem(null);
+        const why = await resolveDraft(draft, url, payload);
+        setBusy(null);
+
+        if (why) {
+            setProblem(why);
+        } else {
+            toast.success(done);
+        }
+    };
+
+    return (
+        <div className="space-y-2 rounded-md bg-muted/60 p-2 text-xs">
+            <p>
+                {existing ? (
+                    <>
+                        <Link
+                            href={`/items/${existing.id}`}
+                            className="font-medium underline-offset-2 hover:underline"
+                        >
+                            {existing.name}
+                        </Link>{' '}
+                        already has barcode {code} ({existing.quantity} in
+                        stock). Is it the same thing?
+                    </>
+                ) : (
+                    `Another item already has barcode ${code}.`
+                )}
+            </p>
+            <div className="flex flex-wrap gap-2">
+                {existing && (
+                    <Button
+                        size="sm"
+                        disabled={!online || busy !== null}
+                        onClick={() =>
+                            void run(
+                                'merge',
+                                `/items/${existing.id}/add-stock`,
+                                { quantity: qty, barcode: code },
+                                `Added ${qty} to ${existing.name}. Draft done.`,
+                            )
+                        }
+                    >
+                        {busy === 'merge' ? (
+                            <Loader2 className="animate-spin" />
+                        ) : (
+                            <GitMerge />
+                        )}
+                        Same thing: add {qty} to it
+                    </Button>
+                )}
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!online || busy !== null}
+                    onClick={() =>
+                        void run(
+                            'separate',
+                            draft.url,
+                            { ...draft.payload, barcode: '' },
+                            `Saved “${draftText(draft.payload.name)}” as its own item, without the barcode. Draft done.`,
+                        )
+                    }
+                >
+                    {busy === 'separate' ? (
+                        <Loader2 className="animate-spin" />
+                    ) : (
+                        <PackagePlus />
+                    )}
+                    Different item: save without barcode
+                </Button>
+            </div>
+            {problem && (
+                <p className="text-red-600 dark:text-red-400">{problem}</p>
+            )}
+        </div>
     );
 }

@@ -11,7 +11,7 @@ import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { ScanItemButton } from '@/components/inventory/scan-item-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useDraft } from '@/hooks/use-draft';
+import { unitsInDrafts, useDraft, useDraftList } from '@/hooks/use-draft';
 import { sendOrDraft } from '@/lib/drafts';
 import type { CustomerOption, RentableItem, Rental } from '@/types';
 
@@ -107,6 +107,14 @@ export default function RentalForm({
           )
         : null;
 
+    // Rentals of this item already waiting in drafts on this device (not sent yet).
+    const drafts = useDraftList(userId);
+    const pending =
+        selected && !editing
+            ? unitsInDrafts(drafts, 'rental', selected.id, draftId)
+            : { units: 0, titles: [] };
+    const freeAfterDrafts = free !== null ? free - pending.units : null;
+
     const alertOn = useMemo(
         () => (form.data.due_at ? addDays(form.data.due_at, -warnDays) : null),
         [form.data.due_at, warnDays],
@@ -127,6 +135,23 @@ export default function RentalForm({
 
         // New rental with no connection: kept as a draft, sent when back online.
         const d = form.data;
+        const wanted = parseInt(d.quantity, 10) || 1;
+
+        // Already renting this out in a waiting draft: ask first.
+        if (
+            selected &&
+            pending.units > 0 &&
+            !confirm(
+                `${selected.name} is already in ${pending.titles.length === 1 ? 'a draft' : `${pending.titles.length} drafts`} not sent yet:\n• ${pending.titles.join('\n• ')}\n\n` +
+                    (freeAfterDrafts !== null && wanted > freeAfterDrafts
+                        ? `Only ${Math.max(0, freeAfterDrafts)} will be free after ${pending.titles.length === 1 ? 'it' : 'them'}, and you’re renting ${wanted}. `
+                        : '') +
+                    'Rent it out again anyway?',
+            )
+        ) {
+            return;
+        }
+
         sendOrDraft({
             form: form as never,
             url: '/rentals',
@@ -202,7 +227,9 @@ export default function RentalForm({
                                 hint={
                                     scanNote ??
                                     (selected
-                                        ? `${free} of ${selected.quantity} available`
+                                        ? pending.units > 0
+                                            ? `${free} of ${selected.quantity} available, ${pending.units} already in your drafts: ${Math.max(0, freeAfterDrafts ?? 0)} left`
+                                            : `${free} of ${selected.quantity} available`
                                         : undefined)
                                 }
                             >

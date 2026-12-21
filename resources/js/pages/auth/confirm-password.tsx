@@ -1,4 +1,5 @@
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, router } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
@@ -59,6 +60,22 @@ export default function ConfirmPassword() {
                     </div>
                 )}
             </Form>
+
+            {/* No password to hand: go back to where you were. */}
+            <Button
+                type="button"
+                variant="ghost"
+                className="mt-2 w-full"
+                onClick={() => {
+                    if (window.history.length > 1) {
+                        window.history.back();
+                    } else {
+                        router.visit('/settings/profile');
+                    }
+                }}
+            >
+                <ArrowLeft /> Back
+            </Button>
         </>
     );
 }

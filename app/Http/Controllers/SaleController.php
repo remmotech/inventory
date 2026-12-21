@@ -66,13 +66,17 @@ class SaleController extends Controller
             'tax_percent' => ['required', 'numeric', 'min:0', 'max:100'],
             'notes' => ['nullable', 'string', 'max:5000'],
         ] + BillingTarget::rules(), [
-            'item_id.exists' => 'Choose an item marked as Sellable.',
+            'item_id.exists' => 'This item can’t be sold: it isn’t marked Sellable, or it was deleted.',
         ]);
 
         $item = Item::findOrFail($data['item_id']);
 
+        if ($item->archived_at !== null) {
+            throw ValidationException::withMessages(['item_id' => "{$item->name} was archived, so it can’t be sold."]);
+        }
+
         if ($data['quantity'] > $item->quantity) {
-            throw ValidationException::withMessages(['quantity' => "Only {$item->quantity} in stock."]);
+            throw ValidationException::withMessages(['quantity' => self::notEnough($item, (int) $data['quantity'])]);
         }
 
         $customer = $customers->resolve($data['customer_id'] ?? null, $data['customer_name'] ?? null);
@@ -87,6 +91,18 @@ class SaleController extends Controller
         );
 
         $charge = DB::transaction(function () use ($data, $item, $customer, $price, $target) {
+            // Take the stock in one step: "only if there are still enough". Two people selling
+            // the last unit at the same moment (or a sale made offline arriving later) can't
+            // both succeed: the second is refused and nothing of it is saved.
+            $taken = Item::whereKey($item->id)
+                ->whereNull('archived_at')
+                ->where('quantity', '>=', $price['quantity'])
+                ->decrement('quantity', $price['quantity']);
+
+            if ($taken === 0) {
+                throw ValidationException::withMessages(['quantity' => self::notEnough($item->fresh() ?? $item, $price['quantity'])]);
+            }
+
             $sale = Sale::create([
                 'item_id' => $item->id,
                 'item_name' => $item->name,
@@ -107,7 +123,6 @@ class SaleController extends Controller
                 'notes' => $data['notes'] ?? null,
             ]);
 
-            $item->decrement('quantity', $price['quantity']);
 
             if (! $customer) {
                 return null;
@@ -161,5 +176,13 @@ class SaleController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Sale undone and stock put back.']);
 
         return back();
+    }
+
+    /** "Only 1 left: someone sold some in the meantime" — clear for a sale made offline too. */
+    private static function notEnough(Item $item, int $wanted): string
+    {
+        return $item->quantity <= 0
+            ? "{$item->name} is sold out (none left). Someone may have sold it in the meantime."
+            : "Only {$item->quantity} of {$item->name} left, not {$wanted}. Someone may have sold some in the meantime.";
     }
 }

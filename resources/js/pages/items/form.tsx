@@ -37,8 +37,8 @@ import {
 } from '@/components/inventory/duplicates';
 import { ItemTypePicker } from '@/components/inventory/item-type';
 import { lookupMessage } from '@/components/inventory/lookup-limit';
-import { useDraft } from '@/hooks/use-draft';
-import { sendOrDraft } from '@/lib/drafts';
+import { useDraft, useDraftList } from '@/hooks/use-draft';
+import { deleteDraft, draftText, sendOrDraft } from '@/lib/drafts';
 import type { Category, Item, ItemType, LookupProduct, Option } from '@/types';
 
 type Prefill = {
@@ -55,6 +55,8 @@ type Props = {
     prefill?: Prefill;
     /** Added from scanning on the Sell / Rent page: preset the type and go back there after saving. */
     returnTo?: 'sale' | 'rental' | null;
+    /** Shown inside another page (offline scan): called once it's saved as a draft. */
+    onDrafted?: () => void;
 };
 
 export default function ItemForm({
@@ -64,6 +66,7 @@ export default function ItemForm({
     statuses,
     prefill = null,
     returnTo = null,
+    onDrafted,
 }: Props) {
     const editing = item !== null;
     const p = prefill?.product ?? null;
@@ -144,6 +147,26 @@ export default function ItemForm({
         );
     });
 
+    // New items already waiting in drafts with the same barcode or name.
+    const drafts = useDraftList(userId);
+    const sameInDrafts = editing
+        ? []
+        : drafts.filter((d) => {
+              if (d.kind !== 'item' || d.id === draftId) {
+                  return false;
+              }
+
+              const code = String(form.data.barcode ?? '').trim();
+              const name = form.data.name.trim().toLowerCase();
+
+              return (
+                  (code !== '' &&
+                      draftText(d.payload.barcode).trim() === code) ||
+                  (name !== '' &&
+                      draftText(d.payload.name).trim().toLowerCase() === name)
+              );
+          });
+
     const similarItems = useSimilarItems(
         form.data.name,
         item?.id ?? null,
@@ -160,6 +183,16 @@ export default function ItemForm({
             form.transform((data) => ({ ...data, ...payload, _method: 'put' }));
             form.post(`/items/${item.id}`, { forceFormData: true });
         } else {
+            // The same new item is already waiting in a draft: ask first.
+            if (
+                sameInDrafts.length > 0 &&
+                !confirm(
+                    `This looks like an item already waiting in your drafts:\n• ${sameInDrafts.map((d) => d.title).join('\n• ')}\n\nAdd it again anyway? (Or cancel, and change the quantity in that draft instead.)`,
+                )
+            ) {
+                return;
+            }
+
             // No connection: kept as a draft (photos too), sent when back online.
             sendOrDraft({
                 form: form as never,
@@ -181,6 +214,7 @@ export default function ItemForm({
                     );
                     form.reset();
                     setPhotos([]);
+                    onDrafted?.();
                 },
             });
         }
@@ -555,7 +589,21 @@ export default function ItemForm({
                                 )}
                                 barcode={String(form.data.barcode ?? '')}
                                 editing={editing}
+                                onAddedStock={() => {
+                                    // Opened from a draft: decided, so the draft is done.
+                                    if (draftId) {
+                                        void deleteDraft(draftId);
+                                    }
+                                }}
                             />
+                            {sameInDrafts.length > 0 && (
+                                <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 sm:col-span-2 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                                    Already in your drafts (not sent yet):{' '}
+                                    {sameInDrafts
+                                        .map((d) => d.title)
+                                        .join(', ')}
+                                </p>
+                            )}
                             <Field
                                 label="Brand"
                                 htmlFor="brand"

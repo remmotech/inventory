@@ -18,7 +18,7 @@ import { ScanItemButton } from '@/components/inventory/scan-item-button';
 import { salePrice } from '@/components/inventory/pricing';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useDraft } from '@/hooks/use-draft';
+import { unitsInDrafts, useDraft, useDraftList } from '@/hooks/use-draft';
 import { sendOrDraft } from '@/lib/drafts';
 import { cn } from '@/lib/utils';
 import type { CustomerOption } from '@/types';
@@ -78,6 +78,12 @@ export default function SaleForm({
     });
 
     const item = items.find((i) => String(i.id) === form.data.item_id);
+    // Sales of this item already waiting in drafts on this device (not sent yet).
+    const drafts = useDraftList(userId);
+    const pending = item
+        ? unitsInDrafts(drafts, 'sale', item.id, draftId)
+        : { units: 0, titles: [] };
+    const leftAfterDrafts = item ? item.quantity - pending.units : 0;
     const pickedCustomer = customer.id
         ? customers.find((c) => c.id === customer.id)
         : null;
@@ -109,6 +115,23 @@ export default function SaleForm({
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
         const d = form.data;
+        const wanted = parseInt(d.quantity, 10) || 1;
+
+        // Already selling this in a waiting draft, or more than will be left: ask first.
+        if (
+            item &&
+            pending.units > 0 &&
+            !confirm(
+                `${item.name} is already in ${pending.titles.length === 1 ? 'a draft' : `${pending.titles.length} drafts`} not sent yet:\n• ${pending.titles.join('\n• ')}\n\n` +
+                    (wanted > leftAfterDrafts
+                        ? `Only ${Math.max(0, leftAfterDrafts)} will be left after ${pending.titles.length === 1 ? 'it' : 'them'}, and you’re selling ${wanted}. `
+                        : '') +
+                    'Sell it again anyway?',
+            )
+        ) {
+            return;
+        }
+
         const payload = {
             ...d,
             seller_price: String(d.seller_price).replace(/[^0-9.]/g, ''),
@@ -162,7 +185,9 @@ export default function SaleForm({
                                     hint={
                                         scanNote ??
                                         (item
-                                            ? `${item.quantity} in stock`
+                                            ? pending.units > 0
+                                                ? `${item.quantity} in stock, ${pending.units} already in your drafts: ${Math.max(0, leftAfterDrafts)} left`
+                                                : `${item.quantity} in stock`
                                             : items.length === 0
                                               ? 'No items are marked Sellable yet — scan one to add it, or set Type = Sellable on an item.'
                                               : undefined)

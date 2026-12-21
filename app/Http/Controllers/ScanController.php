@@ -12,7 +12,15 @@ class ScanController extends Controller
 {
     public function index(): Response
     {
-        return Inertia::render('scan/index');
+        // What the Add item form needs, so a new item can still be added (as a draft) when
+        // the connection is gone by the time something is scanned.
+        return Inertia::render('scan/index', [
+            'itemForm' => [
+                'categories' => \App\Models\Category::orderBy('name')->get(['id', 'name', 'color']),
+                'locations' => \App\Models\Location::options(),
+                'statuses' => \App\Models\Item::STATUSES,
+            ],
+        ]);
     }
 
     /**

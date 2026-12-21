@@ -111,11 +111,14 @@ export function DuplicateWarning({
     quantity,
     barcode,
     editing,
+    onAddedStock,
 }: {
     items: SimilarItem[];
     quantity: number;
     barcode: string;
     editing: boolean;
+    /** Ran once the stock went to the existing item (e.g. to remove the draft this came from). */
+    onAddedStock?: () => void;
 }) {
     const [dismissed, setDismissed] = useState<number[]>([]);
     const [busy, setBusy] = useState<number | null>(null);
@@ -188,6 +191,8 @@ export function DuplicateWarning({
                                             {
                                                 onStart: () => setBusy(i.id),
                                                 onFinish: () => setBusy(null),
+                                                onSuccess: () =>
+                                                    onAddedStock?.(),
                                             },
                                         )
                                     }

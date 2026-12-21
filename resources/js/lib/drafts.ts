@@ -167,15 +167,19 @@ let sending = false;
 
 /**
  * Send waiting drafts, oldest first. Stops at the first connection problem (try again
- * later). Returns the titles that were sent.
+ * later). Returns what was sent, and what the server refused (with why).
  */
-export async function sendDrafts(userId: number): Promise<string[]> {
+export async function sendDrafts(
+    userId: number,
+): Promise<{ sent: string[]; refused: { title: string; reason: string }[] }> {
+    const sent: string[] = [];
+    const refused: { title: string; reason: string }[] = [];
+
     if (sending || !draftsSupported() || !navigator.onLine) {
-        return [];
+        return { sent, refused };
     }
 
     sending = true;
-    const sent: string[] = [];
 
     try {
         const drafts = (await listDrafts(userId)).filter(
@@ -211,12 +215,18 @@ export async function sendDrafts(userId: number): Promise<string[]> {
                 await deleteDraft(draft.id);
                 sent.push(draft.title);
             } else if (res.status === 422) {
+                // E.g. someone sold or rented the last one while this was waiting.
+                const errors = firstErrors(await res.json().catch(() => null));
                 await update({
                     ...draft,
                     status: 'needs_fix',
-                    errors: firstErrors(await res.json().catch(() => null)),
+                    errors,
                     message:
-                        'The server didn’t accept it. Open it to fix and send.',
+                        'The server didn’t accept it. Open it to change it, or delete it.',
+                });
+                refused.push({
+                    title: draft.title,
+                    reason: Object.values(errors)[0] ?? 'Not accepted.',
                 });
             } else if (res.status === 401 || res.status === 419) {
                 await update({
@@ -239,7 +249,7 @@ export async function sendDrafts(userId: number): Promise<string[]> {
         sending = false;
     }
 
-    return sent;
+    return { sent, refused };
 }
 
 /**
@@ -339,4 +349,79 @@ export function sendOrDraft({
             draftableVisits = Math.max(0, draftableVisits - 1);
         },
     });
+}
+
+/**
+ * Settle a refused draft another way, e.g. add its stock to the item that already has its
+ * barcode, or save it without the barcode. The draft is removed once the server accepts it.
+ * Returns null when it worked, otherwise why not.
+ */
+export async function resolveDraft(
+    draft: Draft,
+    url: string,
+    payload: Record<string, unknown>,
+): Promise<string | null> {
+    let res: Response;
+
+    try {
+        res = await fetch(url, {
+            method: 'POST',
+            body: toFormData(payload),
+            credentials: 'same-origin',
+            redirect: 'manual',
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-XSRF-TOKEN': xsrfToken(),
+                // A new id: this is a different request from the refused one.
+                'X-Draft-Id': crypto.randomUUID(),
+            },
+        });
+    } catch {
+        return 'No connection. Try again when you’re online.';
+    }
+
+    if (res.type === 'opaqueredirect' || res.ok) {
+        await deleteDraft(draft.id);
+
+        return null;
+    }
+
+    if (res.status === 422) {
+        const errors = firstErrors(await res.json().catch(() => null));
+        await update({ ...draft, errors });
+
+        return Object.values(errors)[0] ?? 'Not accepted.';
+    }
+
+    return `The server answered ${res.status}.`;
+}
+
+/** The item that already has this barcode, if any (for a refused new-item draft). */
+export async function itemWithBarcode(
+    code: string,
+): Promise<{ id: number; name: string; quantity: number } | null> {
+    try {
+        const res = await fetch(
+            `/scan/lookup?local=1&code=${encodeURIComponent(code)}`,
+            {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            },
+        );
+        const json = (await res.json()) as {
+            existing?: { id: number; name: string; quantity: number } | null;
+        };
+
+        return json.existing ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/** A draft field as text ('' if missing). */
+export function draftText(value: unknown): string {
+    return typeof value === 'string' || typeof value === 'number'
+        ? String(value)
+        : '';
 }

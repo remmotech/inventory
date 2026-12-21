@@ -12,12 +12,14 @@ import {
     ShoppingCart,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { Pill } from '@/components/inventory/badges';
 import { PageShell, Panel } from '@/components/inventory/page';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
 import { LookupLimitNotice } from '@/components/inventory/lookup-limit';
-import type { LookupResult } from '@/types';
+import ItemForm from '@/pages/items/form';
+import type { Category, LookupResult, Option } from '@/types';
 
 type Phase =
     | { step: 'scanning' }
@@ -25,7 +27,16 @@ type Phase =
     | { step: 'result'; result: LookupResult }
     | { step: 'error'; code: string; message: string };
 
-export default function ScanPage() {
+type ItemFormOptions = {
+    categories: Category[];
+    locations: Option[];
+    statuses: string[];
+};
+
+export default function ScanPage({ itemForm }: { itemForm?: ItemFormOptions }) {
+    // Offline: the Add item form opens right here (saved as a draft), no server needed.
+    const [offlineAdd, setOfflineAdd] = useState<string | null>(null);
+
     const [phase, setPhase] = useState<Phase>({ step: 'scanning' });
     const [added, setAdded] = useState<string | null>(null);
     const resultRef = useRef<HTMLDivElement>(null);
@@ -57,10 +68,17 @@ export default function ScanPage() {
             const result = await lookupCode(code);
             setPhase({ step: 'result', result });
         } catch (e) {
+            const offline =
+                !navigator.onLine ||
+                (e instanceof TypeError && /fetch|network/i.test(e.message));
             setPhase({
                 step: 'error',
                 code,
-                message: e instanceof Error ? e.message : 'Lookup failed.',
+                message: offline
+                    ? 'No connection, so this can’t be looked up right now. You can still add it: it’s saved as a draft and sent when you’re back online.'
+                    : e instanceof Error
+                      ? e.message
+                      : 'Lookup failed.',
             });
         }
     }, []);
@@ -83,6 +101,39 @@ export default function ScanPage() {
                 },
             },
         );
+
+    if (offlineAdd !== null && itemForm) {
+        return (
+            <>
+                <div className="mx-auto w-full max-w-5xl px-4 pt-4">
+                    <Button
+                        variant="outline"
+                        onClick={() => {
+                            setOfflineAdd(null);
+                            setPhase({ step: 'scanning' });
+                        }}
+                    >
+                        <ArrowLeft /> Back to scanning
+                    </Button>
+                </div>
+                <ItemForm
+                    item={null}
+                    categories={itemForm.categories}
+                    locations={itemForm.locations}
+                    statuses={itemForm.statuses}
+                    prefill={{
+                        barcode: offlineAdd,
+                        source: null,
+                        product: null,
+                    }}
+                    onDrafted={() => {
+                        setOfflineAdd(null);
+                        setPhase({ step: 'scanning' });
+                    }}
+                />
+            </>
+        );
+    }
 
     return (
         <>
@@ -139,13 +190,24 @@ export default function ScanPage() {
                                     >
                                         <RotateCcw /> Scan again
                                     </Button>
-                                    <Button className="h-11" asChild>
-                                        <Link
-                                            href={`/items/create?barcode=${encodeURIComponent(phase.code)}`}
+                                    {!navigator.onLine && itemForm ? (
+                                        <Button
+                                            className="h-11"
+                                            onClick={() =>
+                                                setOfflineAdd(phase.code)
+                                            }
                                         >
-                                            <Plus /> Add manually
-                                        </Link>
-                                    </Button>
+                                            <Plus /> Add item
+                                        </Button>
+                                    ) : (
+                                        <Button className="h-11" asChild>
+                                            <Link
+                                                href={`/items/create?barcode=${encodeURIComponent(phase.code)}`}
+                                            >
+                                                <Plus /> Add manually
+                                            </Link>
+                                        </Button>
+                                    )}
                                 </div>
                             </div>
                         </Panel>

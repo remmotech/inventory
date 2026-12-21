@@ -8,6 +8,7 @@ use App\Models\Rental;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 use App\Services\CustomerResolver;
 use Illuminate\Validation\ValidationException;
@@ -63,7 +64,16 @@ class RentalController extends Controller
     public function store(Request $request, CustomerResolver $customers): RedirectResponse
     {
         $data = $this->withCustomer($this->validated($request), $customers);
-        $rental = Rental::create($data);
+
+        // Check what's free and save in one go, one rental at a time for this item: two people
+        // renting the last unit at the same moment (or a rental made offline arriving later)
+        // can't both get it.
+        $rental = DB::transaction(function () use ($data) {
+            self::lockItem((int) $data['item_id']);
+            self::ensureFree(Item::findOrFail($data['item_id']), (int) $data['quantity']);
+
+            return Rental::create($data);
+        });
         Rental::syncItemStatus($rental->item);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Rented to {$rental->customer_name}, due back {$rental->due_at->format('M j')}."]);
@@ -231,20 +241,42 @@ class RentalController extends Controller
         if ($item->type !== 'rentable' && $rental?->item_id !== $item->id) {
             throw ValidationException::withMessages(['item_id' => 'Only items marked as Rentable can be rented out.']);
         }
-        $alreadyOut = (int) Rental::active()
-            ->where('item_id', $item->id)
-            ->when($rental, fn (Builder $q) => $q->whereKeyNot($rental->id))
-            ->sum('quantity');
-        $free = max(0, $item->quantity - $alreadyOut);
+        if ($item->archived_at !== null && $rental?->item_id !== $item->id) {
+            throw ValidationException::withMessages(['item_id' => "{$item->name} was archived, so it can’t be rented out."]);
+        }
 
-        if (($rental?->returned_at === null) && $data['quantity'] > $free) {
-            throw ValidationException::withMessages([
-                'quantity' => $free === 0
-                    ? 'All units of this item are already out.'
-                    : "Only {$free} available right now.",
-            ]);
+        if ($rental?->returned_at === null) {
+            self::ensureFree($item, (int) $data['quantity'], $rental);
         }
 
         return $data;
+    }
+
+    /** Refuse if fewer units than asked are on the shelf (not rented out right now). */
+    private static function ensureFree(Item $item, int $wanted, ?Rental $except = null): void
+    {
+        $alreadyOut = (int) Rental::active()
+            ->where('item_id', $item->id)
+            ->when($except, fn (Builder $q) => $q->whereKeyNot($except->id))
+            ->sum('quantity');
+        $free = max(0, $item->quantity - $alreadyOut);
+
+        if ($wanted > $free) {
+            throw ValidationException::withMessages([
+                'quantity' => $free === 0
+                    ? "All units of {$item->name} are already out. Someone may have rented it in the meantime."
+                    : "Only {$free} of {$item->name} free right now, not {$wanted}. Someone may have rented some in the meantime.",
+            ]);
+        }
+    }
+
+    /**
+     * Hold this item until the transaction ends, so its rentals are checked and saved one at a
+     * time (a row lock on MySQL/Postgres; on SQLite the first write makes others wait).
+     */
+    private static function lockItem(int $itemId): void
+    {
+        Item::whereKey($itemId)->lockForUpdate()->first(['id']);
+        DB::table('items')->where('id', $itemId)->update(['updated_at' => DB::raw('updated_at')]);
     }
 }
