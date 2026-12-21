@@ -1,4 +1,4 @@
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
@@ -38,3 +38,13 @@ void createInertiaApp({
 
 // This will set light / dark mode on load...
 initializeTheme();
+
+// After anything is changed (archive, restore, save, delete…), forget pages that were loaded
+// ahead of time, so no page shows a list from before the change.
+router.on('finish', (event) => {
+    const visit = event.detail.visit;
+
+    if (visit.method !== 'get' && visit.completed) {
+        router.flushAll();
+    }
+});

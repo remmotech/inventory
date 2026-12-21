@@ -1,5 +1,12 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArchiveRestore, Package, Radar, RefreshCw } from 'lucide-react';
+import {
+    ArchiveRestore,
+    Loader2,
+    Package,
+    Radar,
+    RefreshCw,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import { formatDate } from '@/components/inventory/battery';
 import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
@@ -70,11 +77,52 @@ export default function ArchiveSettings({
 }) {
     const post = (url: string) =>
         router.post(url, {}, { preserveScroll: true });
+    const [refreshing, setRefreshing] = useState(false);
+
+    // Always show what's archived right now: reload when the page opens (it may have been
+    // loaded ahead of time, before something was archived) and when you come back to it.
+    const refresh = useCallback(() => {
+        router.reload({
+            only: ['items', 'trackers', 'deletedTags'],
+            onStart: () => setRefreshing(true),
+            onFinish: () => setRefreshing(false),
+        });
+    }, []);
+
+    useEffect(() => {
+        refresh();
+
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') {
+                refresh();
+            }
+        };
+
+        document.addEventListener('visibilitychange', onVisible);
+
+        return () =>
+            document.removeEventListener('visibilitychange', onVisible);
+    }, [refresh]);
 
     return (
         <>
             <Head title="Archive" />
             <div className="space-y-10">
+                <div className="flex justify-end">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={refresh}
+                        disabled={refreshing}
+                    >
+                        {refreshing ? (
+                            <Loader2 className="animate-spin" />
+                        ) : (
+                            <RefreshCw />
+                        )}
+                        Refresh
+                    </Button>
+                </div>
                 <Section
                     title="Archived items"
                     description="Hidden from lists, selling, renting and alerts. Their history, photos and barcodes are kept."
