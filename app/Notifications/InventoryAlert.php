@@ -34,7 +34,8 @@ class InventoryAlert extends Notification
             $channels[] = 'mail';
         }
 
-        if ($notifiable instanceof User && $notifiable->pushDevices()->exists() && app(Firebase::class)->configured()) {
+        if ($notifiable instanceof User && $this->linesFor($notifiable->pushAlertKinds()) !== []
+            && $notifiable->pushDevices()->exists() && app(Firebase::class)->configured()) {
             $channels[] = PushChannel::class;
         }
 
@@ -42,13 +43,14 @@ class InventoryAlert extends Notification
     }
 
     /**
-     * The push notification: only the alert types an admin chose on the Push page.
+     * The push notification for this person.
      *
      * @return array{title: string, body: string, url: string}|null
      */
     public function toPush(object $notifiable): ?array
     {
-        $lines = $this->linesFor(PushSettings::enabled());
+        // Only the alert types this person chose for their phone (Settings → Notifications).
+        $lines = $this->linesFor($notifiable instanceof User ? $notifiable->pushAlertKinds() : array_keys(PushSettings::KINDS));
 
         if ($lines === []) {
             return null;

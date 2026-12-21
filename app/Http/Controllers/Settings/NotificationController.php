@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Services\Push\Pusher;
 use App\Support\PushSettings;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,15 +18,20 @@ class NotificationController extends Controller
 {
     public function edit(Request $request): Response
     {
-        $mine = $request->user()->emailAlertKinds();
+        $user = $request->user();
+        $email = $user->emailAlertKinds();
+        $push = $user->pushAlertKinds();
 
         return Inertia::render('settings/notifications', [
-            'email' => $request->user()->email,
+            'email' => $user->email,
             'emailReady' => self::emailReady(),
+            'pushReady' => app(Pusher::class)->configured(),
+            'phones' => $user->pushDevices()->count(),
             'kinds' => collect(PushSettings::KINDS)->map(fn (string $label, string $key) => [
                 'key' => $key,
                 'label' => $label,
-                'email' => in_array($key, $mine, true),
+                'email' => in_array($key, $email, true),
+                'push' => in_array($key, $push, true),
             ])->values(),
             'sentAt' => config('inventory.alerts.daily_at', '08:00'),
         ]);
@@ -33,12 +39,18 @@ class NotificationController extends Controller
 
     public function update(Request $request): RedirectResponse
     {
+        $kinds = array_keys(PushSettings::KINDS);
         $data = $request->validate([
             'email' => ['present', 'array'],
-            'email.*' => ['string', Rule::in(array_keys(PushSettings::KINDS))],
+            'email.*' => ['string', Rule::in($kinds)],
+            'push' => ['present', 'array'],
+            'push.*' => ['string', Rule::in($kinds)],
         ]);
 
-        $request->user()->forceFill(['email_alerts' => array_values(array_unique($data['email']))])->save();
+        $request->user()->forceFill([
+            'email_alerts' => array_values(array_unique($data['email'])),
+            'push_alerts' => array_values(array_unique($data['push'])),
+        ])->save();
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Notification settings saved.']);
 
         return back();
@@ -67,6 +79,26 @@ class NotificationController extends Controller
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Test email sent to {$user->email}."]);
+
+        return back();
+    }
+
+    /** "Send a test to my phone". */
+    public function testPush(Request $request, Pusher $pusher): RedirectResponse
+    {
+        if (! $pusher->configured()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => 'Phone notifications aren’t switched on on the server yet.']);
+
+            return back();
+        }
+
+        $result = $pusher->send([$request->user()], 'Test notification', 'Notifications from Remmo Inventory reach this phone.', '/settings/notifications');
+
+        Inertia::flash('toast', match (true) {
+            $result['sent'] + $result['failed'] + $result['removed'] === 0 => ['type' => 'error', 'message' => 'No phone yet: open the Android app, log in and allow notifications.'],
+            $result['failed'] > 0 => ['type' => 'error', 'message' => "Couldn’t reach your phone: {$result['error']}"],
+            default => ['type' => 'success', 'message' => 'Test sent to '.$result['sent'].' '.str('phone')->plural($result['sent']).'.'],
+        });
 
         return back();
     }

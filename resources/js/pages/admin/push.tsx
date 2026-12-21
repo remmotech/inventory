@@ -1,13 +1,11 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { BellRing, Loader2, Send, Smartphone, Trash2 } from 'lucide-react';
+import { Loader2, Megaphone, Send, Smartphone, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
-import { lastSeen } from '@/lib/when';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-
-type Kind = { key: string; label: string; enabled: boolean };
+import { lastSeen } from '@/lib/when';
 
 type Device = {
     id: number;
@@ -20,28 +18,48 @@ type Device = {
 
 type Props = {
     configured: boolean;
-    kinds: Kind[];
+    emailReady: boolean;
+    people: number;
     devices: Device[];
 };
 
-export default function AdminPush({ configured, kinds, devices }: Props) {
-    const settings = useForm({
-        kinds: kinds.filter((k) => k.enabled).map((k) => k.key),
-    });
-
-    const test = useForm({ to: 'me', title: '', body: '' });
+export default function AdminPush({
+    configured,
+    emailReady,
+    people,
+    devices,
+}: Props) {
+    const alert = useForm({ title: '', message: '', email: false });
+    const test = useForm({ to: '' });
     const [removing, setRemoving] = useState<number | null>(null);
 
-    const toggle = (key: string, on: boolean) =>
-        settings.setData(
-            'kinds',
-            on
-                ? [...settings.data.kinds, key]
-                : settings.data.kinds.filter((k) => k !== key),
-        );
+    const send = (e: React.FormEvent) => {
+        e.preventDefault();
 
-    const sendTest = (to: string) => {
-        test.transform((d) => ({ ...d, to }));
+        const where = [
+            'everyone’s Alerts page',
+            configured && devices.length > 0
+                ? `${devices.length} ${devices.length === 1 ? 'phone' : 'phones'}`
+                : null,
+            alert.data.email && emailReady ? 'everyone’s email' : null,
+        ]
+            .filter(Boolean)
+            .join(', ');
+
+        if (
+            confirm(
+                `Send “${alert.data.title}” to ${people} people (${where})?`,
+            )
+        ) {
+            alert.post('/admin/push/announce', {
+                preserveScroll: true,
+                onSuccess: () => alert.reset(),
+            });
+        }
+    };
+
+    const testPhone = (d: Device) => {
+        test.transform(() => ({ to: `device:${d.id}` }));
         test.post('/admin/push/test', { preserveScroll: true });
     };
 
@@ -57,144 +75,95 @@ export default function AdminPush({ configured, kinds, devices }: Props) {
         });
     };
 
-    const hasMine = devices.some((d) => d.is_mine);
-
     return (
         <>
             <Head title="Push notifications" />
             <PageShell className="mx-0 max-w-none p-0 md:p-0">
                 <PageHeader
                     title="Push notifications"
-                    description="Alerts sent to phones with the Android app, even when the app is closed."
+                    description="Send an alert to everyone. Which daily alerts reach each person is their own choice, in Settings → Notifications."
                 />
 
                 {!configured && (
                     <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                        <p className="font-medium">
-                            Push isn’t switched on yet on the server.
-                        </p>
-                        <p className="mt-1">
-                            Upload the Firebase key file to{' '}
-                            <code className="rounded bg-amber-100 px-1 dark:bg-amber-900/60">
-                                storage/app/private/firebase-service-account.json
-                            </code>{' '}
-                            — see “Push notifications” in the README. You can
-                            still choose the settings below.
-                        </p>
+                        Phone notifications aren’t switched on on the server
+                        (Firebase key file missing — see “Push notifications” in
+                        the README). Alerts still reach everyone’s Alerts page
+                        and email.
                     </div>
                 )}
 
-                <Panel title="What gets pushed">
-                    <form
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            settings.put('/admin/push', {
-                                preserveScroll: true,
-                            });
-                        }}
-                        className="space-y-1 p-4"
-                    >
-                        <p className="pb-2 text-sm text-muted-foreground">
-                            The daily alert check (rentals, batteries, low
-                            stock) always shows on the Alerts page. Ticked types
-                            are also pushed to phones.
-                        </p>
-                        {kinds.map((k) => (
-                            <label
-                                key={k.key}
-                                className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-muted/50"
-                            >
-                                <Checkbox
-                                    checked={settings.data.kinds.includes(
-                                        k.key,
-                                    )}
-                                    onCheckedChange={(v) =>
-                                        toggle(k.key, v === true)
-                                    }
-                                />
-                                <span className="text-sm">{k.label}</span>
-                            </label>
-                        ))}
-                        <div className="pt-3">
-                            <Button
-                                type="submit"
-                                disabled={
-                                    settings.processing || !settings.isDirty
-                                }
-                            >
-                                {settings.processing && (
-                                    <Loader2 className="animate-spin" />
-                                )}
-                                Save
-                            </Button>
-                        </div>
-                    </form>
-                </Panel>
-
-                <Panel title="Send a test">
-                    <div className="space-y-3 p-4">
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <Input
-                                placeholder="Title (optional)"
-                                value={test.data.title}
-                                maxLength={80}
-                                onChange={(e) =>
-                                    test.setData('title', e.target.value)
-                                }
-                            />
-                            <Input
-                                placeholder="Message (optional)"
-                                value={test.data.body}
-                                maxLength={300}
-                                onChange={(e) =>
-                                    test.setData('body', e.target.value)
-                                }
-                            />
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            <Button
-                                type="button"
-                                onClick={() => sendTest('me')}
-                                disabled={test.processing || !configured}
-                            >
-                                {test.processing ? (
-                                    <Loader2 className="animate-spin" />
-                                ) : (
-                                    <Send />
-                                )}
-                                Send to my phone
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => {
-                                    if (
-                                        confirm(
-                                            'Send this test to every phone that has the app?',
-                                        )
-                                    ) {
-                                        sendTest('all');
-                                    }
-                                }}
-                                disabled={test.processing || !configured}
-                            >
-                                <BellRing /> Send to everyone
-                            </Button>
-                        </div>
-                        {configured && !hasMine && (
-                            <p className="text-sm text-muted-foreground">
-                                Your phone isn’t listed yet: open the Android
-                                app, log in, and tap “Allow” when it asks about
-                                notifications.
+                <Panel title="Send an alert to everyone">
+                    <form onSubmit={send} className="space-y-3 p-4">
+                        <Input
+                            placeholder="Title, e.g. Stocktake on Friday"
+                            value={alert.data.title}
+                            maxLength={80}
+                            required
+                            onChange={(e) =>
+                                alert.setData('title', e.target.value)
+                            }
+                            className="h-11"
+                        />
+                        {alert.errors.title && (
+                            <p className="text-sm text-red-600">
+                                {alert.errors.title}
                             </p>
                         )}
-                    </div>
+                        <textarea
+                            placeholder="Message"
+                            value={alert.data.message}
+                            maxLength={500}
+                            required
+                            rows={3}
+                            onChange={(e) =>
+                                alert.setData('message', e.target.value)
+                            }
+                            className="w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                        />
+                        {alert.errors.message && (
+                            <p className="text-sm text-red-600">
+                                {alert.errors.message}
+                            </p>
+                        )}
+                        <label className="flex min-h-10 items-center gap-3 text-sm">
+                            <Checkbox
+                                checked={alert.data.email}
+                                disabled={!emailReady}
+                                onCheckedChange={(v) =>
+                                    alert.setData('email', v === true)
+                                }
+                            />
+                            Also email it to everyone
+                            {!emailReady && (
+                                <span className="text-muted-foreground">
+                                    (email isn’t set up)
+                                </span>
+                            )}
+                        </label>
+                        <p className="text-xs text-muted-foreground">
+                            Goes to all {people} people: their Alerts page
+                            {configured && devices.length > 0
+                                ? `, and pops up on ${devices.length} ${devices.length === 1 ? 'phone' : 'phones'}`
+                                : ''}
+                            . This ignores their own alert choices, so keep it
+                            for things everyone needs to know.
+                        </p>
+                        <Button type="submit" disabled={alert.processing}>
+                            {alert.processing ? (
+                                <Loader2 className="animate-spin" />
+                            ) : (
+                                <Megaphone />
+                            )}
+                            Send to everyone
+                        </Button>
+                    </form>
                 </Panel>
 
                 <Panel title={`Phones (${devices.length})`}>
                     {devices.length === 0 ? (
                         <p className="p-4 text-sm text-muted-foreground">
-                            No phones yet. Each phone appears here after someone
+                            No phones yet. A phone appears here after someone
                             opens the Android app and allows notifications.
                         </p>
                     ) : (
@@ -230,9 +199,7 @@ export default function AdminPush({ configured, kinds, devices }: Props) {
                                         disabled={
                                             test.processing || !configured
                                         }
-                                        onClick={() =>
-                                            sendTest(`device:${d.id}`)
-                                        }
+                                        onClick={() => testPhone(d)}
                                     >
                                         <Send />
                                     </Button>

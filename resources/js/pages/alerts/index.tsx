@@ -4,6 +4,7 @@ import {
     Bell,
     CalendarClock,
     CheckCheck,
+    Megaphone,
     PackageMinus,
 } from 'lucide-react';
 import {
@@ -39,6 +40,7 @@ const dot = {
     overdue: 'bg-red-500',
     due_soon: 'bg-amber-500',
     low_stock: 'bg-amber-400',
+    info: 'bg-sky-500',
 } as const;
 
 export default function AlertsIndex({
@@ -130,6 +132,8 @@ export default function AlertsIndex({
                                                 <CalendarClock className="size-4 shrink-0 text-muted-foreground" />
                                             ) : line.kind === 'battery' ? (
                                                 <BatteryWarning className="size-4 shrink-0 text-muted-foreground" />
+                                            ) : line.kind === 'announcement' ? (
+                                                <Megaphone className="size-4 shrink-0 text-muted-foreground" />
                                             ) : (
                                                 <PackageMinus className="size-4 shrink-0 text-muted-foreground" />
                                             )}

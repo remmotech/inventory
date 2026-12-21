@@ -68,7 +68,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('installs/{install}', [AppInstallController::class, 'destroy'])->name('installs.destroy');
 
         Route::get('push', [PushController::class, 'index'])->name('push.index');
-        Route::put('push', [PushController::class, 'update'])->name('push.update');
+        Route::post('push/announce', [PushController::class, 'announce'])->middleware('throttle:10,1')->name('push.announce');
         Route::post('push/test', [PushController::class, 'test'])->middleware('throttle:20,1')->name('push.test');
         Route::delete('push/devices/{device}', [PushController::class, 'destroyDevice'])->name('push.devices.destroy');
     });

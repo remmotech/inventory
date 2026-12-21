@@ -23,6 +23,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property bool $setup_required
  * @property Carbon|null $invite_expires_at
  * @property list<string>|null $email_alerts
+ * @property list<string>|null $push_alerts
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $two_factor_secret
@@ -51,6 +52,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'email_alerts' => 'array',
+            'push_alerts' => 'array',
             'setup_required' => 'boolean',
             'invite_expires_at' => 'datetime',
             /* @chisel-2fa */
@@ -73,5 +75,18 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function emailAlertKinds(): array
     {
         return array_values(array_intersect(array_keys(\App\Support\PushSettings::KINDS), $this->email_alerts ?? []));
+    }
+
+    /**
+     * Alert types this person wants pushed to their phone (Settings → Notifications).
+     * All of them until they change it: having the app and allowing notifications is the opt-in.
+     *
+     * @return list<string>
+     */
+    public function pushAlertKinds(): array
+    {
+        $all = array_keys(\App\Support\PushSettings::KINDS);
+
+        return $this->push_alerts === null ? $all : array_values(array_intersect($all, $this->push_alerts));
     }
 }

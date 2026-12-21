@@ -5,18 +5,19 @@ namespace App\Http\Controllers;
 use App\Models\PushDevice;
 use App\Models\User;
 use App\Services\Push\Pusher;
-use App\Support\PushSettings;
+use App\Notifications\Announcement;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
  * Push notifications.
  *  - The Android app registers its Firebase token here (register / unregister).
- *  - Admin → Push: which alert types are pushed, which phones receive them, test pushes.
+ *  - Admin → Push: send an alert to everyone, see the phones, test pushes.
+ *    (Which alerts each person gets on their phone is their own choice in Settings → Notifications.)
  */
 class PushController extends Controller
 {
@@ -50,15 +51,10 @@ class PushController extends Controller
 
     public function index(Request $request): Response
     {
-        $enabled = PushSettings::enabled();
-
         return Inertia::render('admin/push', [
             'configured' => $this->pusher->configured(),
-            'kinds' => collect(PushSettings::KINDS)->map(fn (string $label, string $key) => [
-                'key' => $key,
-                'label' => $label,
-                'enabled' => in_array($key, $enabled, true),
-            ])->values(),
+            'emailReady' => ! in_array(config('mail.default'), ['log', 'array', null], true),
+            'people' => User::count(),
             'devices' => PushDevice::with('user:id,name,email')->latest('last_seen_at')->get()
                 ->map(fn (PushDevice $d) => [
                     'id' => $d->id,
@@ -71,15 +67,35 @@ class PushController extends Controller
         ]);
     }
 
-    public function update(Request $request): RedirectResponse
+    /**
+     * Send an alert to everyone: it shows on everyone's Alerts page, pops up on every phone with
+     * the app, and is emailed to everyone if ticked. Not affected by people's own alert choices.
+     */
+    public function announce(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'kinds' => ['present', 'array'],
-            'kinds.*' => ['string', Rule::in(array_keys(PushSettings::KINDS))],
+            'title' => ['required', 'string', 'max:80'],
+            'message' => ['required', 'string', 'max:500'],
+            'email' => ['boolean'],
         ]);
 
-        PushSettings::setEnabled($data['kinds']);
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Push settings saved.']);
+        $users = User::all();
+        $phones = PushDevice::count();
+
+        Notification::send($users, new Announcement(
+            title: $data['title'],
+            message: $data['message'],
+            from: $request->user()->name,
+            email: (bool) ($data['email'] ?? false),
+        ));
+
+        $parts = [str('person')->plural($users->count())->prepend($users->count().' ')->toString()];
+
+        if ($this->pusher->configured() && $phones > 0) {
+            $parts[] = "{$phones} ".str('phone')->plural($phones);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Alert sent to '.implode(' and ', $parts).'.']);
 
         return back();
     }

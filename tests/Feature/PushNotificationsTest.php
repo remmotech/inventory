@@ -84,11 +84,11 @@ class PushNotificationsTest extends TestCase
         $this->assertSame(0, PushDevice::count());
     }
 
-    public function test_only_admins_see_the_push_page_and_change_settings()
+    public function test_only_admins_see_the_push_page_and_send_alerts_to_everyone()
     {
         $user = User::factory()->create();
         $this->actingAs($user)->get('/admin/push')->assertForbidden();
-        $this->actingAs($user)->put('/admin/push', ['kinds' => []])->assertForbidden();
+        $this->actingAs($user)->post('/admin/push/announce', ['title' => 'Hi', 'message' => 'x'])->assertForbidden();
         $this->actingAs($user)->post('/admin/push/test', ['to' => 'all'])->assertForbidden();
 
         $this->phone($user);
@@ -96,24 +96,50 @@ class PushNotificationsTest extends TestCase
         $this->actingAs($this->admin)->get('/admin/push')->assertOk()
             ->assertInertia(fn ($page) => $page->component('admin/push')
                 ->where('configured', true)
-                ->has('kinds', count(PushSettings::KINDS))
+                ->where('people', 2)
                 ->has('devices', 1)
                 ->missing('devices.0.token'));
     }
 
-    public function test_admin_chooses_which_alerts_are_pushed()
+    public function test_each_person_chooses_which_alerts_reach_their_phone()
     {
-        $this->assertSame(array_keys(PushSettings::KINDS), PushSettings::enabled());
+        // Everything until they change it.
+        $this->assertSame(array_keys(PushSettings::KINDS), $this->admin->pushAlertKinds());
 
         $this->actingAs($this->admin)
-            ->put('/admin/push', ['kinds' => ['rental_overdue', 'low_stock']])
+            ->put('/settings/notifications', ['email' => [], 'push' => ['rental_overdue', 'low_stock']])
             ->assertRedirect();
-        $this->assertSame(['rental_overdue', 'low_stock'], PushSettings::enabled());
+        $this->assertSame(['rental_overdue', 'low_stock'], $this->admin->fresh()->pushAlertKinds());
 
-        $this->actingAs($this->admin)->put('/admin/push', ['kinds' => ['nonsense']])->assertSessionHasErrors('kinds.0');
+        $this->actingAs($this->admin)->put('/settings/notifications', ['email' => [], 'push' => ['nonsense']])->assertSessionHasErrors('push.0');
 
-        $this->actingAs($this->admin)->put('/admin/push', ['kinds' => []])->assertRedirect();
-        $this->assertSame([], PushSettings::enabled());
+        $this->actingAs($this->admin)->put('/settings/notifications', ['email' => [], 'push' => []])->assertRedirect();
+        $this->assertSame([], $this->admin->fresh()->pushAlertKinds());
+    }
+
+    public function test_admin_sends_an_alert_to_everyone()
+    {
+        $this->fakeFirebase();
+        $this->phone($this->admin);
+        $other = User::factory()->create();
+        $other->forceFill(['push_alerts' => []])->save(); // even people who turned push off
+        $this->phone($other, 'fcm-token-bbbbbbbbbbbbbbbbbbbb');
+        $noPhone = User::factory()->create();
+
+        $this->actingAs($this->admin)
+            ->post('/admin/push/announce', ['title' => 'Stocktake Friday', 'message' => 'Please be in by 9.'])
+            ->assertRedirect();
+
+        // Pops up on both phones…
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'messages:send') && $r['message']['token'] === 'fcm-token-bbbbbbbbbbbbbbbbbbbb'
+            && $r['message']['notification']['title'] === 'Stocktake Friday');
+        Http::assertSentCount(3); // Google sign-in + 2 phones
+        // …and is on everyone's Alerts page.
+        foreach ([$this->admin, $other, $noPhone] as $u) {
+            $this->assertSame('Stocktake Friday', $u->notifications()->sole()->data['summary']);
+        }
+
+        $this->actingAs($this->admin)->post('/admin/push/announce', ['title' => '', 'message' => ''])->assertSessionHasErrors(['title', 'message']);
     }
 
     public function test_test_push_to_me_everyone_or_one_phone()
@@ -171,12 +197,12 @@ class PushNotificationsTest extends TestCase
         $this->assertSame('/alerts', $alert->toPush($this->admin)['url']);
         $this->assertSame('1 rental overdue, 1 item low on stock', $alert->toPush($this->admin)['title']);
 
-        PushSettings::setEnabled(['low_stock']);
+        $this->admin->forceFill(['push_alerts' => ['low_stock']])->save();
         $push = $alert->toPush($this->admin);
         $this->assertSame('1 item low on stock', $push['title']);
         $this->assertSame('/items/4', $push['url']); // one alert → straight to it
 
-        PushSettings::setEnabled([]);
+        $this->admin->forceFill(['push_alerts' => []])->save();
         $this->assertNull($alert->toPush($this->admin));
     }
 

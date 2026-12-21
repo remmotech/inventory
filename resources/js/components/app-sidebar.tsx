@@ -10,7 +10,6 @@ import {
     RefreshCw,
     Receipt,
     ScanLine,
-    Settings,
     Tags,
     Users,
 } from 'lucide-react';
@@ -45,11 +44,8 @@ export function AppSidebar() {
         overdueRentals: number;
         failedCharges: number;
     }>().props;
-    // Users, Push and App installs live in Settings → Admin.
-    const setupLinks: NavItem[] = [
-        ...setupNav,
-        { title: 'Settings', href: '/settings/profile', icon: Settings },
-    ];
+    // Settings (with Users, Push and App installs for admins) is in the account menu at the bottom.
+    const setupLinks: NavItem[] = setupNav;
 
     const inventoryNav: NavItem[] = [
         { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },

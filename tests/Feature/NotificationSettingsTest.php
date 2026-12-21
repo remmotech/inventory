@@ -36,12 +36,12 @@ class NotificationSettingsTest extends TestCase
                 ->has('kinds', 5)
                 ->where('kinds.0.email', false)); // nothing by default
 
-        $this->actingAs($user)->put('/settings/notifications', ['email' => ['rental_overdue', 'low_stock']])->assertRedirect();
+        $this->actingAs($user)->put('/settings/notifications', ['email' => ['rental_overdue', 'low_stock'], 'push' => []])->assertRedirect();
         $this->assertSame(['rental_overdue', 'low_stock'], $user->fresh()->emailAlertKinds());
 
-        $this->actingAs($user)->put('/settings/notifications', ['email' => ['everything']])->assertSessionHasErrors('email.0');
+        $this->actingAs($user)->put('/settings/notifications', ['email' => ['everything'], 'push' => []])->assertSessionHasErrors('email.0');
 
-        $this->actingAs($user)->put('/settings/notifications', ['email' => []])->assertRedirect();
+        $this->actingAs($user)->put('/settings/notifications', ['email' => [], 'push' => []])->assertRedirect();
         $this->assertSame([], $user->fresh()->emailAlertKinds());
     }
 
