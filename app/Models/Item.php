@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,6 +10,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Item extends Model
 {
+    use RecordsActivity;
+
+    /** Not worth a line in the activity log. */
+    protected array $activityIgnore = ['photo_path'];
+
     public const STATUSES = ['available', 'rented', 'maintenance', 'retired'];
 
     /** internal = our own gear · rentable = can be rented out · sellable = can be sold */

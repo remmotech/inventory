@@ -23,6 +23,12 @@ class FindSync
     /** @return array{tags: int, located: int} */
     public function run(): array
     {
+        // Syncs aren't people's actions: keep them out of the activity log.
+        return \App\Models\Activity::quietly(fn () => $this->runNow());
+    }
+
+    private function runNow(): array
+    {
         $token = $this->find->token() ?? throw new RuntimeException('SmartThings Find isn’t connected (or the sign-in ended). Connect again.');
 
         if ($this->connection->token() === null) {

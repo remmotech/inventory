@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Sale extends Model
 {
+    use RecordsActivity;
+
     protected $guarded = ['id'];
 
     protected function casts(): array
@@ -45,5 +48,14 @@ class Sale extends Model
     public function charge(): HasOne
     {
         return $this->hasOne(Charge::class);
+    }
+
+    /** How this sale reads in the activity log. */
+    public function activityLabel(): string
+    {
+        $item = $this->item?->name ?? 'item';
+        $who = $this->customer?->name ?? $this->customer_name ?? null;
+
+        return "{$item} ×{$this->quantity}".($who ? " to {$who}" : '');
     }
 }

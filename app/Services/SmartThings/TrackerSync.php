@@ -35,6 +35,12 @@ class TrackerSync
      */
     public function run(string $token, bool $ownToken = true, ?string $home = null): array
     {
+        // Syncs aren't people's actions: keep them out of the activity log.
+        return \App\Models\Activity::quietly(fn () => $this->runNow($token, $ownToken, $home));
+    }
+
+    private function runNow(string $token, bool $ownToken = true, ?string $home = null): array
+    {
         $created = $updated = [];
 
         try {

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -12,6 +13,11 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Customer extends Model
 {
+    use RecordsActivity;
+
+    /** Autotask bookkeeping isn't worth a line in the activity log. */
+    protected array $activityIgnore = ['autotask_synced_at', 'autotask_default_contract_id'];
+
     public const SOURCE_MANUAL = 'manual';
 
     public const SOURCE_AUTOTASK = 'autotask';

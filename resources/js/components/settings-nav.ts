@@ -3,6 +3,7 @@ import {
     Bell,
     BellRing,
     ChartColumn,
+    History,
     Lock,
     Palette,
     PlugZap,
@@ -60,6 +61,7 @@ export function settingsNavGroups(isAdmin: boolean): SettingsNavGroup[] {
             title: 'Admin',
             items: [
                 { title: 'Users', href: '/admin/users', icon: Users },
+                { title: 'Activity', href: '/admin/activity', icon: History },
                 {
                     title: 'Push notifications',
                     href: '/admin/push',

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,6 +18,11 @@ use Illuminate\Support\Carbon;
  */
 class Tracker extends Model
 {
+    use RecordsActivity;
+
+    /** Only what people change; SmartThings sync fields (battery, location, seen) are left out. */
+    protected array $activityOnly = ['label', 'model', 'identifier', 'item_id', 'battery_type', 'battery_opened_at', 'battery_life_days', 'warn_days_before', 'notes', 'archived_at'];
+
     public const SMARTTAG = 'Galaxy SmartTag';
 
     public const SMARTTAG2 = 'Galaxy SmartTag2';

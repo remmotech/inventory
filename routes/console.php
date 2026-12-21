@@ -14,3 +14,6 @@ Schedule::command('autotask:sync')->dailyAt('06:15')->withoutOverlapping();
 
 // While a pasted SmartThings token is still valid, refresh tags every hour.
 Schedule::command('trackers:sync-smartthings')->hourly()->withoutOverlapping();
+
+// The activity log keeps a year.
+Schedule::command('model:prune', ['--model' => [\App\Models\Activity::class]])->dailyAt('03:30');

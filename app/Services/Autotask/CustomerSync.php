@@ -16,6 +16,12 @@ class CustomerSync
     /** @return array{created: int, updated: int, deactivated: int} */
     public function run(): array
     {
+        // Syncs aren't people's actions: keep them out of the activity log.
+        return \App\Models\Activity::quietly(fn () => $this->runNow());
+    }
+
+    private function runNow(): array
+    {
         $companies = $this->client->activeCompanies();
         $seen = [];
         $created = $updated = 0;

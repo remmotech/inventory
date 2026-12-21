@@ -30,6 +30,8 @@ import { ItemTypeBadge } from '@/components/inventory/item-type';
 import { RentalRow } from '@/components/inventory/rental-row';
 import { MergeDialog } from '@/components/inventory/duplicates';
 import type { SimilarItem } from '@/components/inventory/duplicates';
+import { ActivityList } from '@/components/inventory/activity-list';
+import type { ActivityEntry } from '@/components/inventory/activity-list';
 import type { Item, Rental } from '@/types';
 
 export default function ItemShow({
@@ -38,12 +40,14 @@ export default function ItemShow({
     rentals = [],
     unitsOut = 0,
     possibleDuplicates = [],
+    history = [],
 }: {
     item: Item;
     locationPath: string | null;
     rentals?: Rental[];
     unitsOut?: number;
     possibleDuplicates?: SimilarItem[];
+    history?: ActivityEntry[];
 }) {
     // Up to 5 photos; older items may only have the single cover photo.
     const gallery = item.photos?.length
@@ -474,6 +478,21 @@ export default function ItemShow({
                                     </p>
                                 )}
                             </div>
+                            <div className="border-t p-2 text-center print:hidden">
+                                <Link
+                                    href={`/items/labels?ids=${item.id}`}
+                                    className="text-sm text-primary underline-offset-2 hover:underline"
+                                >
+                                    Other sizes, or print several
+                                </Link>
+                            </div>
+                        </Panel>
+                        <Panel title="History" className="print:hidden">
+                            <ActivityList
+                                entries={history}
+                                showSubject={false}
+                                empty="No changes recorded yet."
+                            />
                         </Panel>
                     </div>
                 </div>

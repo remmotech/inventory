@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecordsActivity;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,8 @@ use Illuminate\Support\Carbon;
  */
 class Rental extends Model
 {
+    use RecordsActivity;
+
     public const STATUS_OUT = 'out';
 
     public const STATUS_DUE_SOON = 'due_soon';
@@ -124,5 +127,14 @@ class Rental extends Model
         } elseif (! $out && $item->status === 'rented') {
             $item->forceFill(['status' => 'available'])->save();
         }
+    }
+
+    /** How this rental reads in the activity log. */
+    public function activityLabel(): string
+    {
+        $item = $this->item?->name ?? 'item';
+        $who = $this->customer?->name ?? $this->customer_name ?? null;
+
+        return "{$item}".($this->quantity > 1 ? " ×{$this->quantity}" : '').($who ? " to {$who}" : '');
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Activity;
 use App\Models\Category;
 use App\Models\Item;
 use App\Models\ItemBarcode;
@@ -135,6 +136,9 @@ class ItemController extends Controller
         return Inertia::render('items/show', [
             'item' => $item,
             'locationPath' => $item->location?->path(),
+            // Who changed this item, newest first (the full log is Settings → Activity).
+            'history' => Activity::with('user:id,name')->where('subject_type', 'item')->where('subject_id', $item->id)
+                ->latest('id')->limit(20)->get()->map->present(),
             'rentals' => $rentals,
             'unitsOut' => (int) $item->rentals()->active()->sum('quantity'),
             'possibleDuplicates' => $duplicates->sameBarcode($item->barcode, $item->id)
@@ -181,8 +185,13 @@ class ItemController extends Controller
             'barcode' => ['nullable', 'string', 'max:191'],
         ]);
 
-        $item->increment('quantity', $data['quantity']);
-        $duplicates->addBarcode($item, $data['barcode'] ?? null);
+        $before = $item->quantity;
+        Activity::quietly(function () use ($item, $data, $duplicates) {
+            $item->increment('quantity', $data['quantity']);
+            $duplicates->addBarcode($item, $data['barcode'] ?? null);
+        });
+        Activity::record('stock_added', $item, ['quantity' => [$before, $item->quantity]],
+            filled($data['barcode'] ?? null) ? "Scanned {$data['barcode']}" : null);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Added {$data['quantity']} to {$item->name} — now {$item->quantity}."]);
 
@@ -198,7 +207,9 @@ class ItemController extends Controller
 
         $duplicate = Item::findOrFail($data['duplicate_id']);
         $name = $duplicate->name;
-        $duplicates->merge($item, $duplicate);
+        $before = $item->quantity;
+        Activity::quietly(fn () => $duplicates->merge($item, $duplicate));
+        Activity::record('merged', $item, ['quantity' => [$before, $item->fresh()->quantity]], "Merged “{$name}” into this item");
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Merged “{$name}” into this item — quantity now {$item->fresh()->quantity}."]);
 
@@ -209,6 +220,7 @@ class ItemController extends Controller
     {
         abort_unless($barcode->item_id === $item->id, 404);
         $barcode->delete();
+        Activity::record('updated', $item, ['barcodes' => [$barcode->code, null]], 'Removed an extra barcode');
 
         return back();
     }

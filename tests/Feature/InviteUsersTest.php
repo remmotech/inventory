@@ -30,7 +30,7 @@ class InviteUsersTest extends TestCase
         $this->actingAs($this->admin)->post('/admin/users/invite', ['email' => $email])->assertRedirect('/admin/users');
 
         $creds = null;
-        Notification::assertSentTo(User::where('email', $email)->sole(), UserInvited::class, function (UserInvited $n) use (&$creds) {
+        Notification::assertSentTo(User::where('email', strtolower($email))->sole(), UserInvited::class, function (UserInvited $n) use (&$creds) {
             $creds = [$n->username, $n->password];
 
             return $n->invitedBy === 'Shiya Sherman';
@@ -103,6 +103,8 @@ class InviteUsersTest extends TestCase
         $this->assertSame(['Dovid K', 'dovid.k', false, null], [$user->name, $user->username, $user->setup_required, $user->invite_expires_at]);
 
         // New username and email both work; the one-time login doesn't.
+        $this->post('/logout');
+        $this->flushSession();
         $this->app['auth']->forgetGuards();
         $this->post('/login', ['email' => $username, 'password' => $password]);
         $this->assertGuest();

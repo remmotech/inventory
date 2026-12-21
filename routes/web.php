@@ -67,6 +67,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('users/{user}/password', [UserAdminController::class, 'resetPassword'])->name('users.password');
         Route::delete('users/{user}', [UserAdminController::class, 'destroy'])->name('users.destroy');
 
+        Route::get('activity', [\App\Http\Controllers\ActivityController::class, 'index'])->name('activity.index');
+
         Route::get('installs', [AppInstallController::class, 'index'])->name('installs.index');
         Route::delete('installs/{install}', [AppInstallController::class, 'destroy'])->name('installs.destroy');
 
