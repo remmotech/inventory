@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { Calculator, ChevronRight } from 'lucide-react';
+import { Calculator, ChevronRight, Clock, ExternalLink } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/inventory/page';
 
@@ -8,6 +8,8 @@ type Tool = {
     description: string;
     href: string;
     icon: LucideIcon;
+    /** Another site: opens in a new tab (the browser, in the Android app). */
+    external?: boolean;
 };
 
 /** Handy extras. Add more here as they come. */
@@ -18,6 +20,13 @@ const TOOLS: Tool[] = [
             'Price to tell the customer and put on the invoice, labor quotes by time, and product descriptions written for you.',
         href: '/tools/calculator',
         icon: Calculator,
+    },
+    {
+        title: 'Remmo Clock',
+        description: 'Staff time tracker: clock in and out.',
+        href: 'https://clock.remmotech.com/clock',
+        icon: Clock,
+        external: true,
     },
 ];
 
@@ -33,23 +42,45 @@ export default function ToolsIndex() {
                 <ul className="grid gap-3 sm:grid-cols-2">
                     {TOOLS.map((t) => (
                         <li key={t.href}>
-                            <Link
-                                href={t.href}
-                                className="flex h-full items-start gap-4 rounded-xl border bg-card p-4 shadow-sm transition hover:border-[#F07569] hover:shadow"
-                            >
-                                <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#F07569] text-white">
-                                    <t.icon className="size-6" />
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                    <span className="flex items-center justify-between gap-2 font-semibold">
-                                        {t.title}
-                                        <ChevronRight className="size-4 text-muted-foreground" />
-                                    </span>
-                                    <span className="mt-1 block text-sm text-muted-foreground">
-                                        {t.description}
-                                    </span>
-                                </span>
-                            </Link>
+                            {(() => {
+                                const body = (
+                                    <>
+                                        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-[#F07569] text-white">
+                                            <t.icon className="size-6" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                            <span className="flex items-center justify-between gap-2 font-semibold">
+                                                {t.title}
+                                                {t.external ? (
+                                                    <ExternalLink className="size-4 text-muted-foreground" />
+                                                ) : (
+                                                    <ChevronRight className="size-4 text-muted-foreground" />
+                                                )}
+                                            </span>
+                                            <span className="mt-1 block text-sm text-muted-foreground">
+                                                {t.description}
+                                            </span>
+                                        </span>
+                                    </>
+                                );
+                                const cls =
+                                    'flex h-full items-start gap-4 rounded-xl border bg-card p-4 shadow-sm transition hover:border-[#F07569] hover:shadow';
+
+                                return t.external ? (
+                                    <a
+                                        href={t.href}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={cls}
+                                    >
+                                        {body}
+                                    </a>
+                                ) : (
+                                    <Link href={t.href} className={cls}>
+                                        {body}
+                                    </Link>
+                                );
+                            })()}
                         </li>
                     ))}
                 </ul>

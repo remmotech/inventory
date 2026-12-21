@@ -729,31 +729,35 @@ export function Conversation({
         });
     };
 
-    // No live connection: check for new messages every 5 s.
+    // New messages also come in by checking every few seconds while the chat is open, so
+    // one never waits for a refresh even if live delivery misses it (faster without live).
     useEffect(() => {
-        const t = window.setInterval(() => {
-            if (echoConnected() || document.visibilityState !== 'visible') {
-                return;
-            }
+        const t = window.setInterval(
+            () => {
+                if (document.visibilityState !== 'visible') {
+                    return;
+                }
 
-            const lastId = Math.max(
-                0,
-                ...messages.filter((m) => !m.state).map((m) => m.id),
-            );
-            void api<{
-                messages: ChatMessage[];
-                reads: Record<string, number>;
-            }>(`/chat/${open.id}/messages?after=${lastId}`)
-                .then((r) => {
-                    if (r.messages.length) {
-                        add(r.messages);
-                        markRead();
-                    }
+                const lastId = Math.max(
+                    0,
+                    ...messages.filter((m) => !m.state).map((m) => m.id),
+                );
+                void api<{
+                    messages: ChatMessage[];
+                    reads: Record<string, number>;
+                }>(`/chat/${open.id}/messages?after=${lastId}`)
+                    .then((r) => {
+                        if (r.messages.length) {
+                            add(r.messages);
+                            markRead();
+                        }
 
-                    setReads(r.reads);
-                })
-                .catch(() => undefined);
-        }, 5000);
+                        setReads(r.reads);
+                    })
+                    .catch(() => undefined);
+            },
+            echoConnected() ? 4000 : 3000,
+        );
 
         return () => window.clearInterval(t);
     }, [open.id, messages, add, markRead]);
@@ -806,16 +810,28 @@ export function Conversation({
         replyId: number | null,
     ) => {
         try {
-            const content = await contentFor(body);
-            const r = await api<{ message: ChatMessage }>(
-                `/chat/${open.id}/messages`,
-                'POST',
-                {
-                    ...content,
-                    client_id: clientId,
-                    reply_to_id: replyId,
-                },
-            );
+            // Never spin forever: after 20 s it shows "Not sent. Tap to try again".
+            const r = await Promise.race([
+                (async () => {
+                    const content = await contentFor(body);
+
+                    return api<{ message: ChatMessage }>(
+                        `/chat/${open.id}/messages`,
+                        'POST',
+                        {
+                            ...content,
+                            client_id: clientId,
+                            reply_to_id: replyId,
+                        },
+                    );
+                })(),
+                new Promise<never>((_, reject) =>
+                    window.setTimeout(
+                        () => reject(new Error('timeout')),
+                        20_000,
+                    ),
+                ),
+            ]);
 
             // Already known here: no need to decrypt our own message.
             setPlain((p) => ({ ...p, [`id:${r.message.id}`]: body }));
@@ -1805,11 +1821,15 @@ export function Conversation({
                         e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
                     }}
                     onKeyDown={(e) => {
-                        // Enter sends on a keyboard; Shift+Enter (or a phone's Enter) adds a line.
+                        // Computers: Enter sends, Shift+Enter adds a line. Phones and tablets:
+                        // Enter adds a line (the Send button sends).
                         if (
                             e.key === 'Enter' &&
                             !e.shiftKey &&
-                            window.matchMedia('(pointer: fine)').matches
+                            !e.nativeEvent.isComposing &&
+                            !/Android|iPhone|iPad|iPod|Mobile/i.test(
+                                navigator.userAgent,
+                            )
                         ) {
                             e.preventDefault();
                             send();
