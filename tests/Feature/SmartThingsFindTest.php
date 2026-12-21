@@ -57,9 +57,12 @@ class SmartThingsFindTest extends TestCase
                     'geolocations' => [['latitude' => '40.6782', 'longitude' => '-73.9442', 'accuracy' => '12.4', 'lastUpdateTime' => $now]],
                 ]]]]),
             ]),
+            'auth.api.smartthings.com/users/me' => Http::response(['uuid' => 'st-user-1']),
             'api.smartthings.com/installedapps*' => Http::response(['items' => [
-                ['installedAppId' => 'other', 'ui' => ['pluginId' => 'com.example']],
-                ['installedAppId' => 'app-9', 'ui' => ['pluginId' => 'com.samsung.android.plugin.fme']],
+                ['installedAppId' => 'other', 'ui' => ['pluginId' => 'com.example'], 'owner' => ['ownerId' => 'st-user-1']],
+                // The home owner's own Find plugin (visible to members, but not usable by them).
+                ['installedAppId' => 'owners-find', 'ui' => ['pluginId' => 'com.samsung.android.plugin.fme'], 'owner' => ['ownerId' => 'someone-else']],
+                ['installedAppId' => 'app-9', 'ui' => ['pluginId' => 'com.samsung.android.plugin.fme'], 'owner' => ['ownerId' => 'st-user-1']],
             ], '_links' => []]),
             'api.smartthings.com/v1/*' => Http::response(['items' => [], '_links' => []]),
         ]);
@@ -176,5 +179,34 @@ class SmartThingsFindTest extends TestCase
         $status = app(FindConnection::class)->status();
         $this->assertFalse($status['connected']);
         $this->assertStringContainsString('Connect again', $status['last_error']);
+    }
+
+    public function test_the_accounts_own_find_plugin_is_used_not_the_home_owners()
+    {
+        $this->fakeSamsung();
+        Tracker::forceCreate(['label' => 't', 'model' => Tracker::SMARTTAG2, 'battery_type' => 'CR2032',
+            'battery_life_days' => 500, 'warn_days_before' => 30, 'smartthings_device_id' => 'tag-1']);
+
+        $this->connect();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/installedapps/app-9/execute'));
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/installedapps/owners-find/'));
+    }
+
+    public function test_a_refusal_says_why_and_looks_for_the_plugin_again()
+    {
+        $this->fakeSamsung(execute: [
+            Http::response(['statusCode' => 403, 'errorCode' => 'Forbidden', 'message' => 'not allowed'], 200),
+            Http::response(['statusCode' => 403, 'errorCode' => 'Forbidden', 'message' => 'not allowed'], 200),
+        ]);
+        $this->connect();
+        Tracker::forceCreate(['label' => 't', 'model' => Tracker::SMARTTAG2, 'battery_type' => 'CR2032',
+            'battery_life_days' => 500, 'warn_days_before' => 30, 'smartthings_device_id' => 'tag-1']);
+
+        $this->actingAs($this->admin)->post('/trackers/find/sync')->assertRedirect();
+
+        $status = app(FindConnection::class)->status();
+        $this->assertStringContainsString('403: Forbidden', (string) $status['last_error']);
+        $this->assertStringContainsString('smartthingsfind.samsung.com', (string) $status['last_error']);
     }
 }

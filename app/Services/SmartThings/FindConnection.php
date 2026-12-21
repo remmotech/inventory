@@ -170,7 +170,7 @@ class FindConnection
         $loginId = $auth->json('loginId') ?? $auth->json('login_id') ?? $username;
 
         if (! $auth->successful() || ! is_string($master) || ! $userId) {
-            throw new RuntimeException('Samsung didn’t accept that sign-in ('.$auth->status().'). Start again; the address only works once and for a few minutes.');
+            throw new RuntimeException('Samsung didn’t accept that sign-in ('.$auth->status().self::reason($auth->json()).'). Start again; the address only works once and for a few minutes.');
         }
 
         $verifier = self::base64url(random_bytes(32));
@@ -198,7 +198,7 @@ class FindConnection
         unset($master);
 
         if (! $res->successful() || ! is_string($grant)) {
-            throw new RuntimeException('Samsung signed you in but wouldn’t give SmartThings access ('.$res->status().'). Make sure this account has used SmartThings at least once.');
+            throw new RuntimeException('Samsung signed you in but wouldn’t give SmartThings access ('.$res->status().self::reason($res->json()).'). Make sure this account has used SmartThings at least once.');
         }
 
         $tokens = $this->tokenRequest($authServer, [
@@ -373,13 +373,29 @@ class FindConnection
         }
 
         if (! $res->successful() || $res->json('statusCode') != 200 || ! is_array($res->json('message'))) {
-            throw new RuntimeException('SmartThings Find didn’t answer as expected ('.($res->json('statusCode') ?? $res->status()).').');
+            $code = $res->json('statusCode') ?? $res->status();
+            $reason = self::reason($res->json());
+
+            if ($code == 403) {
+                // Maybe someone else's copy of the Find plugin: look again next time.
+                $this->save(array_merge($data, ['installed_app_id' => null]));
+
+                throw new RuntimeException(($data['own_plugin'] ?? false)
+                    ? "SmartThings Find refused this account (403{$reason}). Open smartthingsfind.samsung.com once in a browser, signed in with this account, then press Update now."
+                    : "SmartThings Find refused (403{$reason}): this account has no SmartThings Find of its own yet. Open smartthingsfind.samsung.com once in a browser, signed in with this account (accept the terms if asked), then press Update now.");
+            }
+
+            throw new RuntimeException("SmartThings Find didn’t answer as expected ({$code}{$reason}).");
         }
 
         return $res->json('message');
     }
 
-    /** The account's SmartThings Find plugin ID (needed for every Find request), remembered. */
+    /**
+     * The account's own copy of the SmartThings Find plugin (every Find request goes through it),
+     * remembered. A member of someone else's home can also see THAT person's copy, but may not
+     * use it (403), so the copy owned by this account comes first.
+     */
     private function installedAppId(): ?string
     {
         $data = $this->load();
@@ -398,10 +414,15 @@ class FindConnection
             return null;
         }
 
-        $url = self::API.'/installedapps?allowed=true';
-        $found = null;
+        // This account's SmartThings user ID (owner of its own installed apps).
+        $me = $this->client($token)->get('https://auth.api.smartthings.com/users/me');
+        $uuid = $me->successful() ? $me->json('uuid') : null;
 
-        for ($page = 0; $url && $page < 10 && ! $found; $page++) {
+        $url = self::API.'/installedapps?allowed=true';
+        $own = null;
+        $any = null;
+
+        for ($page = 0; $url && $page < 10 && ! $own; $page++) {
             $res = $this->client($token)->get($url);
 
             if (! $res->successful()) {
@@ -409,8 +430,14 @@ class FindConnection
             }
 
             foreach ((array) $res->json('items') as $item) {
-                if (($item['ui']['pluginId'] ?? null) === self::FIND_PLUGIN && ! empty($item['installedAppId'])) {
-                    $found = (string) $item['installedAppId'];
+                if (($item['ui']['pluginId'] ?? null) !== self::FIND_PLUGIN || empty($item['installedAppId'])) {
+                    continue;
+                }
+
+                $any ??= (string) $item['installedAppId'];
+
+                if ($uuid && ($item['owner']['ownerId'] ?? null) === $uuid) {
+                    $own = (string) $item['installedAppId'];
 
                     break;
                 }
@@ -420,8 +447,10 @@ class FindConnection
             $url = is_string($next) && str_starts_with($next, self::API.'/') ? $next : null;
         }
 
+        $found = $own ?? $any;
+
         if ($found) {
-            $this->save(['installed_app_id' => $found] + $data);
+            $this->save(['installed_app_id' => $found, 'own_plugin' => $own !== null] + $data);
         }
 
         return $found;
@@ -520,6 +549,22 @@ class FindConnection
         return is_numeric($tokens['expires_in'] ?? null)
             ? now()->addSeconds((int) $tokens['expires_in'])->toIso8601String()
             : now()->addHours(12)->toIso8601String();
+    }
+
+    /** Samsung's own short reason from an error answer (error codes/messages only, never tokens). */
+    private static function reason(mixed $json): string
+    {
+        if (! is_array($json)) {
+            return '';
+        }
+
+        $parts = array_filter([
+            $json['errorCode'] ?? null,
+            $json['error']['code'] ?? (is_string($json['error'] ?? null) ? $json['error'] : null),
+            $json['error']['message'] ?? $json['error_description'] ?? (is_string($json['message'] ?? null) ? $json['message'] : null),
+        ], fn ($v) => is_string($v) && $v !== '');
+
+        return $parts ? ': '.Str::limit(implode(' – ', array_unique($parts)), 160) : '';
     }
 
     /** One random "phone ID" for this server, reused on every sign-in. */
