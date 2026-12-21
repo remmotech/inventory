@@ -10,11 +10,7 @@ import {
     ScanLine,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import {
-    CategoryBadge,
-    LevelBadge,
-    StatusBadge,
-} from '@/components/inventory/badges';
+import { LevelBadge } from '@/components/inventory/badges';
 import { BatteryBar, formatDate } from '@/components/inventory/battery';
 import { batteryText } from '@/components/inventory/tracker-bits';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
@@ -273,33 +269,30 @@ export default function Dashboard({
                     >
                         <ul className="divide-y">
                             {recentItems.map((i) => (
-                                <li
-                                    key={i.id}
-                                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                                >
-                                    <div className="min-w-0">
-                                        <Link
-                                            href={`/items/${i.id}`}
-                                            className="block truncate font-medium hover:underline"
-                                        >
+                                // Just the name and how many: the rest is on the item's page.
+                                <li key={i.id}>
+                                    <Link
+                                        href={`/items/${i.id}`}
+                                        className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/50"
+                                    >
+                                        <span className="min-w-0 truncate font-medium">
                                             {i.name}
-                                        </Link>
-                                        <p className="truncate text-xs text-muted-foreground">
-                                            {[i.sku, i.location?.name]
-                                                .filter(Boolean)
-                                                .join(' · ') || 'No location'}
-                                        </p>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-sm text-muted-foreground tabular-nums">
-                                            Qty{' '}
-                                            <span className="font-semibold text-foreground">
-                                                {i.quantity}
-                                            </span>
                                         </span>
-                                        <CategoryBadge category={i.category} />
-                                        <StatusBadge status={i.status} />
-                                    </div>
+                                        <span
+                                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-sm font-semibold tabular-nums ${
+                                                i.is_low_stock
+                                                    ? 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+                                                    : 'bg-muted text-foreground'
+                                            }`}
+                                            title={
+                                                i.is_low_stock
+                                                    ? 'Low on stock'
+                                                    : undefined
+                                            }
+                                        >
+                                            {i.quantity}
+                                        </span>
+                                    </Link>
                                 </li>
                             ))}
                             {recentItems.length === 0 && (
