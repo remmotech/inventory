@@ -133,7 +133,7 @@ export default function RentalForm({
     return (
         <>
             <Head title={editing ? 'Edit rental' : 'New rental'} />
-            <PageShell className="max-w-2xl pb-28 md:pb-6">
+            <PageShell className="max-w-2xl pb-28 lg:pb-6">
                 <PageHeader
                     title={editing ? 'Edit rental' : 'New rental'}
                     description={

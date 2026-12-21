@@ -73,7 +73,20 @@ export function AppSidebar() {
         { title: 'Trackers', href: '/trackers', icon: Radar },
     ];
     const { isCurrentOrParentUrl } = useCurrentUrl();
-    const { isMobile, openMobile, setOpenMobile } = useSidebar();
+    const { isMobile, openMobile, setOpenMobile, setOpen } = useSidebar();
+
+    // Touch tablets (up to ~1280px wide): start with the slim icon menu so the page gets the
+    // room. Only until someone opens or closes the menu themselves (that choice is remembered).
+    useEffect(() => {
+        const chosen = document.cookie.includes('sidebar_state=');
+        const touchTablet = window.matchMedia(
+            '(pointer: coarse) and (min-width: 768px) and (max-width: 1279px)',
+        ).matches;
+
+        if (!chosen && touchTablet) {
+            setOpen(false);
+        }
+    }, [setOpen]);
     const [refreshing, setRefreshing] = useState(false);
 
     // On phones the menu slides over the page: close it as soon as a link in it is tapped…

@@ -17,7 +17,7 @@ export function ScanFab() {
         <Link
             href="/scan"
             aria-label="Scan a barcode or QR code"
-            className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-4 ring-background transition active:scale-95 md:hidden"
+            className="fixed right-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-4 ring-background transition active:scale-95 lg:hidden"
         >
             <ScanLine className="size-7" />
         </Link>

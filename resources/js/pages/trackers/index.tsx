@@ -175,7 +175,7 @@ export default function TrackersIndex({
                     ) : (
                         <>
                             {/* Phones: cards */}
-                            <ul className="divide-y md:hidden">
+                            <ul className="divide-y lg:hidden">
                                 {trackers.map((t) => (
                                     <li
                                         key={t.id}
@@ -227,7 +227,7 @@ export default function TrackersIndex({
                                     </li>
                                 ))}
                             </ul>
-                            <div className="hidden overflow-x-auto md:block">
+                            <div className="hidden overflow-x-auto lg:block">
                                 <table className="w-full text-sm">
                                     <thead className="border-b bg-muted/40">
                                         <tr>

@@ -49,7 +49,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
             <nav
                 ref={tabs}
                 aria-label="Settings"
-                className="-mx-4 -mt-4 mb-6 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 pb-2 md:hidden"
+                className="-mx-4 -mt-4 mb-6 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 pb-2 lg:hidden"
             >
                 {items.map((item) => {
                     const active = isCurrentOrParentUrl(item.href);

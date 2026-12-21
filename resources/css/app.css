@@ -184,3 +184,38 @@
         transform: none;
     }
 }
+
+/*
+ * Touch screens (tablets, phones): everything you tap is at least finger-sized.
+ * Computers with a mouse keep the compact sizes.
+ */
+@media (pointer: coarse) {
+    [data-slot='button'] {
+        min-height: 2.5rem;
+    }
+
+    [data-slot='button'][class*='size-9'],
+    [data-slot='button'][class*='size-8'] {
+        min-width: 2.5rem;
+    }
+
+    [data-slot='input'],
+    [data-slot='select-trigger'],
+    select {
+        min-height: 2.75rem;
+    }
+
+    [data-slot='select-item'] {
+        min-height: 2.75rem;
+    }
+
+    [data-sidebar='menu-button'] {
+        min-height: 2.75rem;
+    }
+
+    /* Rows in tables are tapped too. */
+    tbody tr td {
+        padding-top: 0.75rem;
+        padding-bottom: 0.75rem;
+    }
+}

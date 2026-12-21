@@ -34,7 +34,7 @@ export default function CustomerForm({
     return (
         <>
             <Head title={customer ? 'Edit customer' : 'Add customer'} />
-            <PageShell className="max-w-2xl pb-28 md:pb-6">
+            <PageShell className="max-w-2xl pb-28 lg:pb-6">
                 <PageHeader
                     title={customer ? customer.name : 'Add a customer'}
                     description={

@@ -214,8 +214,8 @@ export default function ItemsIndex({
                         />
                     ) : (
                         <>
-                            {/* Phones: tappable cards */}
-                            <ul className="divide-y md:hidden">
+                            {/* Phones and tablets: tappable cards */}
+                            <ul className="divide-y lg:hidden">
                                 {items.data.map((item) => (
                                     <li key={item.id}>
                                         <Link
@@ -280,7 +280,7 @@ export default function ItemsIndex({
                                     </li>
                                 ))}
                             </ul>
-                            <div className="hidden overflow-x-auto md:block">
+                            <div className="hidden overflow-x-auto lg:block">
                                 <table className="w-full text-sm">
                                     <thead className="border-b bg-muted/40">
                                         <tr>

@@ -112,7 +112,7 @@ export default function SaleForm({
     return (
         <>
             <Head title="Sell" />
-            <PageShell className="max-w-5xl pb-28 md:pb-6">
+            <PageShell className="max-w-5xl pb-28 lg:pb-6">
                 <PageHeader
                     title="Sell an item"
                     description="13% markup on your cost, with tax handled the way you bought it."

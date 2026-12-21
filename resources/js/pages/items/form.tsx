@@ -365,7 +365,7 @@ export default function ItemForm({
     return (
         <>
             <Head title={editing ? `Edit ${item.name}` : 'Add item'} />
-            <PageShell className="max-w-3xl pb-28 md:pb-6">
+            <PageShell className="max-w-3xl pb-28 lg:pb-6">
                 <PageHeader
                     title={editing ? 'Edit item' : 'Add item'}
                     description={

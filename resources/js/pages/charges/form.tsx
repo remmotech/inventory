@@ -74,7 +74,7 @@ export default function ChargeForm({
     return (
         <>
             <Head title="Add charge" />
-            <PageShell className="max-w-2xl pb-28 md:pb-6">
+            <PageShell className="max-w-2xl pb-28 lg:pb-6">
                 <PageHeader
                     title="Add a charge"
                     description={customer.name}
