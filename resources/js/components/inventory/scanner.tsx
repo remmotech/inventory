@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { plausible, ReadConsensus } from '@/lib/barcode-checks';
 import type { LookupResult } from '@/types';
 
 /*
@@ -20,8 +21,10 @@ import type { LookupResult } from '@/types';
  * decoder is free, we copy the part of the picture inside the aiming box to a
  * canvas at full camera resolution and try to read a code from it. Every few
  * frames we also try the whole picture, in case the code is outside the box.
- * The first valid read wins (codes without a built-in checksum must be read
- * twice in a row, so a blurry frame can't produce a wrong number).
+ * A read only counts if it's believable for its type (right length, right check digit,
+ * see lib/barcode-checks.ts), and a number is only accepted after the same one is read
+ * several times in a row: QR once, EAN-13/UPC-A twice, short or check-digit-free codes
+ * three times. When several codes are in view, the one nearest the middle wins.
  *
  * Decoders:
  *  - Android Chrome has a built-in, very fast barcode reader (BarcodeDetector) — used when present.
@@ -59,13 +62,31 @@ const NATIVE_FORMATS = [
     'data_matrix',
 ];
 
-/** Formats with no mandatory check digit — require two identical reads. */
-const NEEDS_CONFIRM = /code_?39|code_?93|itf/i;
+/** Pick the believable code nearest the middle of the picture (where you're aiming). */
+function bestHit(
+    found: { text: string; format: string; x: number; y: number }[],
+    width: number,
+    height: number,
+): Hit | null {
+    const good = found
+        .filter((f) => f.text && plausible(f.text, f.format))
+        .map((f) => ({
+            ...f,
+            dist: Math.hypot(f.x - width / 2, f.y - height / 2),
+        }))
+        .sort((a, b) => a.dist - b.dist);
+
+    return good[0] ? { text: good[0].text, format: good[0].format } : null;
+}
 
 type NativeDetector = {
-    detect: (
-        src: CanvasImageSource,
-    ) => Promise<{ rawValue: string; format: string }[]>;
+    detect: (src: CanvasImageSource) => Promise<
+        {
+            rawValue: string;
+            format: string;
+            boundingBox?: DOMRectReadOnly;
+        }[]
+    >;
 };
 type NativeDetectorCtor = {
     new (opts: { formats: string[] }): NativeDetector;
@@ -99,12 +120,20 @@ function getDecoder(): Promise<Decoder> {
                         return async (canvas) => {
                             const found = await detector.detect(canvas);
 
-                            return found[0]?.rawValue
-                                ? {
-                                      text: found[0].rawValue,
-                                      format: found[0].format,
-                                  }
-                                : null;
+                            return bestHit(
+                                found.map((f) => {
+                                    const box = f.boundingBox;
+
+                                    return {
+                                        text: f.rawValue,
+                                        format: f.format,
+                                        x: box ? box.x + box.width / 2 : 0,
+                                        y: box ? box.y + box.height / 2 : 0,
+                                    };
+                                }),
+                                canvas.width,
+                                canvas.height,
+                            );
                         };
                     }
                 } catch {
@@ -135,11 +164,27 @@ function getDecoder(): Promise<Decoder> {
                     tryRotate: true,
                     tryInvert: false,
                     tryDownscale: true,
-                    maxNumberOfSymbols: 1,
+                    maxNumberOfSymbols: 3,
                 });
-                const r = results.find((x) => x.isValid && x.text);
 
-                return r ? { text: r.text, format: String(r.format) } : null;
+                return bestHit(
+                    results
+                        .filter((r) => r.isValid)
+                        .map((r) => ({
+                            text: r.text,
+                            format: String(r.format),
+                            x:
+                                (r.position.topLeft.x +
+                                    r.position.bottomRight.x) /
+                                2,
+                            y:
+                                (r.position.topLeft.y +
+                                    r.position.bottomRight.y) /
+                                2,
+                        })),
+                    canvas.width,
+                    canvas.height,
+                );
             };
         })();
     }
@@ -367,8 +412,10 @@ export function Scanner({
 
         let stopped = false;
         let frame = 0;
-        let last: { text: string; at: number } | null = null;
+        const consensus = new ReadConsensus();
         const startedAt = Date.now();
+        // Aiming box only for the first moment, so it doesn't grab another code on the box.
+        let lastHitAt = startedAt;
         const video = videoRef.current as
             | (HTMLVideoElement & {
                   requestVideoFrameCallback?: (cb: () => void) => number;
@@ -413,8 +460,11 @@ export function Scanner({
             }
 
             frame++;
-            // Mostly read the aiming box; every 4th frame try the whole picture.
-            const useAim = frame % 4 !== 0;
+            // Read the aiming box. Only if it has found nothing for a moment, also try the
+            // whole picture now and then (it can catch another barcode on the box, so it
+            // needs the same repeated reads before it counts).
+            const quiet = Date.now() - lastHitAt > 1500;
+            const useAim = !quiet || frame % 5 !== 0;
             const region = useAim ? aimRegion(video, aimRef.current) : null;
 
             if (region) {
@@ -443,20 +493,14 @@ export function Scanner({
                 const hit = await decode(canvas, ctx);
 
                 if (!stopped && hit) {
-                    const now = Date.now();
-                    const confirmed =
-                        !NEEDS_CONFIRM.test(hit.format) ||
-                        (last !== null &&
-                            last.text === hit.text &&
-                            now - last.at < 1500);
+                    lastHitAt = Date.now();
 
-                    if (confirmed) {
+                    // Only accept a number after reading the same one a few times in a row.
+                    if (consensus.add(hit.text, hit.format)) {
                         emit(hit.text);
 
                         return; // parent pauses us
                     }
-
-                    last = { text: hit.text, at: now };
                 }
             } catch {
                 // unreadable frame — keep going
