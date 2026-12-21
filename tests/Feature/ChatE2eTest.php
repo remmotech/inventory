@@ -156,7 +156,8 @@ class ChatE2eTest extends TestCase
         $this->actingAs($newer)->get('/chat')->assertOk();
         $this->actingAs($newer)->postJson("/chat/{$team->id}/share-history/{$zev->id}")->assertForbidden();
         // And not in a chat you're not in.
-        $this->actingAs($newer)->postJson("/chat/{$this->dm()->id}/share-history/{$this->dovid->id}")->assertForbidden();
+        $dm = $this->dm();
+        $this->actingAs($newer)->postJson("/chat/{$dm->id}/share-history/{$this->dovid->id}")->assertForbidden();
 
         $this->actingAs($this->shiya)->postJson("/chat/{$team->id}/share-history/{$zev->id}")->assertOk();
         $this->assertSame('Shiya shared the chat history with Zev.', Message::where('kind', 'history')->sole()->body);
