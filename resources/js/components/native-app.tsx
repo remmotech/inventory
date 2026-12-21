@@ -9,8 +9,31 @@ type Latest = {
     version_code?: number;
     version_name?: string;
     url?: string;
+    sha256?: string | null;
     test?: boolean;
 };
+
+/** The app's own native updater (Android 1.2.0+): downloads, checks and installs updates itself. */
+type AppUpdater = {
+    canInstall(): Promise<{
+        allowed: boolean;
+        silent: boolean;
+        lastError: string | null;
+    }>;
+    openSettings(): Promise<void>;
+    install(options: {
+        url: string;
+        sha256: string;
+    }): Promise<{ started: boolean }>;
+};
+
+async function appUpdater(): Promise<AppUpdater | null> {
+    const { Capacitor, registerPlugin } = await import('@capacitor/core');
+
+    return Capacitor.isPluginAvailable('AppUpdater')
+        ? registerPlugin<AppUpdater>('AppUpdater')
+        : null;
+}
 
 type CapacitorGlobal = {
     isNativePlatform?: () => boolean;
@@ -191,12 +214,118 @@ export function NativeAppBridge() {
         return null;
     }
 
-    const download = async () => {
-        const url = new URL(
-            update.url ?? '/app/android/download',
-            window.location.origin,
-        ).toString();
+    return <UpdateBanner update={update} onHide={() => setHidden(true)} />;
+}
 
+type UpdateState =
+    | { step: 'checking' }
+    | { step: 'browser' } // older app: download in the browser
+    | { step: 'allow' } // needs "Install unknown apps" once
+    | { step: 'countdown'; seconds: number }
+    | { step: 'installing' }
+    | { step: 'error'; message: string };
+
+/**
+ * A newer app version: from 1.2.0 the app installs it itself (no browser, no Update/Open
+ * taps on Android 12+); older versions download it in the browser.
+ */
+function UpdateBanner({
+    update,
+    onHide,
+}: {
+    update: Latest;
+    onHide: () => void;
+}) {
+    const [state, setState] = useState<UpdateState>({ step: 'checking' });
+    const url = new URL(
+        update.url ?? '/app/android/download',
+        window.location.origin,
+    ).toString();
+
+    // What can this app do?
+    useEffect(() => {
+        let cancelled = false;
+
+        const check = async () => {
+            const updater = await appUpdater().catch(() => null);
+
+            if (!updater || !update.sha256) {
+                if (!cancelled) {
+                    setState({ step: 'browser' });
+                }
+
+                return;
+            }
+
+            const can = await updater.canInstall();
+
+            if (cancelled) {
+                return;
+            }
+
+            if (!can.allowed) {
+                setState({ step: 'allow' });
+            } else if (can.lastError) {
+                setState({ step: 'error', message: can.lastError });
+            } else {
+                setState({ step: 'countdown', seconds: 5 });
+            }
+        };
+
+        void check();
+
+        // Back from Android's settings after allowing it: check again.
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') {
+                void check();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisible);
+
+        return () => {
+            cancelled = true;
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [update.sha256]);
+
+    // A few seconds' warning (the app closes while it updates), then install.
+    useEffect(() => {
+        if (state.step !== 'countdown') {
+            return;
+        }
+
+        if (state.seconds <= 0) {
+            setState({ step: 'installing' });
+            void (async () => {
+                try {
+                    const updater = await appUpdater();
+                    await updater?.install({
+                        url,
+                        sha256: update.sha256 ?? '',
+                    });
+                } catch (e) {
+                    setState({
+                        step: 'error',
+                        message:
+                            e instanceof Error
+                                ? e.message
+                                : 'The update didn’t install.',
+                    });
+                }
+            })();
+
+            return;
+        }
+
+        const t = window.setTimeout(
+            () => setState({ step: 'countdown', seconds: state.seconds - 1 }),
+            1000,
+        );
+
+        return () => window.clearTimeout(t);
+    }, [state, url, update.sha256]);
+
+    const browserDownload = async () => {
         try {
             // Opens in the phone's browser, which downloads the APK and offers to install it.
             const { Browser } = await import('@capacitor/browser');
@@ -206,38 +335,75 @@ export function NativeAppBridge() {
         }
     };
 
+    const skip = () => {
+        try {
+            localStorage.setItem(
+                'android-update-skipped',
+                String(update.version_code),
+            );
+        } catch {
+            // ignore
+        }
+
+        onHide();
+    };
+
+    if (state.step === 'checking') {
+        return null;
+    }
+
+    const text: Record<UpdateState['step'], string> = {
+        checking: '',
+        browser: 'Tap Download, then Install.',
+        allow: 'Allow this app to install its own updates (once) — then updates install by themselves.',
+        countdown: `Updating in ${state.step === 'countdown' ? state.seconds : 0}s… The app closes for a moment; open it again.`,
+        installing: 'Installing… The app closes for a moment; open it again.',
+        error: state.step === 'error' ? state.message : '',
+    };
+
     return (
         <div className="fixed inset-x-3 bottom-20 z-40 flex items-center gap-3 rounded-xl border bg-background p-3 shadow-lg md:inset-x-auto md:right-4 md:bottom-4 md:max-w-sm">
             <Download className="size-5 shrink-0 text-primary" />
             <div className="min-w-0 flex-1 text-sm">
-                <p className="font-medium">App update available</p>
-                <p className="text-muted-foreground">
-                    Version {update.version_name}
+                <p className="font-medium">
+                    App update: version {update.version_name}
                     {update.test ? ' (test build)' : ''}
                 </p>
+                <p className="text-muted-foreground">{text[state.step]}</p>
             </div>
-            <Button size="sm" onClick={download}>
-                Download
-            </Button>
-            <Button
-                size="icon"
-                variant="ghost"
-                aria-label="Not now"
-                onClick={() => {
-                    try {
-                        localStorage.setItem(
-                            'android-update-skipped',
-                            String(update.version_code),
-                        );
-                    } catch {
-                        // ignore
+            {state.step === 'browser' && (
+                <Button size="sm" onClick={browserDownload}>
+                    Download
+                </Button>
+            )}
+            {state.step === 'allow' && (
+                <Button
+                    size="sm"
+                    onClick={() =>
+                        void appUpdater().then((u) => u?.openSettings())
                     }
-
-                    setHidden(true);
-                }}
-            >
-                <X />
-            </Button>
+                >
+                    Allow
+                </Button>
+            )}
+            {state.step === 'error' && (
+                <Button
+                    size="sm"
+                    onClick={() => setState({ step: 'countdown', seconds: 0 })}
+                >
+                    Try again
+                </Button>
+            )}
+            {state.step !== 'installing' && (
+                <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Not now"
+                    onClick={skip}
+                >
+                    <X />
+                </Button>
+            )}
         </div>
     );
 }

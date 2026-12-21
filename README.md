@@ -224,6 +224,16 @@ php artisan android:publish path/to/app.apk --build=12 --app-version=1.0.5
 
 The dashboard refreshes itself every minute, and any page refreshes when you come back to the app after a while.
 
+### App updates install themselves (Android 1.2.0+)
+
+From version 1.2.0 the app updates itself: when the server has a newer build it downloads
+it, checks its SHA-256 fingerprint and installs it, with no browser and (Android 12+) no
+Update/Open taps. Each phone allows it once (the app shows an **Allow** button for Android's
+"Install unknown apps" switch). The app closes for a moment while it updates; open it again.
+Older versions (1.0.x–1.1.x) still download in the browser, once, to get to 1.2.0.
+
+The icon is made by `resources/icon/make-icons.py` (Remmo coral #F07569, outlined R).
+
 ### Push notifications (Android app)
 
 The daily alerts (rentals, tracker batteries, low stock) can pop up on phones that have the

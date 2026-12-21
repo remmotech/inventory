@@ -36,14 +36,17 @@ class AndroidAppTest extends TestCase
 
     public function test_publish_a_file_then_the_app_sees_the_update_and_can_download_it()
     {
-        $this->artisan('android:publish', ['file' => $this->fakeApk(), '--build' => 3, '--app-version' => '1.0.3'])
+        $apk = $this->fakeApk();
+        $this->artisan('android:publish', ['file' => $apk, '--build' => 3, '--app-version' => '1.0.3'])
             ->assertSuccessful();
 
-        // Public: the app checks before anyone logs in.
+        // Public: the app checks before anyone logs in. The fingerprint lets the app check
+        // the download before installing it itself.
         $this->getJson('/app/android/latest')
             ->assertOk()
             ->assertJson(['available' => true, 'version_code' => 3, 'version_name' => '1.0.3', 'test' => false])
-            ->assertJsonPath('url', url('/app/android/download'));
+            ->assertJsonPath('url', url('/app/android/download'))
+            ->assertJsonPath('sha256', hash_file('sha256', $apk));
 
         $this->get('/app/android/download')
             ->assertOk()

@@ -23,6 +23,8 @@ class AndroidAppController extends Controller
             'test' => $info['test'],
             'published_at' => $info['published_at'],
             'url' => url('/app/android/download'),
+            // The app checks the download against this before installing it.
+            'sha256' => $info['sha256'] ?? null,
         ] : ['available' => false])->header('Cache-Control', 'no-store');
     }
 
