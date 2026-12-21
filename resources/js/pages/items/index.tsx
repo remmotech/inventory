@@ -3,6 +3,7 @@ import {
     Boxes,
     ImageIcon,
     Plus,
+    Printer,
     Radar,
     ScanLine,
     Search,
@@ -93,6 +94,14 @@ export default function ItemsIndex({
                     description={`${items.total} item${items.total === 1 ? '' : 's'}`}
                     actions={
                         <>
+                            <Button variant="outline" asChild>
+                                <Link href="/items/labels">
+                                    <Printer />
+                                    <span className="hidden sm:inline">
+                                        Labels
+                                    </span>
+                                </Link>
+                            </Button>
                             <Button variant="outline" asChild>
                                 <Link href="/scan">
                                     <ScanLine /> Scan
