@@ -757,16 +757,11 @@ function UpdateBanner({
     );
 }
 
-/** Full-screen "Updating…" while the app installs its new version and reopens. */
+/**
+ * Full-screen "Updating…" while the app installs its new version. Android doesn't let an app
+ * open itself again from the background, so it says to tap the notification.
+ */
 function UpdatingScreen({ version }: { version: string }) {
-    const [slow, setSlow] = useState(false);
-
-    useEffect(() => {
-        const t = window.setTimeout(() => setSlow(true), 25_000);
-
-        return () => window.clearTimeout(t);
-    }, []);
-
     return (
         <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-6 bg-[#F07569] p-8 text-center text-white">
             <img
@@ -779,18 +774,14 @@ function UpdatingScreen({ version }: { version: string }) {
                     Updating to version {version}
                 </p>
                 <p className="text-sm text-white/85">
-                    The app reopens by itself in a few seconds.
+                    The app closes for a moment. When it’s done, tap the “Remmo
+                    Inventory is updated” notification (or the app icon) to open
+                    it again.
                 </p>
             </div>
             <div className="h-1.5 w-48 overflow-hidden rounded-full bg-white/30">
                 <div className="h-full w-1/3 animate-[updating_1.2s_ease-in-out_infinite] rounded-full bg-white" />
             </div>
-            {slow && (
-                <p className="max-w-xs text-sm text-white/85">
-                    Taking a while? If the app closed, open it from your home
-                    screen or tap the “updated” notification.
-                </p>
-            )}
         </div>
     );
 }
