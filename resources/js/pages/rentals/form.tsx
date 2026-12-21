@@ -3,12 +3,16 @@ import { CustomerPicker } from '@/components/inventory/customer-picker';
 import type { CustomerChoice } from '@/components/inventory/customer-picker';
 import { Bell, Loader2, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { formatDate, todayISO } from '@/components/inventory/battery';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
+import { DraftNote } from '@/components/inventory/draft-note';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { ScanItemButton } from '@/components/inventory/scan-item-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useDraft } from '@/hooks/use-draft';
+import { sendOrDraft } from '@/lib/drafts';
 import type { CustomerOption, RentableItem, Rental } from '@/types';
 
 type Props = {
@@ -73,6 +77,12 @@ export default function RentalForm({
         notes: rental?.notes ?? '',
     });
 
+    // Opened from the Drafts list: fill the form again.
+    const { userId, draftId, reopened } = useDraft((fields) => {
+        form.setData(fields.data as typeof form.data);
+        setCustomer(fields.customer as CustomerChoice);
+    });
+
     const set =
         (key: keyof typeof form.data) =>
         (
@@ -104,17 +114,40 @@ export default function RentalForm({
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
-        form.transform((d) => ({
-            ...d,
-            customer_id: customer.id,
-            customer_name: customer.name,
-        }));
-
         if (editing) {
+            form.transform((d) => ({
+                ...d,
+                customer_id: customer.id,
+                customer_name: customer.name,
+            }));
             form.put(`/rentals/${rental.id}`);
-        } else {
-            form.post('/rentals');
+
+            return;
         }
+
+        // New rental with no connection: kept as a draft, sent when back online.
+        const d = form.data;
+        sendOrDraft({
+            form: form as never,
+            url: '/rentals',
+            payload: {
+                ...d,
+                customer_id: customer.id,
+                customer_name: customer.name,
+            },
+            kind: 'rental',
+            title: `Rental: ${selected?.name ?? 'item'}${Number(d.quantity) > 1 ? ` ×${d.quantity}` : ''}${customer.name ? ` to ${customer.name}` : ''}`,
+            userId,
+            fields: { data: d, customer },
+            draftId,
+            onDrafted: () => {
+                toast.success(
+                    'No connection: the rental is saved as a draft and sends by itself when you’re back online.',
+                );
+                form.reset();
+                setCustomer({ id: null, name: '' });
+            },
+        });
     };
 
     const destroy = () => {
@@ -150,6 +183,9 @@ export default function RentalForm({
                                 aria-label="Delete rental"
                             >
                                 <Trash2 />
+                                {reopened && (
+                                    <DraftNote errors={reopened.errors} />
+                                )}
                             </Button>
                         )
                     }

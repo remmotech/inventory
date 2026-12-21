@@ -26,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             EnsureAccountIsSetUp::class,
+            \App\Http\Middleware\AcceptDraftOnce::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

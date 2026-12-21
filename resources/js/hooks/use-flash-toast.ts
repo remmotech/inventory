@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
+import { draftableVisitPending } from '@/lib/drafts';
 import type { FlashToast } from '@/types/ui';
 
 /** Short, plain message for an error answer from the server. */
@@ -66,6 +67,12 @@ export function useFlashToast(): void {
 
         const offNetwork = router.on('networkError', (event) => {
             event.preventDefault();
+
+            // A form that saves an offline draft says so itself.
+            if (draftableVisitPending()) {
+                return;
+            }
+
             toast.error(
                 'No connection to the server. Check your internet and try again.',
             );

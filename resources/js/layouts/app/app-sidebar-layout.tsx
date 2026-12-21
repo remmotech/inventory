@@ -3,6 +3,7 @@ import { AppContent } from '@/components/app-content';
 import { AppShell } from '@/components/app-shell';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
+import { DraftsTray } from '@/components/inventory/drafts-tray';
 import { ScanFab } from '@/components/inventory/scan-fab';
 import { NativeAppBridge } from '@/components/native-app';
 import { isSettingsUrl } from '@/components/settings-nav';
@@ -30,6 +31,7 @@ export default function AppSidebarLayout({
                 </div>
                 <ScanFab />
                 <NativeAppBridge />
+                <DraftsTray />
             </AppContent>
         </AppShell>
     );

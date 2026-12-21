@@ -9,8 +9,10 @@ import {
     Undo2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { StatusLabel } from '@/components/inventory/badges';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
+import { DraftNote } from '@/components/inventory/draft-note';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import {
     existingPhoto,
@@ -35,6 +37,8 @@ import {
 } from '@/components/inventory/duplicates';
 import { ItemTypePicker } from '@/components/inventory/item-type';
 import { lookupMessage } from '@/components/inventory/lookup-limit';
+import { useDraft } from '@/hooks/use-draft';
+import { sendOrDraft } from '@/lib/drafts';
 import type { Category, Item, ItemType, LookupProduct, Option } from '@/types';
 
 type Prefill = {
@@ -127,6 +131,19 @@ export default function ItemForm({
         purchase_price: item?.purchase_price ?? '',
         notes: item?.notes ?? p?.description ?? '',
     });
+    // Opened from the Drafts list: fill the form (and its new photos) again.
+    const { userId, draftId, reopened } = useDraft((fields) => {
+        form.setData(fields.data as typeof form.data);
+        setOnlineImages((fields.onlineImages as string[]) ?? []);
+        setPhotos(
+            ((fields.photos as PhotoEntry[]) ?? []).map((ph) =>
+                ph.kind === 'n'
+                    ? { ...ph, url: URL.createObjectURL(ph.file) }
+                    : ph,
+            ),
+        );
+    });
+
     const similarItems = useSimilarItems(
         form.data.name,
         item?.id ?? null,
@@ -143,12 +160,29 @@ export default function ItemForm({
             form.transform((data) => ({ ...data, ...payload, _method: 'put' }));
             form.post(`/items/${item.id}`, { forceFormData: true });
         } else {
-            form.transform((data) => ({
-                ...data,
-                ...payload,
-                ...(returnTo ? { return_to: returnTo } : {}),
-            }));
-            form.post('/items', { forceFormData: true });
+            // No connection: kept as a draft (photos too), sent when back online.
+            sendOrDraft({
+                form: form as never,
+                url: '/items',
+                payload: {
+                    ...form.data,
+                    ...payload,
+                    ...(returnTo ? { return_to: returnTo } : {}),
+                },
+                kind: 'item',
+                title: `New item: ${form.data.name || 'unnamed'}${Number(form.data.quantity) > 1 ? ` ×${form.data.quantity}` : ''}`,
+                userId,
+                fields: { data: form.data, photos, onlineImages },
+                draftId,
+                options: { forceFormData: true },
+                onDrafted: () => {
+                    toast.success(
+                        'No connection: the item is saved as a draft and is added by itself when you’re back online.',
+                    );
+                    form.reset();
+                    setPhotos([]);
+                },
+            });
         }
     };
 
@@ -376,6 +410,7 @@ export default function ItemForm({
                               : 'Scan the product to fill this in, or type it.'
                     }
                 />
+                {reopened && <DraftNote errors={reopened.errors} />}
 
                 {undo ? (
                     <div className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-100">

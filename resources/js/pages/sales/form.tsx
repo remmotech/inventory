@@ -1,6 +1,7 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import { Loader2, Receipt } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import {
     AutotaskTarget,
     emptyTarget,
@@ -11,11 +12,14 @@ import { money } from '@/components/inventory/customer-bits';
 import { CustomerPicker } from '@/components/inventory/customer-picker';
 import type { CustomerChoice } from '@/components/inventory/customer-picker';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
+import { DraftNote } from '@/components/inventory/draft-note';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { ScanItemButton } from '@/components/inventory/scan-item-button';
 import { salePrice } from '@/components/inventory/pricing';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useDraft } from '@/hooks/use-draft';
+import { sendOrDraft } from '@/lib/drafts';
 import { cn } from '@/lib/utils';
 import type { CustomerOption } from '@/types';
 
@@ -66,6 +70,13 @@ export default function SaleForm({
         notes: '',
     });
 
+    // Opened from the Drafts list: fill the form again.
+    const { userId, draftId, reopened } = useDraft((fields) => {
+        form.setData(fields.data as typeof form.data);
+        setCustomer(fields.customer as CustomerChoice);
+        setTarget(fields.target as TargetValue);
+    });
+
     const item = items.find((i) => String(i.id) === form.data.item_id);
     const pickedCustomer = customer.id
         ? customers.find((c) => c.id === customer.id)
@@ -97,14 +108,34 @@ export default function SaleForm({
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
-        form.transform((d) => ({
+        const d = form.data;
+        const payload = {
             ...d,
             seller_price: String(d.seller_price).replace(/[^0-9.]/g, ''),
             customer_id: customer.id,
             customer_name: customer.id ? null : customer.name,
             ...target,
-        }));
-        form.post('/sales');
+        };
+
+        // No connection: kept as a draft on this device and sent when back online.
+        sendOrDraft({
+            form: form as never,
+            url: '/sales',
+            payload,
+            kind: 'sale',
+            title: `Sale: ${item?.name ?? 'item'} ×${d.quantity}${customer.name ? ` to ${customer.name}` : ''}`,
+            userId,
+            fields: { data: d, customer, target },
+            draftId,
+            onDrafted: () => {
+                toast.success(
+                    'No connection: the sale is saved as a draft and sends by itself when you’re back online.',
+                );
+                form.reset();
+                setCustomer({ id: null, name: '' });
+                setTarget(emptyTarget);
+            },
+        });
     };
 
     const errors = form.errors as Record<string, string>;
@@ -117,6 +148,7 @@ export default function SaleForm({
                     title="Sell an item"
                     description="13% markup on your cost, with tax handled the way you bought it."
                 />
+                {reopened && <DraftNote errors={reopened.errors} />}
 
                 <form onSubmit={submit} className="grid gap-6 lg:grid-cols-5">
                     <div className="space-y-6 lg:col-span-3">
