@@ -208,4 +208,26 @@ class ChatExtrasTest extends TestCase
             && $r['message']['notification']['body'] === 'Open the app to read it.');
         @unlink($file);
     }
+
+    public function test_my_notes_is_a_chat_with_just_me()
+    {
+        $this->actingAs($this->shiya)->get('/chat/notes')->assertRedirect();
+        $notes = Conversation::where('type', 'notes')->sole();
+        // The same one again.
+        $this->actingAs($this->shiya)->get('/chat/notes')->assertRedirect("/chat/{$notes->id}");
+        $this->assertSame([$this->shiya->id], $notes->members()->pluck('users.id')->all());
+
+        $this->say($this->shiya, $notes, ['body' => 'Serial of the new router: X123'])->assertCreated();
+        $this->actingAs($this->shiya)->get("/chat/{$notes->id}")->assertInertia(fn ($page) => $page
+            ->where('open.title', 'My notes')
+            ->where('open.type', 'notes')
+            ->where('open.messages.0.body', 'Serial of the new router: X123'));
+
+        // Nobody else sees it, and it never counts as unread.
+        $this->actingAs($this->dovid)->get("/chat/{$notes->id}")->assertForbidden();
+        $this->actingAs($this->shiya)->get('/dashboard')->assertInertia(fn ($page) => $page->where('chatUnread', 0));
+        // Dovid's notes are his own.
+        $this->actingAs($this->dovid)->get('/chat/notes');
+        $this->assertSame(2, Conversation::where('type', 'notes')->count());
+    }
 }

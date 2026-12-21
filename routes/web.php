@@ -38,6 +38,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
     Route::get('chat/with/{user}', [\App\Http\Controllers\ChatController::class, 'direct'])->name('chat.direct');
     Route::get('chat/secure/{user}', [\App\Http\Controllers\ChatController::class, 'secure'])->name('chat.secure');
+    Route::get('chat/notes', [\App\Http\Controllers\ChatController::class, 'notes'])->name('chat.notes');
     Route::get('chat/{conversation}', [\App\Http\Controllers\ChatController::class, 'show'])->name('chat.show');
     Route::get('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'messages'])->middleware('throttle:120,1')->name('chat.messages');
     Route::post('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'send'])->middleware('throttle:60,1')->name('chat.send');

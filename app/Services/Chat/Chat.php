@@ -52,6 +52,17 @@ class Chat
         return $this->pair($a, $b, Conversation::DIRECT);
     }
 
+    /** Your own notes: a chat with just you in it (made the first time). */
+    public function notes(User $user): Conversation
+    {
+        return DB::transaction(function () use ($user) {
+            $conversation = Conversation::firstOrCreate(['direct_key' => "notes:{$user->id}"], ['type' => Conversation::NOTES]);
+            $conversation->members()->syncWithoutDetaching([$user->id]);
+
+            return $conversation;
+        });
+    }
+
     /** The secure chat between two people: encrypted, messages disappear after 1 hour unless changed. */
     public function secure(User $a, User $b): Conversation
     {

@@ -27,7 +27,7 @@ type Person = { id: number; name: string; last_seen_at: string | null };
 
 type Summary = {
     id: number;
-    type: 'team' | 'direct' | 'secure';
+    type: 'team' | 'direct' | 'secure' | 'notes';
     title: string;
     other: Person | null;
     members: number;
@@ -134,15 +134,16 @@ export default function ChatPage({
                               }
                             : c,
                     )
-                    .sort((a, b) =>
-                        a.type === 'team'
-                            ? -1
-                            : b.type === 'team'
-                              ? 1
-                              : (b.last_at ?? '').localeCompare(
-                                    a.last_at ?? '',
-                                ),
-                    );
+                    .sort((a, b) => {
+                        // Team chat first, then my notes, then the most recent.
+                        const rank = (c: Summary) =>
+                            c.type === 'team' ? 0 : c.type === 'notes' ? 1 : 2;
+
+                        return (
+                            rank(a) - rank(b) ||
+                            (b.last_at ?? '').localeCompare(a.last_at ?? '')
+                        );
+                    });
             });
         },
         [me.id],
@@ -230,7 +231,9 @@ export default function ChatPage({
                                                           ? `Everyone · ${c.members} people`
                                                           : c.type === 'secure'
                                                             ? '🔒 Secure chat'
-                                                            : 'No messages yet'}
+                                                            : c.type === 'notes'
+                                                              ? 'Only you can see these'
+                                                              : 'No messages yet'}
                                                 </p>
                                                 {c.unread > 0 && (
                                                     <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
@@ -328,6 +331,29 @@ function PeoplePicker({
                     />
                 </div>
                 <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-md border">
+                    {!q.trim() && (
+                        <li>
+                            <Link
+                                href="/chat/notes"
+                                onClick={() => onOpenChange(false)}
+                                className="flex items-center gap-3 px-3 py-2.5 hover:bg-muted/60"
+                            >
+                                <ChatAvatar
+                                    name="My notes"
+                                    type="notes"
+                                    className="size-9"
+                                />
+                                <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium">
+                                        My notes
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                        Message yourself: only you can see it
+                                    </p>
+                                </div>
+                            </Link>
+                        </li>
+                    )}
                     {shown.map((p) => (
                         <li key={p.id} className="flex items-center gap-1 pr-2">
                             <Link

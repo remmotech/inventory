@@ -42,6 +42,12 @@ class ChatController extends Controller
         return to_route('chat.show', $this->chat->direct($request->user(), $user));
     }
 
+    /** Opens (or starts) your notes: a chat with just you. */
+    public function notes(Request $request): RedirectResponse
+    {
+        return to_route('chat.show', $this->chat->notes($request->user()));
+    }
+
     /** Opens (or starts) the secure chat with someone. */
     public function secure(Request $request, User $user): RedirectResponse
     {
@@ -223,8 +229,11 @@ class ChatController extends Controller
 
         $conversations = $mine
             ->map(fn (Conversation $c) => $this->summary($c, $me, $last->get($c->id), (int) ($unread[$c->id] ?? 0)))
-            // Team chat first, then the most recent.
-            ->sortByDesc(fn (array $c) => [$c['type'] === Conversation::TEAM ? 1 : 0, $c['last_at'] ?? ''])
+            // Team chat first, then your notes, then the most recent.
+            ->sortByDesc(fn (array $c) => [
+                $c['type'] === Conversation::TEAM ? 2 : ($c['type'] === Conversation::NOTES ? 1 : 0),
+                $c['last_at'] ?? '',
+            ])
             ->values();
 
         return Inertia::render('chat/index', [
@@ -243,12 +252,16 @@ class ChatController extends Controller
     /** @return array<string, mixed> */
     private function summary(Conversation $c, User $me, ?Message $last, int $unread): array
     {
-        $other = $c->isTeam() ? null : $c->members->first(fn (User $u) => ! $u->is($me));
+        $other = $c->isTeam() || $c->isNotes() ? null : $c->members->first(fn (User $u) => ! $u->is($me));
 
         return [
             'id' => $c->id,
             'type' => $c->type,
-            'title' => $c->isTeam() ? 'Team chat' : ($other?->name ?? 'Former member'),
+            'title' => match (true) {
+                $c->isTeam() => 'Team chat',
+                $c->isNotes() => 'My notes',
+                default => $other?->name ?? 'Former member',
+            },
             'other' => $other ? ['id' => $other->id, 'name' => $other->name, 'last_seen_at' => $other->last_seen_at?->toIso8601String()] : null,
             'members' => $c->members->count(),
             'ttl_seconds' => $c->ttl_seconds,

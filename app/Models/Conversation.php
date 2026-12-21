@@ -13,6 +13,9 @@ class Conversation extends Model
 
     public const DIRECT = 'direct';
 
+    /** Just you: notes to yourself. */
+    public const NOTES = 'notes';
+
     /** Two people, end-to-end encrypted, messages disappear (see SECURE_TIMERS). */
     public const SECURE = 'secure';
 
@@ -45,6 +48,11 @@ class Conversation extends Model
     public function isTeam(): bool
     {
         return $this->type === self::TEAM;
+    }
+
+    public function isNotes(): bool
+    {
+        return $this->type === self::NOTES;
     }
 
     public function isSecure(): bool

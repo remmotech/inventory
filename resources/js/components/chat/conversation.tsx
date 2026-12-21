@@ -9,6 +9,7 @@ import {
     Loader2,
     Lock,
     MoreHorizontal,
+    NotebookPen,
     Pencil,
     SendHorizontal,
     ShieldCheck,
@@ -56,7 +57,7 @@ import { lastSeen } from '@/lib/when';
 
 export type OpenChat = {
     id: number;
-    type: 'team' | 'direct' | 'secure';
+    type: 'team' | 'direct' | 'secure' | 'notes';
     title: string;
     other: { id: number; name: string; last_seen_at: string | null } | null;
     members: number;
@@ -147,7 +148,7 @@ export function ChatAvatar({
     className,
 }: {
     name: string;
-    type?: 'team' | 'direct' | 'secure';
+    type?: 'team' | 'direct' | 'secure' | 'notes';
     online?: boolean;
     className?: string;
 }) {
@@ -157,11 +158,19 @@ export function ChatAvatar({
                 'relative flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
                 type === 'team'
                     ? 'bg-[#F07569] text-white'
-                    : 'bg-muted text-muted-foreground',
+                    : type === 'notes'
+                      ? 'bg-sky-600 text-white'
+                      : 'bg-muted text-muted-foreground',
                 className,
             )}
         >
-            {type === 'team' ? <Users className="size-5" /> : initials(name)}
+            {type === 'team' ? (
+                <Users className="size-5" />
+            ) : type === 'notes' ? (
+                <NotebookPen className="size-5" />
+            ) : (
+                initials(name)
+            )}
             {type === 'secure' && (
                 <span className="absolute -top-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-emerald-600 text-white ring-2 ring-background">
                     <Lock className="size-2.5" />
@@ -240,6 +249,8 @@ export function Conversation({
     onRead: () => void;
 }) {
     const secure = open.type === 'secure';
+    // My notes: just me, so no ticks, "seen" or typing.
+    const notes = open.type === 'notes';
     const [messages, setMessages] = useState<Shown[]>(open.messages);
     const [hasMore, setHasMore] = useState(open.has_more);
     const [reads, setReads] = useState<Record<string, number>>(open.reads);
@@ -921,11 +932,13 @@ export function Conversation({
                             ? `${typingNames.join(', ')} ${typingNames.length === 1 ? 'is' : 'are'} typing…`
                             : open.type === 'team'
                               ? `${open.members} people${onlineCount ? ` · ${onlineCount} online` : ''}`
-                              : otherOnline
-                                ? 'Online'
-                                : open.other?.last_seen_at
-                                  ? `Last seen ${lastSeen(open.other.last_seen_at)}`
-                                  : 'Not seen yet'}
+                              : notes
+                                ? 'Only you can see these'
+                                : otherOnline
+                                  ? 'Online'
+                                  : open.other?.last_seen_at
+                                    ? `Last seen ${lastSeen(open.other.last_seen_at)}`
+                                    : 'Not seen yet'}
                     </p>
                 </div>
                 {secure && (
@@ -1015,9 +1028,11 @@ export function Conversation({
                     <p className="py-10 text-center text-sm text-muted-foreground">
                         {open.type === 'team'
                             ? 'Say hello to the team.'
-                            : secure
-                              ? `Only you and ${open.title} can read this chat.`
-                              : `Send ${open.title} a message.`}
+                            : notes
+                              ? 'Notes to yourself: lists, reminders, serial numbers… Only you can see them, on all your devices.'
+                              : secure
+                                ? `Only you and ${open.title} can read this chat.`
+                                : `Send ${open.title} a message.`}
                     </p>
                 )}
                 {messages.map((m, i) => {
@@ -1231,6 +1246,7 @@ export function Conversation({
                                                         <Loader2 className="size-3 animate-spin" />
                                                     )}
                                                 {mine &&
+                                                    !notes &&
                                                     !m.state &&
                                                     !m.deleted &&
                                                     (open.people.some(
@@ -1504,7 +1520,9 @@ export function Conversation({
                             }
                         }
                     }}
-                    placeholder={secure ? 'Secure message' : 'Message'}
+                    placeholder={
+                        secure ? 'Secure message' : notes ? 'Note' : 'Message'
+                    }
                     maxLength={4000}
                     className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 />
