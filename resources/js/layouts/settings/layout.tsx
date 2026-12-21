@@ -1,80 +1,32 @@
 import { Link, usePage } from '@inertiajs/react';
-import {
-    Bell,
-    House,
-    BellRing,
-    ChartColumn,
-    Lock,
-    Palette,
-    PlugZap,
-    Smartphone,
-    UserRound,
-    Users,
-} from 'lucide-react';
+import { House } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
+import { useEffect, useRef } from 'react';
 import Heading from '@/components/heading';
+import { settingsNavGroups } from '@/components/settings-nav';
 import { Button } from '@/components/ui/button';
-import { Separator } from '@/components/ui/separator';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
-import { edit as editAppearance } from '@/routes/appearance';
-import { edit } from '@/routes/profile';
-import { edit as editSecurity } from '@/routes/security';
-import type { NavItem } from '@/types';
 
-type NavGroup = { title: string; items: NavItem[]; adminOnly?: boolean };
-
-const navGroups: NavGroup[] = [
-    {
-        title: 'Your account',
-        items: [
-            { title: 'Profile', href: edit(), icon: UserRound },
-            { title: 'Security', href: editSecurity(), icon: Lock },
-            {
-                title: 'Notifications',
-                href: '/settings/notifications',
-                icon: Bell,
-            },
-            { title: 'Appearance', href: editAppearance(), icon: Palette },
-        ],
-    },
-    {
-        title: 'App',
-        items: [
-            {
-                title: 'Android app',
-                href: '/settings/android',
-                icon: Smartphone,
-            },
-            { title: 'Autotask', href: '/settings/autotask', icon: PlugZap },
-        ],
-    },
-    {
-        title: 'Admin',
-        adminOnly: true,
-        items: [
-            { title: 'Users', href: '/admin/users', icon: Users },
-            {
-                title: 'Push notifications',
-                href: '/admin/push',
-                icon: BellRing,
-            },
-            {
-                title: 'App installs',
-                href: '/admin/installs',
-                icon: ChartColumn,
-            },
-        ],
-    },
-];
-
+/**
+ * Settings pages. The Settings links are in the side menu (it switches to them while you're
+ * here); on phones they're also a row of tabs at the top, so the content is right below.
+ */
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
     const page = usePage<{ auth: { user: { is_admin?: boolean } | null } }>();
     const isAdmin = page.props.auth.user?.is_admin === true;
-    const groups = navGroups.filter((g) => !g.adminOnly || isAdmin);
+    const items = settingsNavGroups(isAdmin).flatMap((g) => g.items);
     // Admin pages (lists of users and phones) need more room than a settings form.
     const wide = page.url.startsWith('/admin');
+
+    // Keep the current tab in view in the phone tab row.
+    const tabs = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        tabs.current
+            ?.querySelector<HTMLElement>('[aria-current="page"]')
+            ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }, [page.url]);
 
     return (
         <div className="px-4 py-6">
@@ -94,61 +46,43 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                 </Button>
             </div>
 
-            <div className="flex flex-col lg:flex-row lg:space-x-12">
-                <aside className="w-full max-w-xl lg:w-48">
-                    <nav className="flex flex-col gap-5" aria-label="Settings">
-                        {groups.map((group) => (
-                            <div key={group.title} className="space-y-1">
-                                <p className="px-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                                    {group.title}
-                                </p>
-                                {group.items.map((item) => (
-                                    <Button
-                                        key={toUrl(item.href)}
-                                        size="sm"
-                                        variant="ghost"
-                                        asChild
-                                        className={cn(
-                                            'h-10 w-full justify-start lg:h-8',
-                                            {
-                                                'bg-muted':
-                                                    isCurrentOrParentUrl(
-                                                        item.href,
-                                                    ),
-                                            },
-                                        )}
-                                    >
-                                        <Link href={item.href}>
-                                            {item.icon && (
-                                                <item.icon className="h-4 w-4" />
-                                            )}
-                                            {item.title}
-                                        </Link>
-                                    </Button>
-                                ))}
-                            </div>
-                        ))}
-                    </nav>
-                </aside>
+            <nav
+                ref={tabs}
+                aria-label="Settings"
+                className="-mx-4 -mt-4 mb-6 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 pb-2 md:hidden"
+            >
+                {items.map((item) => {
+                    const active = isCurrentOrParentUrl(item.href);
 
-                <Separator className="my-6 lg:hidden" />
+                    return (
+                        <Link
+                            key={toUrl(item.href)}
+                            href={item.href}
+                            prefetch
+                            aria-current={active ? 'page' : undefined}
+                            className={cn(
+                                'flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition-colors',
+                                active
+                                    ? 'border-primary bg-primary text-primary-foreground'
+                                    : 'bg-background text-muted-foreground hover:text-foreground',
+                            )}
+                        >
+                            {item.icon && <item.icon className="size-4" />}
+                            {item.title}
+                        </Link>
+                    );
+                })}
+            </nav>
 
-                <div
-                    className={cn(
-                        'flex-1',
-                        wide ? 'min-w-0 md:max-w-4xl' : 'md:max-w-2xl',
-                    )}
-                >
-                    <section
-                        className={cn(
-                            'space-y-12',
-                            wide ? 'max-w-3xl' : 'max-w-xl',
-                        )}
-                    >
-                        {children}
-                    </section>
-                </div>
-            </div>
+            <section
+                key={page.url.split(/[?#]/)[0]}
+                className={cn(
+                    'page-enter space-y-12',
+                    wide ? 'max-w-3xl' : 'max-w-xl',
+                )}
+            >
+                {children}
+            </section>
         </div>
     );
 }

@@ -23,20 +23,6 @@ void createInertiaApp({
         }
     },
     strictMode: true,
-    defaults: {
-        // Smooth page changes: animate when moving to another page, not for background
-        // refreshes (polling, partial reloads) or form submits.
-        visitOptions: (href, options) => {
-            const isNavigation =
-                (options.method ?? 'get') === 'get' &&
-                !(options.only && options.only.length) &&
-                !options.preserveState;
-
-            return isNavigation
-                ? { ...options, viewTransition: true }
-                : options;
-        },
-    },
     withApp(app) {
         return (
             <TooltipProvider delayDuration={0}>

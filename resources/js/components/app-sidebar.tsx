@@ -1,5 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+    ArrowLeft,
     Bell,
     Boxes,
     CalendarClock,
@@ -16,6 +17,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
+import { isSettingsUrl, settingsNavGroups } from '@/components/settings-nav';
 import { NavUser } from '@/components/nav-user';
 import {
     Sidebar,
@@ -39,11 +41,15 @@ const setupNav: NavItem[] = [
 ];
 
 export function AppSidebar() {
-    const { unreadAlerts, overdueRentals, failedCharges } = usePage<{
+    const page = usePage<{
         unreadAlerts: number;
         overdueRentals: number;
         failedCharges: number;
-    }>().props;
+        auth: { user: { is_admin?: boolean } | null };
+    }>();
+    const { unreadAlerts, overdueRentals, failedCharges, auth } = page.props;
+    // In Settings the side menu shows the Settings links instead.
+    const inSettings = isSettingsUrl(page.url);
     // Settings (with Users, Push and App installs for admins) is in the account menu at the bottom.
     const setupLinks: NavItem[] = setupNav;
 
@@ -140,49 +146,116 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent onClickCapture={closeOnLinkTap}>
-                <NavMain items={inventoryNav} />
-
-                <SidebarGroup className="px-2 py-0">
-                    <SidebarMenu>
-                        <SidebarMenuItem>
-                            <SidebarMenuButton
-                                asChild
-                                isActive={isCurrentOrParentUrl('/alerts')}
-                                tooltip={{ children: 'Alerts' }}
-                            >
-                                <Link href="/alerts" prefetch>
-                                    <Bell />
-                                    <span>Alerts</span>
-                                </Link>
-                            </SidebarMenuButton>
-                            {unreadAlerts > 0 && (
-                                <SidebarMenuBadge className="bg-red-500 text-white">
-                                    {unreadAlerts}
-                                </SidebarMenuBadge>
-                            )}
-                        </SidebarMenuItem>
-                    </SidebarMenu>
-                </SidebarGroup>
-
-                <SidebarGroup className="px-2 py-0">
-                    <SidebarGroupLabel>Setup</SidebarGroupLabel>
-                    <SidebarMenu>
-                        {setupLinks.map((item) => (
-                            <SidebarMenuItem key={item.title}>
-                                <SidebarMenuButton
-                                    asChild
-                                    isActive={isCurrentOrParentUrl(item.href)}
-                                    tooltip={{ children: item.title }}
+                {inSettings ? (
+                    <>
+                        <SidebarGroup className="px-2 py-0">
+                            <SidebarMenu>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton
+                                        asChild
+                                        tooltip={{
+                                            children: 'Back to the app',
+                                        }}
+                                    >
+                                        <Link href="/dashboard" prefetch>
+                                            <ArrowLeft />
+                                            <span>Back to the app</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            </SidebarMenu>
+                        </SidebarGroup>
+                        {settingsNavGroups(auth.user?.is_admin === true).map(
+                            (group) => (
+                                <SidebarGroup
+                                    key={group.title}
+                                    className="px-2 py-0"
                                 >
-                                    <Link href={item.href} prefetch>
-                                        {item.icon && <item.icon />}
-                                        <span>{item.title}</span>
-                                    </Link>
-                                </SidebarMenuButton>
-                            </SidebarMenuItem>
-                        ))}
-                    </SidebarMenu>
-                </SidebarGroup>
+                                    <SidebarGroupLabel>
+                                        {group.title}
+                                    </SidebarGroupLabel>
+                                    <SidebarMenu>
+                                        {group.items.map((item) => (
+                                            <SidebarMenuItem key={item.title}>
+                                                <SidebarMenuButton
+                                                    asChild
+                                                    isActive={isCurrentOrParentUrl(
+                                                        item.href,
+                                                    )}
+                                                    tooltip={{
+                                                        children: item.title,
+                                                    }}
+                                                >
+                                                    <Link
+                                                        href={item.href}
+                                                        prefetch
+                                                    >
+                                                        {item.icon && (
+                                                            <item.icon />
+                                                        )}
+                                                        <span>
+                                                            {item.title}
+                                                        </span>
+                                                    </Link>
+                                                </SidebarMenuButton>
+                                            </SidebarMenuItem>
+                                        ))}
+                                    </SidebarMenu>
+                                </SidebarGroup>
+                            ),
+                        )}
+                    </>
+                ) : (
+                    <>
+                        <NavMain items={inventoryNav} />
+
+                        <SidebarGroup className="px-2 py-0">
+                            <SidebarMenu>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentOrParentUrl(
+                                            '/alerts',
+                                        )}
+                                        tooltip={{ children: 'Alerts' }}
+                                    >
+                                        <Link href="/alerts" prefetch>
+                                            <Bell />
+                                            <span>Alerts</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                    {unreadAlerts > 0 && (
+                                        <SidebarMenuBadge className="bg-red-500 text-white">
+                                            {unreadAlerts}
+                                        </SidebarMenuBadge>
+                                    )}
+                                </SidebarMenuItem>
+                            </SidebarMenu>
+                        </SidebarGroup>
+
+                        <SidebarGroup className="px-2 py-0">
+                            <SidebarGroupLabel>Setup</SidebarGroupLabel>
+                            <SidebarMenu>
+                                {setupLinks.map((item) => (
+                                    <SidebarMenuItem key={item.title}>
+                                        <SidebarMenuButton
+                                            asChild
+                                            isActive={isCurrentOrParentUrl(
+                                                item.href,
+                                            )}
+                                            tooltip={{ children: item.title }}
+                                        >
+                                            <Link href={item.href} prefetch>
+                                                {item.icon && <item.icon />}
+                                                <span>{item.title}</span>
+                                            </Link>
+                                        </SidebarMenuButton>
+                                    </SidebarMenuItem>
+                                ))}
+                            </SidebarMenu>
+                        </SidebarGroup>
+                    </>
+                )}
             </SidebarContent>
 
             <SidebarFooter onClickCapture={closeOnLinkTap}>
