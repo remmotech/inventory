@@ -16,6 +16,7 @@ Laravel 13 · React 19 · Inertia · MySQL · Tailwind / shadcn UI.
 - **Rentals** — record what's out, who has it and the date it must be back. You get an alert 2 days before (configurable), and once it's late an alert **every day until you tap _Mark returned_**. While anything is late, a red count stays on **Rentals** in the menu and the late rentals sit at the top of the dashboard. Renting out sets the item to _Rented_; returning it sets it back to _Available_. You can't rent out more units than are on the shelf.
 
 - **SmartTag sync (SmartThings)** — on **Trackers**, tap **Connect SmartThings** and paste a token from [account.smartthings.com/tokens](https://account.smartthings.com/tokens) (tick _Devices → See all devices_, and _Locations → See all locations_ to show your home's name). Every SmartTag on the account gets the battery level it last reported and when a phone last saw it; tags you don't have yet are added. The token is stored encrypted until it expires (24 hours for new tokens — you confirm the time when pasting), and while it's valid the app re-syncs every hour and **Sync now** works without pasting again. A banner shows the connection, home name, how many trackers are linked and when the token expires.
+    - **Stay connected (sign in with SmartThings):** instead of pasting a 24-hour token, tap **Sign in with SmartThings** once. The server then renews access by itself and keeps syncing every hour. Free one-time setup — see “SmartThings sign-in” under server setup.
     - **Battery status** says where it comes from: **Synced** (the tag reported it recently), **Predicted** (counting down from an older tag reading — readings are kept, so this keeps working after the token expires) or **Estimate** (from the opened date only). SmartThings is the source of truth: a recent tag reading always beats the opened date you enter (e.g. if the tag says Low, it stays Low even if you enter today as the opened date, until the tag reports again). With an opened date before the reading, the prediction measures how fast that tag actually uses battery. Tags report a level (High/Medium/Low/Very low), not a percentage. Coin cells drop fast at the end, so once a tag says **Low** the app expects about 30 days left and shows it as due soon, and **Very low** about 7 days, shown as replace now (`INVENTORY_TRACKER_DAYS_LEFT_LOW` / `_VERY_LOW`). Galaxy SmartTags default to Samsung's 500-day battery life; pick 700 days on the tracker if it's in Power Saving Mode (SmartThings doesn't report the mode).
     - **Where it is**: on an item in inventory, on an item that's out on rental, or a spare.
     - **Archive** a tracker to hide it from the list, dashboard and alerts; **Restore** brings it back.
@@ -273,6 +274,35 @@ INVENTORY_ALERTS_MAIL=true
 then `sudo bash deploy/artisan.sh optimize`. Each user chooses which alert emails they get in
 **Settings → Notifications** (none by default) and can send themselves a test email there.
 "Forgot password" on the login page uses the same settings.
+
+### SmartThings sign-in (stays connected)
+
+Free. Pasted SmartThings tokens only last 24 hours; with this, you sign in once and the
+server renews access itself (the hourly sync keeps it alive; SmartThings ends a sign-in
+only if it goes unused for about 29 days, or if you remove it in SmartThings).
+
+1. On your PC (needs Node.js): `npm install -g @smartthings/cli`
+2. Run `smartthings apps:create`. It opens a browser to log in with your Samsung account
+   the first time. Answer:
+    - type: **OAuth-In App**
+    - name: e.g. `Remmo Inventory`, any description, no icon, **no target URL**
+    - scopes: **r:devices:\*** and **r:locations:\***
+    - redirect URI: `https://inventory.shiyaswebsite.com/trackers/smartthings/callback`
+3. It prints an **OAuth Client Id** and **Client Secret** (the secret is shown only once).
+   Put them in the server's `.env`, then `sudo bash deploy/artisan.sh optimize`:
+
+    ```
+    SMARTTHINGS_CLIENT_ID=...
+    SMARTTHINGS_CLIENT_SECRET=...
+    ```
+
+4. On a computer, open **Trackers → Sign in with SmartThings**, log in with the Samsung
+   account that has the tags shared with it, and tap **Allow**. (Do this in a computer
+   browser, not inside the Android app.)
+
+The tokens are stored encrypted and only sent to api.smartthings.com. **Disconnect** on the
+Trackers page forgets them. Clearing the app's cache (`php artisan cache:clear`) also forgets
+them, so you'd sign in again.
 
 ### Connecting Autotask
 

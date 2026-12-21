@@ -37,6 +37,13 @@ return [
 
     // Barcode lookups. Works without a key (free plan, 100 lookups a day).
     // With a paid key, set UPCITEMDB_KEY in .env.
+    // SmartThings sign-in (OAuth) so the connection renews itself instead of pasting a
+    // 24-hour token. From a free OAuth-In app made with the SmartThings CLI (see README).
+    'smartthings' => [
+        'client_id' => env('SMARTTHINGS_CLIENT_ID'),
+        'client_secret' => env('SMARTTHINGS_CLIENT_SECRET'),
+    ],
+
     'upcitemdb' => [
         'key' => env('UPCITEMDB_KEY'),
         'key_type' => env('UPCITEMDB_KEY_TYPE', '3scale'),

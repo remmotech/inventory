@@ -293,6 +293,10 @@ export type Sale = {
 
 export type SmartThingsStatus = {
     connected: boolean;
+    /** oauth = signed in with SmartThings (renews itself); token = pasted 24-hour token. */
+    mode: 'oauth' | 'token' | null;
+    /** The server has the SmartThings sign-in set up (client ID and secret). */
+    oauth_available: boolean;
     expires_at: string | null;
     last_sync: string | null;
     homes: string[];

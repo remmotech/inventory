@@ -11,7 +11,9 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirect;
 use Inertia\Response;
 use RuntimeException;
 
@@ -100,11 +102,68 @@ class TrackerController extends Controller
         return to_route('trackers.index');
     }
 
+    /** "Sign in with SmartThings": off to SmartThings to log in and tap Allow. */
+    public function connectSmartThings(Request $request): SymfonyRedirect
+    {
+        abort_unless(Connection::oauthConfigured(), 404);
+
+        $state = Str::random(40);
+        $request->session()->put('smartthings_oauth_state', $state);
+
+        return redirect()->away(Connection::AUTHORIZE_URL.'?'.http_build_query([
+            'client_id' => config('services.smartthings.client_id'),
+            'response_type' => 'code',
+            'scope' => Connection::SCOPES,
+            'redirect_uri' => route('trackers.smartthings.callback'),
+            'state' => $state,
+        ], '', '&', PHP_QUERY_RFC3986));
+    }
+
+    /** SmartThings sends you back here after Allow (or Deny). */
+    public function smartThingsCallback(Request $request, Connection $connection, TrackerSync $sync): RedirectResponse
+    {
+        $expected = $request->session()->pull('smartthings_oauth_state');
+
+        if (! $expected || ! hash_equals($expected, (string) $request->query('state'))) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => 'That SmartThings sign-in link is old or wasn’t started here. Try again.']);
+
+            return to_route('trackers.index');
+        }
+
+        if ($request->filled('error') || ! $request->filled('code')) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => $request->query('error') === 'access_denied'
+                ? 'SmartThings wasn’t connected (you chose not to allow it).'
+                : 'SmartThings didn’t finish the sign-in. Try again.']);
+
+            return to_route('trackers.index');
+        }
+
+        try {
+            $connection->connectWithCode((string) $request->query('code'), route('trackers.smartthings.callback'));
+        } catch (RuntimeException $e) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => $e->getMessage()]);
+
+            return to_route('trackers.index');
+        }
+
+        try {
+            $token = $connection->token();
+            $r = $token ? $sync->run($token) : null;
+            $message = $r === null ? 'SmartThings connected.' : "SmartThings connected and synced {$r['total']} ".str('tag')->plural($r['total']).'. It stays connected and syncs every hour.';
+        } catch (RuntimeException $e) {
+            $message = 'SmartThings connected, but the first sync failed: '.$e->getMessage();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
+
+        return to_route('trackers.index');
+    }
+
     /** Forget the stored token now (the synced data stays). */
     public function disconnectSmartThings(Connection $connection): RedirectResponse
     {
         $connection->forget();
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'SmartThings token removed. Synced readings are kept.']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'SmartThings disconnected. Synced readings are kept.']);
 
         return back();
     }

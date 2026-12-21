@@ -7,6 +7,7 @@ import {
     EyeOff,
     KeyRound,
     Loader2,
+    LogIn,
     Package,
     RefreshCw,
     TrendingDown,
@@ -366,6 +367,21 @@ export function SmartThingsSyncDialog({
 }
 
 /** Banner on the Trackers page: linked or not, which home, how many tags, when the token expires. */
+/** Full page visit (not Inertia): the sign-in happens on SmartThings' own site. */
+function SignInWithSmartThings({
+    label = 'Sign in with SmartThings',
+}: {
+    label?: string;
+}) {
+    return (
+        <Button size="sm" asChild>
+            <a href="/trackers/smartthings/connect">
+                <LogIn /> {label}
+            </a>
+        </Button>
+    );
+}
+
 export function SmartThingsStatusBar({
     status,
 }: {
@@ -390,12 +406,18 @@ export function SmartThingsStatusBar({
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3 text-sm">
                 <CloudOff className="size-5 text-muted-foreground" />
                 <p className="min-w-0 flex-1 text-muted-foreground">
-                    SmartThings not connected. Paste a token to pull your
-                    SmartTags’ battery and last-seen times.
+                    {status.oauth_available
+                        ? 'SmartThings not connected. Sign in once to pull your SmartTags’ battery and last-seen times; it stays connected.'
+                        : 'SmartThings not connected. Paste a token to pull your SmartTags’ battery and last-seen times.'}
                 </p>
+                {status.oauth_available && <SignInWithSmartThings />}
                 <SmartThingsSyncDialog
                     status={status}
-                    label="Connect SmartThings"
+                    label={
+                        status.oauth_available
+                            ? 'Paste a token instead'
+                            : 'Connect SmartThings'
+                    }
                 />
             </div>
         );
@@ -418,7 +440,9 @@ export function SmartThingsStatusBar({
                 <p className="font-medium">
                     {status.connected
                         ? 'SmartThings connected'
-                        : 'SmartThings token expired'}
+                        : status.mode === null && status.last_error
+                          ? 'SmartThings disconnected'
+                          : 'SmartThings token expired'}
                     {home && (
                         <span className="font-normal text-muted-foreground">
                             {' '}
@@ -438,9 +462,11 @@ export function SmartThingsStatusBar({
                             : 'text-amber-800 dark:text-amber-200'
                     }
                 >
-                    {status.connected
-                        ? `Token expires ${dateTime(status.expires_at)} (${timeUntil(status.expires_at)}) · re-syncs hourly until then`
-                        : `Showing data from the last sync. Paste a new token to update.${status.last_error ? ` (${status.last_error})` : ''}`}
+                    {status.mode === 'oauth'
+                        ? `Signed in with SmartThings · renews itself · syncs every hour${status.last_error ? ` (${status.last_error})` : ''}`
+                        : status.connected
+                          ? `Token expires ${dateTime(status.expires_at)} (${timeUntil(status.expires_at)}) · re-syncs hourly until then`
+                          : `Showing data from the last sync. ${status.oauth_available ? 'Sign in again' : 'Paste a new token'} to update.${status.last_error ? ` (${status.last_error})` : ''}`}
                 </p>
             </div>
             <div className="flex gap-2">
@@ -460,7 +486,7 @@ export function SmartThingsStatusBar({
                             aria-label="Disconnect SmartThings"
                             onClick={() =>
                                 confirm(
-                                    'Remove the stored SmartThings token? Synced readings are kept.',
+                                    'Disconnect SmartThings? Synced readings are kept.',
                                 ) &&
                                 router.delete('/trackers/smartthings', {
                                     preserveScroll: true,
@@ -471,10 +497,22 @@ export function SmartThingsStatusBar({
                         </Button>
                     </>
                 )}
+                {status.connected &&
+                    status.mode === 'token' &&
+                    status.oauth_available && (
+                        <SignInWithSmartThings label="Stay connected" />
+                    )}
+                {!status.connected && status.oauth_available && (
+                    <SignInWithSmartThings label="Sign in again" />
+                )}
                 {!status.connected && (
                     <SmartThingsSyncDialog
                         status={status}
-                        label="Paste new token"
+                        label={
+                            status.oauth_available
+                                ? 'Paste a token'
+                                : 'Paste new token'
+                        }
                     />
                 )}
             </div>

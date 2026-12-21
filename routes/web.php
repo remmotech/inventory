@@ -92,6 +92,8 @@ Route::middleware(['auth'])->group(function () {
 
     Route::post('trackers/smartthings/sync', [TrackerController::class, 'syncSmartThings'])->middleware('throttle:10,1')->name('trackers.smartthings');
     Route::delete('trackers/smartthings', [TrackerController::class, 'disconnectSmartThings'])->name('trackers.smartthings.disconnect');
+    Route::get('trackers/smartthings/connect', [TrackerController::class, 'connectSmartThings'])->name('trackers.smartthings.connect');
+    Route::get('trackers/smartthings/callback', [TrackerController::class, 'smartThingsCallback'])->middleware('throttle:20,1')->name('trackers.smartthings.callback');
     Route::post('trackers/{tracker}/archive', [TrackerController::class, 'archive'])->name('trackers.archive');
     Route::post('trackers/{tracker}/restore', [TrackerController::class, 'restore'])->name('trackers.restore');
     Route::resource('trackers', TrackerController::class);
