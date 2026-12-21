@@ -29,7 +29,8 @@ const config: CapacitorConfig = {
               url: serverUrl,
               cleartext: serverUrl.startsWith('http://'),
               allowNavigation: host ? [host] : [],
-              errorPath: 'offline.html',
+              // No errorPath: the app's own ShellWebViewClient shows offline.html, with the
+              // reason, and only for real failures (not a 404 page).
           }
         : undefined,
     android: {

@@ -8,9 +8,6 @@ import android.webkit.WebView;
 
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
-import com.getcapacitor.WebViewListener;
-
-import java.util.List;
 
 /**
  * When the website doesn't load, show the app's own friendly page (offline.html, built into
@@ -77,9 +74,11 @@ public class ShellWebViewClient extends BridgeWebViewClient {
         return super.shouldOverrideUrlLoading(view, request);
     }
 
+    // Capacitor's own error page is switched off (no errorPath in capacitor.config.ts), so
+    // super only tells its listeners; the friendly page is ours.
     @Override
     public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-        notifyListenersError(view);
+        super.onReceivedError(view, request, error);
 
         if (request.isForMainFrame()) {
             showProblem(view, "offline", error != null ? error.getErrorCode() : 0, request.getUrl().toString());
@@ -88,27 +87,13 @@ public class ShellWebViewClient extends BridgeWebViewClient {
 
     @Override
     public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
-        List<WebViewListener> listeners = bridge.getWebViewListeners();
-        if (listeners != null) {
-            for (WebViewListener l : listeners) {
-                l.onReceivedHttpError(view);
-            }
-        }
+        super.onReceivedHttpError(view, request, errorResponse);
 
         int status = errorResponse != null ? errorResponse.getStatusCode() : 0;
 
         // Only real server failures; a 404 or 403 page from the server is fine to show.
         if (request.isForMainFrame() && status >= 500) {
             showProblem(view, "server", status, request.getUrl().toString());
-        }
-    }
-
-    private void notifyListenersError(WebView view) {
-        List<WebViewListener> listeners = bridge.getWebViewListeners();
-        if (listeners != null) {
-            for (WebViewListener l : listeners) {
-                l.onReceivedError(view);
-            }
         }
     }
 }
