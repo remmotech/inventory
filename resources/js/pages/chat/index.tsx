@@ -19,6 +19,8 @@ import { ChatAvatar, Conversation } from '@/components/chat/conversation';
 import type { OpenChat } from '@/components/chat/conversation';
 import { openChat, useChatEvents, useOnline } from '@/lib/chat-live';
 import type { ChatEvent } from '@/lib/chat-live';
+import { decrypt } from '@/lib/e2e';
+import type { Cipher } from '@/lib/e2e';
 import { echoConnected } from '@/lib/echo';
 import { cn } from '@/lib/utils';
 import { lastSeen } from '@/lib/when';
@@ -35,6 +37,9 @@ type Summary = {
     last: {
         body: string;
         user_name: string;
+        user_id?: number | null;
+        /** End-to-end: the preview is read on this device. */
+        cipher?: Cipher | null;
         mine: boolean;
         at: string | null;
     } | null;
@@ -90,6 +95,40 @@ export default function ChatPage({
     open,
 }: Props) {
     const [list, setList] = useState<Summary[]>(conversations);
+    // Previews of end-to-end messages, read on this device (secure chats: never).
+    const [previews, setPreviews] = useState<Record<string, string>>({});
+
+    useEffect(() => {
+        let cancelled = false;
+
+        void (async () => {
+            for (const c of list) {
+                const key = `${c.id}:${c.last?.at ?? ''}`;
+
+                if (
+                    !c.last?.cipher ||
+                    c.type === 'secure' ||
+                    previews[key] !== undefined
+                ) {
+                    continue;
+                }
+
+                const text = await decrypt(
+                    c.id,
+                    c.last.user_id ?? null,
+                    c.last.cipher,
+                ).catch(() => '🔒 Message');
+
+                if (!cancelled) {
+                    setPreviews((p) => ({ ...p, [key]: text }));
+                }
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [list, previews]);
     const [picking, setPicking] = useState(false);
     const online = useOnline();
 
@@ -117,9 +156,9 @@ export default function ChatPage({
                             ? {
                                   ...c,
                                   last: {
-                                      body: m.cipher
-                                          ? '🔒 Encrypted message'
-                                          : m.body,
+                                      body: m.cipher ? '🔒 Message' : m.body,
+                                      cipher: m.cipher,
+                                      user_id: m.user_id,
                                       user_name: m.user_name,
                                       mine: m.user_id === me.id,
                                       at: m.at,
@@ -226,7 +265,17 @@ export default function ChatPage({
                                             <div className="flex items-center justify-between gap-2">
                                                 <p className="truncate text-xs text-muted-foreground">
                                                     {c.last
-                                                        ? `${c.last.mine ? 'You' : c.type === 'team' ? c.last.user_name : ''}${c.last.mine || c.type === 'team' ? ': ' : ''}${c.last.body}`
+                                                        ? `${c.last.mine ? 'You' : c.type === 'team' ? c.last.user_name : ''}${c.last.mine || c.type === 'team' ? ': ' : ''}${
+                                                              c.last.cipher
+                                                                  ? c.type ===
+                                                                    'secure'
+                                                                      ? '🔒 Encrypted message'
+                                                                      : (previews[
+                                                                            `${c.id}:${c.last.at ?? ''}`
+                                                                        ] ??
+                                                                        '🔒 Message')
+                                                                  : c.last.body
+                                                          }`
                                                         : c.type === 'team'
                                                           ? `Everyone · ${c.members} people`
                                                           : c.type === 'secure'

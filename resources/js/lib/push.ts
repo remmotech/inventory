@@ -55,6 +55,11 @@ export async function startPush(): Promise<void> {
     await PushNotifications.addListener(
         'pushNotificationReceived',
         (notification) => {
+            // An end-to-end chat message: the open app already shows its own note.
+            if (notification.data?.type === 'e2e-chat') {
+                return;
+            }
+
             const path = safePath(notification.data?.url);
 
             toast(notification.title ?? 'Notification', {
@@ -81,6 +86,9 @@ export async function startPush(): Promise<void> {
                 },
                 body: JSON.stringify({ token: value, name: deviceName() }),
             });
+            // End-to-end chats: this phone's notification key, so it can show the text.
+            const { registerPushKey } = await import('@/lib/e2e');
+            await registerPushKey(value);
         } catch {
             // Offline: it registers again next time the app opens.
         }

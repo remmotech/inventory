@@ -89,6 +89,41 @@ class Firebase
         throw new RuntimeException('Firebase refused the notification ('.$res->status().'): '.($res->json('error.message') ?? 'no details'));
     }
 
+    /**
+     * Send data only (no notification shown by Android itself): the app decides what to show.
+     * Used for end-to-end encrypted chat messages, which only the phone can read.
+     *
+     * @param  array<string, string>  $data
+     * @return bool false when the token is no longer valid
+     */
+    public function sendData(string $token, array $data): bool
+    {
+        $creds = $this->credentials() ?? throw new RuntimeException('Push is not set up: the Firebase key file is missing.');
+
+        $res = Http::withToken($this->accessToken($creds))
+            ->acceptJson()
+            ->timeout(10)
+            ->post("https://fcm.googleapis.com/v1/projects/{$creds['project_id']}/messages:send", [
+                'message' => [
+                    'token' => $token,
+                    'data' => $data,
+                    'android' => ['priority' => 'high'],
+                ],
+            ]);
+
+        if ($res->successful()) {
+            return true;
+        }
+
+        $codes = collect($res->json('error.details') ?? [])->pluck('errorCode')->filter()->all();
+
+        if ($res->status() === 404 || in_array('UNREGISTERED', $codes, true)) {
+            return false;
+        }
+
+        throw new RuntimeException('Firebase refused the message ('.$res->status().'): '.($res->json('error.message') ?? 'no details'));
+    }
+
     /** Short-lived Google access token, made from the service-account key and cached ~50 minutes. */
     private function accessToken(array $creds): string
     {

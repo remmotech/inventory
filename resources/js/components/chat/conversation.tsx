@@ -6,6 +6,7 @@ import {
     CheckCheck,
     Copy,
     CornerUpLeft,
+    History,
     Loader2,
     Lock,
     MoreHorizontal,
@@ -43,13 +44,13 @@ import {
 } from '@/lib/chat-live';
 import type { ChatEvent, ChatMessage } from '@/lib/chat-live';
 import {
-    NoKeysError,
     chatKeys,
     decrypt,
     e2eSupported,
     encryptFor,
     registerDevice,
     securityCode,
+    shareMissingKeys,
 } from '@/lib/e2e';
 import { echo, echoConnected } from '@/lib/echo';
 import { cn } from '@/lib/utils';
@@ -67,6 +68,8 @@ export type OpenChat = {
     reads: Record<string, number>;
     my_last_read: number;
     people: { id: number; name: string }[];
+    /** Joined later, can't see earlier messages yet (any member can share them). */
+    without_history?: number[];
 };
 
 /** A message on screen: sent, or still on its way (or failed: tap to retry). */
@@ -264,6 +267,10 @@ export function Conversation({
     const [menuFor, setMenuFor] = useState<number | null>(null);
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [codeOpen, setCodeOpen] = useState(false);
+    const [membersOpen, setMembersOpen] = useState(false);
+    const [withoutHistory, setWithoutHistory] = useState<number[]>(
+        open.without_history ?? [],
+    );
     const [code, setCode] = useState<string | null>(null);
     // Secure chats: the readable text, worked out on this device.
     const [plain, setPlain] = useState<Record<string, string>>({});
@@ -293,10 +300,6 @@ export function Conversation({
         )?.id ?? null,
     );
     const online = useOnline();
-    const memberIds = useMemo(
-        () => open.people.map((p) => p.id),
-        [open.people],
-    );
     const names = useMemo(
         () => Object.fromEntries(open.people.map((p) => [p.id, p.name])),
         [open.people],
@@ -323,14 +326,15 @@ export function Conversation({
 
     // Secure chats: this device's key is known to the server before anything is sent.
     useEffect(() => {
-        if (secure) {
+        {
+            // Every chat is end-to-end encrypted: this device's key must be known first.
             void registerDevice().catch(() => undefined);
         }
     }, [secure]);
 
     // Read secure messages on this device.
     useEffect(() => {
-        if (!secure || !e2eSupported()) {
+        if (!e2eSupported()) {
             return;
         }
 
@@ -652,23 +656,19 @@ export function Conversation({
         }
     };
 
-    /** The payload for a message's text: encrypted on this device in secure chats. */
-    const contentFor = async (body: string) => {
-        if (!secure) {
-            return { body };
-        }
-
-        return { cipher: await encryptFor(open.id, memberIds, body) };
-    };
+    /**
+     * The payload for a message's text: encrypted on this device (every chat). Chats that can
+     * show in notifications are also locked for the members' notification keys.
+     */
+    const contentFor = async (body: string) => ({
+        cipher: await encryptFor(open.id, body, {
+            myUserId: me.id,
+            notifications: !secure && open.type !== 'notes',
+        }),
+    });
 
     const explain = (e: unknown) => {
-        if (e instanceof NoKeysError) {
-            toast.error(
-                `${open.other?.name ?? 'They'} hasn’t opened a secure chat on any device yet, so it can’t be encrypted for them. Ask them to open Chat once.`,
-            );
-        } else {
-            toast.error(e instanceof Error ? e.message : 'Not sent.');
-        }
+        toast.error(e instanceof Error ? e.message : 'Not sent.');
     };
 
     const deliver = async (
@@ -688,17 +688,11 @@ export function Conversation({
                 },
             );
 
-            if (secure) {
-                // Already known here: no need to decrypt our own message.
-                setPlain((p) => ({ ...p, [`id:${r.message.id}`]: body }));
-            }
+            // Already known here: no need to decrypt our own message.
+            setPlain((p) => ({ ...p, [`id:${r.message.id}`]: body }));
 
             add([r.message]);
-        } catch (e) {
-            if (e instanceof NoKeysError) {
-                explain(e);
-            }
-
+        } catch {
             setMessages((prev) =>
                 prev.map((m) =>
                     m.client_id === clientId ? { ...m, state: 'failed' } : m,
@@ -735,7 +729,7 @@ export function Conversation({
                 user_id: me.id,
                 user_name: me.name,
                 kind: 'text',
-                body: secure ? '' : body,
+                body: '',
                 cipher: null,
                 client_id: clientId,
                 reply_to_id: replyId,
@@ -777,10 +771,7 @@ export function Conversation({
             );
             replace(r.message);
 
-            if (secure) {
-                setPlain((p) => ({ ...p, [`id:${m.id}`]: body }));
-            }
-
+            setPlain((p) => ({ ...p, [`id:${m.id}`]: body }));
             setEditing(null);
             setText('');
         } catch (e) {
@@ -950,6 +941,26 @@ export function Conversation({
                                     : 'Not seen yet'}
                     </p>
                 </div>
+                {open.type === 'team' && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Members"
+                        onClick={() => setMembersOpen(true)}
+                    >
+                        <Users />
+                    </Button>
+                )}
+                {open.type === 'direct' && (
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Security code"
+                        onClick={() => void showCode()}
+                    >
+                        <ShieldCheck />
+                    </Button>
+                )}
                 {secure && (
                     <>
                         <DropdownMenu>
@@ -1059,7 +1070,7 @@ export function Conversation({
                             5 * 60_000;
                     const body = textOf(m);
 
-                    if (m.kind === 'timer') {
+                    if (m.kind !== 'text') {
                         return (
                             <div key={m.id} id={`msg-${m.id}`}>
                                 {newDay && (
@@ -1068,7 +1079,12 @@ export function Conversation({
                                     </p>
                                 )}
                                 <p className="my-2 flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-                                    <Timer className="size-3.5" /> {m.body}
+                                    {m.kind === 'timer' ? (
+                                        <Timer className="size-3.5" />
+                                    ) : (
+                                        <History className="size-3.5" />
+                                    )}{' '}
+                                    {m.body}
                                 </p>
                             </div>
                         );
@@ -1310,7 +1326,7 @@ export function Conversation({
                                                 <p className="flex items-center gap-1 italic opacity-80">
                                                     <Lock className="size-3.5" />
                                                     {unreadable[m.id]
-                                                        ? 'Sent before this device was set up, so it can’t be read here.'
+                                                        ? 'Not unlocked on this device yet. It arrives once one of your other devices (or theirs) is online.'
                                                         : 'Decrypting…'}
                                                 </p>
                                             ) : (
@@ -1637,6 +1653,65 @@ export function Conversation({
                     {editing ? <Check /> : <SendHorizontal />}
                 </Button>
             </form>
+
+            <Dialog open={membersOpen} onOpenChange={setMembersOpen}>
+                <DialogContent className="max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle>Members</DialogTitle>
+                        <DialogDescription>
+                            Messages are end-to-end encrypted. People who joined
+                            later see messages from then on; share the earlier
+                            ones with them here.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-md border">
+                        {open.people.map((p) => (
+                            <li
+                                key={p.id}
+                                className="flex items-center gap-3 px-3 py-2.5 text-sm"
+                            >
+                                <ChatAvatar
+                                    name={p.name}
+                                    online={online.has(p.id)}
+                                    className="size-8"
+                                />
+                                <span className="min-w-0 flex-1 truncate">
+                                    {p.id === me.id
+                                        ? `${p.name} (you)`
+                                        : p.name}
+                                </span>
+                                {withoutHistory.includes(p.id) && (
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                            void api(
+                                                `/chat/${open.id}/share-history/${p.id}`,
+                                                'POST',
+                                            )
+                                                .then(() => {
+                                                    setWithoutHistory((w) =>
+                                                        w.filter(
+                                                            (x) => x !== p.id,
+                                                        ),
+                                                    );
+                                                    toast.success(
+                                                        `${p.name} will see the earlier messages once one of your devices is online.`,
+                                                    );
+                                                    // Re-lock the history for them right away.
+                                                    void shareMissingKeys();
+                                                })
+                                                .catch(explain)
+                                        }
+                                    >
+                                        <History /> Share history
+                                    </Button>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </DialogContent>
+            </Dialog>
 
             <Dialog open={codeOpen} onOpenChange={setCodeOpen}>
                 <DialogContent className="max-w-sm">

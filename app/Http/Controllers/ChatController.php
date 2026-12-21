@@ -140,36 +140,88 @@ class ChatController extends Controller
         return response()->json(['ttl_seconds' => $this->chat->setTimer($request->user(), $conversation, (int) $data['seconds'])->ttl_seconds]);
     }
 
-    /** This device's public key for secure chats (its private key never leaves it). */
+    /**
+     * A device's public key (its private key never leaves it). kind=device: a phone or
+     * computer's chat key. kind=push: the Android app's notification key, tied to its push token.
+     */
     public function registerKey(Request $request): JsonResponse
     {
         $data = $request->validate([
             'device_id' => ['required', 'uuid'],
             'public_key' => ['required', 'string', 'max:2000'],
             'label' => ['nullable', 'string', 'max:120'],
+            'kind' => ['nullable', Rule::in(['device', 'push'])],
+            'push_token' => ['nullable', 'required_if:kind,push', 'string', 'max:4096'],
         ]);
 
         $key = json_decode($data['public_key'], true);
         abort_unless(is_array($key) && ($key['kty'] ?? null) === 'EC' && ($key['crv'] ?? null) === 'P-256' && ! isset($key['d']), 422, 'Not a public key.');
 
+        $kind = $data['kind'] ?? 'device';
+
+        // One notification key per push token (a reinstall gets a new one).
+        if ($kind === 'push') {
+            ChatDeviceKey::where('push_token', $data['push_token'])->where('device_id', '!=', $data['device_id'])->delete();
+        }
+
         ChatDeviceKey::updateOrCreate(
             ['user_id' => $request->user()->id, 'device_id' => $data['device_id']],
-            ['public_key' => $data['public_key'], 'label' => $data['label'] ?? null, 'last_used_at' => now()],
+            [
+                'public_key' => $data['public_key'],
+                'label' => $data['label'] ?? null,
+                'kind' => $kind,
+                'push_token' => $kind === 'push' ? $data['push_token'] : null,
+                'last_used_at' => now(),
+            ],
         );
 
         return response()->json(['ok' => true]);
     }
 
-    /** The members' device keys, to encrypt a secure message for each of their devices. */
+    /** The members' device keys, to encrypt a message for each of their devices. */
     public function keys(Request $request, Conversation $conversation): JsonResponse
     {
-        abort_unless($this->chat->isMember($request->user(), $conversation) && $conversation->isSecure(), 403);
+        abort_unless($this->chat->isMember($request->user(), $conversation), 403);
 
         return response()->json(['keys' => ChatDeviceKey::whereIn('user_id', $conversation->members()->pluck('users.id'))
             ->where('updated_at', '>', now()->subDays(90))
+            // Secure chats and notes are never shown in notifications.
+            ->when($conversation->isSecure() || $conversation->isNotes(), fn ($q) => $q->where('kind', 'device'))
             ->orderBy('id')
-            ->get(['device_id', 'user_id', 'public_key'])
-            ->map(fn (ChatDeviceKey $k) => ['id' => $k->device_id, 'user_id' => $k->user_id, 'public_key' => $k->public_key])]);
+            ->get(['device_id', 'user_id', 'public_key', 'kind'])
+            ->map(fn (ChatDeviceKey $k) => ['id' => $k->device_id, 'user_id' => $k->user_id, 'public_key' => $k->public_key, 'kind' => $k->kind])]);
+    }
+
+    /** Messages this device can read that another device (or a new member) still needs keys for. */
+    public function rewrapWork(Request $request): JsonResponse
+    {
+        $device = $request->validate(['device_id' => ['required', 'uuid']])['device_id'];
+
+        return response()->json(['work' => $this->chat->rewrapWork($request->user(), $device)]);
+    }
+
+    /** Keys this device re-locked for other devices (the server can't read them). */
+    public function rewrap(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'device_id' => ['required', 'uuid'],
+            'entries' => ['required', 'array', 'max:500'],
+            'entries.*.message_id' => ['required', 'integer'],
+            'entries.*.device_id' => ['required', 'string', 'max:64'],
+            'entries.*.iv' => ['required', 'string', 'max:64'],
+            'entries.*.k' => ['required', 'string', 'max:256'],
+        ]);
+
+        return response()->json(['added' => $this->chat->rewrap($request->user(), $data['device_id'], $data['entries'])]);
+    }
+
+    /** Let a member who joined later see the earlier messages. */
+    public function shareHistory(Request $request, Conversation $conversation, User $user): JsonResponse
+    {
+        abort_unless($this->chat->isMember($request->user(), $conversation), 403);
+        $this->chat->shareHistory($request->user(), $conversation, $user);
+
+        return response()->json(['ok' => true]);
     }
 
     /** Read up to now; sent every so often while the chat is open (then no push for it). */
@@ -223,6 +275,7 @@ class ChatController extends Controller
             ->whereNull('messages.deleted_at')
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
+            ->whereRaw('messages.id >= COALESCE(conversation_user.history_from_id, 0)')
             ->selectRaw('messages.conversation_id, COUNT(*) as n')
             ->groupBy('messages.conversation_id')
             ->pluck('n', 'conversation_id');
@@ -268,10 +321,13 @@ class ChatController extends Controller
             'last' => $last ? [
                 'body' => match (true) {
                     $last->deleted_at !== null => 'Message deleted',
-                    $last->cipher !== null => '🔒 Encrypted message',
+                    $last->cipher !== null => '🔒 Message',
                     default => Str::limit((string) $last->body, 80),
                 },
                 'user_name' => $last->user?->name ?? 'Former member',
+                'user_id' => $last->user_id,
+                // End-to-end: the device reads the preview itself.
+                'cipher' => $last->deleted_at ? null : $last->cipher,
                 'mine' => $last->user_id === $me->id && $last->kind === 'text',
                 'at' => $last->created_at?->toIso8601String(),
             ] : null,
@@ -293,6 +349,9 @@ class ChatController extends Controller
             // Where "New messages" starts for me.
             'my_last_read' => (int) DB::table('conversation_user')->where('conversation_id', $c->id)->where('user_id', $me->id)->value('last_read_message_id'),
             'people' => $c->members->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])->values(),
+            // Joined later and can't see the earlier messages yet (any member can share them).
+            'without_history' => DB::table('conversation_user')->where('conversation_id', $c->id)
+                ->whereNotNull('history_from_id')->pluck('user_id')->values(),
         ];
     }
 

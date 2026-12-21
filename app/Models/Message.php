@@ -63,7 +63,12 @@ class Message extends Model
         $query->where(fn (Builder $q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('message_hidden')
                 ->whereColumn('message_hidden.message_id', 'messages.id')
-                ->where('message_hidden.user_id', $user->id));
+                ->where('message_hidden.user_id', $user->id))
+            // Joined later: from then on, unless a member shared the history.
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('conversation_user')
+                ->whereColumn('conversation_user.conversation_id', 'messages.conversation_id')
+                ->where('conversation_user.user_id', $user->id)
+                ->whereColumn('conversation_user.history_from_id', '>', 'messages.id'));
     }
 
     public function canChange(User $user): bool

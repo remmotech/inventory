@@ -46,7 +46,16 @@ class ChatTest extends TestCase
 
     private function send(User $from, int $conversationId, string $body, ?string $clientId = null)
     {
-        return $this->actingAs($from)->postJson("/chat/{$conversationId}/messages", array_filter(['body' => $body, 'client_id' => $clientId]));
+        return $this->actingAs($from)->postJson("/chat/{$conversationId}/messages", array_filter(['cipher' => self::enc($body), 'client_id' => $clientId]));
+    }
+
+    /** What a device sends (every chat is end-to-end encrypted): stands in for the real thing. */
+    public static function enc(string $text, array $devices = ['dev-a', 'dev-b']): array
+    {
+        return [
+            'v' => 1, 'from' => $devices[0], 'iv' => 'aXY=', 'ct' => base64_encode($text),
+            'keys' => collect($devices)->mapWithKeys(fn ($d) => [$d => ['iv' => 'aXY=', 'k' => 'a2V5']])->all(),
+        ];
     }
 
     private function team(): Conversation
@@ -79,8 +88,10 @@ class ChatTest extends TestCase
         Event::fake([ChatMessageSent::class]);
         $team = $this->team();
 
-        $this->send($this->shiya, $team->id, '  Stocktake at 9  ')->assertCreated()
-            ->assertJsonPath('message.body', 'Stocktake at 9')
+        $this->send($this->shiya, $team->id, 'Stocktake at 9')->assertCreated()
+            // The server only ever has the encrypted form.
+            ->assertJsonPath('message.body', '')
+            ->assertJsonPath('message.cipher.ct', base64_encode('Stocktake at 9'))
             ->assertJsonPath('message.user_name', 'Shiya');
 
         Event::assertDispatched(ChatMessageSent::class, fn (ChatMessageSent $e) => collect($e->broadcastOn())->map->name->sort()->values()->all()
@@ -93,7 +104,7 @@ class ChatTest extends TestCase
         $this->actingAs($this->dovid)->get("/chat/{$team->id}")->assertOk()->assertInertia(fn ($page) => $page
             ->component('chat/index')
             ->where('open.title', 'Team chat')
-            ->where('open.messages.0.body', 'Stocktake at 9')
+            ->where('open.messages.0.cipher.ct', base64_encode('Stocktake at 9'))
             ->where('conversations.0.type', 'team')
             ->where('conversations.0.unread', 1));
 
@@ -139,12 +150,12 @@ class ChatTest extends TestCase
         $ids = collect(range(1, 55))->map(fn ($n) => $this->send($this->shiya, $team->id, "m{$n}")->json('message.id'));
 
         $this->actingAs($this->dovid)->get("/chat/{$team->id}")->assertInertia(fn ($page) => $page
-            ->has('open.messages', 50)->where('open.has_more', true)->where('open.messages.0.body', 'm6'));
+            ->has('open.messages', 50)->where('open.has_more', true)->where('open.messages.0.cipher.ct', base64_encode('m6')));
 
         $this->actingAs($this->dovid)->getJson("/chat/{$team->id}/messages?before={$ids[5]}")
-            ->assertJsonCount(5, 'messages')->assertJsonPath('has_more', false)->assertJsonPath('messages.0.body', 'm1');
+            ->assertJsonCount(5, 'messages')->assertJsonPath('has_more', false)->assertJsonPath('messages.0.cipher.ct', base64_encode('m1'));
         $this->actingAs($this->dovid)->getJson("/chat/{$team->id}/messages?after={$ids[53]}")
-            ->assertJsonCount(1, 'messages')->assertJsonPath('messages.0.body', 'm55');
+            ->assertJsonCount(1, 'messages')->assertJsonPath('messages.0.cipher.ct', base64_encode('m55'));
 
         $this->actingAs($this->dovid)->postJson("/chat/{$team->id}/read")->assertOk();
         Event::assertDispatched(ChatRead::class, fn (ChatRead $e) => $e->userId === $this->dovid->id && $e->lastReadMessageId === $ids[54]);
@@ -162,7 +173,8 @@ class ChatTest extends TestCase
         $this->send($this->shiya, $dm->id, 'Docks are in')->assertCreated();
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'messages:send')
             && $r['message']['notification']['title'] === 'Shiya'
-            && $r['message']['notification']['body'] === 'Docks are in'
+            // No notification key on that phone (older app): no text, just a nudge.
+            && $r['message']['notification']['body'] === 'New message. Open the app to read it.'
             && $r['message']['data']['url'] === "/chat/{$dm->id}");
 
         // Dovid has the chat open: no push.

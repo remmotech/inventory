@@ -38,6 +38,9 @@ class Chat
                 'conversation_id' => $team->id,
                 'user_id' => $id,
                 'last_read_message_id' => $latest,
+                // Messages are end-to-end encrypted: newcomers see them from here on, until a
+                // member shares the history with them (like WhatsApp).
+                'history_from_id' => $latest ? $latest + 1 : null,
                 'created_at' => now(),
                 'updated_at' => now(),
             ])->all());
@@ -276,6 +279,7 @@ class Chat
             ->whereNull('messages.deleted_at')
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
+            ->whereRaw('messages.id >= COALESCE(conversation_user.history_from_id, 0)')
             ->count();
     }
 
@@ -287,25 +291,148 @@ class Chat
      */
     private function content(Conversation $conversation, ?string $body, ?array $cipher): array
     {
-        if ($conversation->isSecure()) {
-            if (! $cipher || ! isset($cipher['ct'], $cipher['iv'], $cipher['keys'], $cipher['from']) || ! is_array($cipher['keys'])) {
-                throw ValidationException::withMessages(['cipher' => 'Secure chat messages must be encrypted on the device.']);
-            }
-
-            if (strlen(json_encode($cipher)) > 64_000) {
-                throw ValidationException::withMessages(['cipher' => 'That message is too long.']);
-            }
-
-            return ['', $cipher];
+        // Every chat is end-to-end encrypted: the server only ever gets the encrypted form.
+        if (! $cipher || ! isset($cipher['ct'], $cipher['iv'], $cipher['keys'], $cipher['from']) || ! is_array($cipher['keys'])) {
+            throw ValidationException::withMessages(['cipher' => 'Messages must be encrypted on the device.']);
         }
 
-        $body = trim((string) $body);
-
-        if ($body === '') {
-            throw ValidationException::withMessages(['body' => 'Type a message.']);
+        foreach ($cipher['keys'] as $device => $entry) {
+            if (! is_string($device) || ! is_array($entry) || ! isset($entry['iv'], $entry['k'])) {
+                throw ValidationException::withMessages(['cipher' => 'That encrypted message isn’t complete.']);
+            }
         }
 
-        return [Str::limit($body, 4000, ''), null];
+        if (strlen(json_encode($cipher)) > 64_000) {
+            throw ValidationException::withMessages(['cipher' => 'That message is too long.']);
+        }
+
+        return ['', $cipher];
+    }
+
+    /**
+     * A member lets someone who joined later see the earlier messages: their devices get the
+     * keys the next time a member's device is online (see rewrapWork).
+     */
+    public function shareHistory(User $by, Conversation $conversation, User $with): void
+    {
+        $row = DB::table('conversation_user')->where('conversation_id', $conversation->id)->where('user_id', $with->id);
+        abort_unless($row->exists(), 404);
+
+        if ($row->value('history_from_id') === null) {
+            return;
+        }
+
+        $row->update(['history_from_id' => null, 'updated_at' => now()]);
+        $note = $conversation->messages()->create([
+            'user_id' => $by->id,
+            'kind' => 'history',
+            'body' => "{$by->name} shared the chat history with {$with->name}.",
+        ]);
+        $note->setRelation('user', $by);
+        $this->broadcast(new ChatMessageSent($note, $conversation->type, $conversation->members()->pluck('users.id')->all()));
+    }
+
+    /**
+     * Messages this device can read whose keys are missing for another device that should
+     * read them (a new phone, someone given the history). This device re-locks them; the
+     * server only passes on what it can't read.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function rewrapWork(User $me, string $deviceId): array
+    {
+        $conversations = Conversation::whereHas('members', fn ($q) => $q->whereKey($me->id))->with('members:id')->get()->keyBy('id');
+
+        if ($conversations->isEmpty()) {
+            return [];
+        }
+
+        $keys = \App\Models\ChatDeviceKey::where('kind', 'device')
+            ->whereIn('user_id', $conversations->flatMap(fn (Conversation $c) => $c->members->pluck('id'))->unique())
+            ->where('updated_at', '>', now()->subDays(90))
+            ->get(['device_id', 'user_id', 'public_key']);
+        $since = DB::table('conversation_user')->whereIn('conversation_id', $conversations->keys())
+            ->get(['conversation_id', 'user_id', 'history_from_id'])
+            ->groupBy('conversation_id');
+
+        $work = [];
+        $messages = Message::whereIn('conversation_id', $conversations->keys())
+            ->whereNotNull('cipher')->whereNull('deleted_at')
+            ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>', now()))
+            ->orderByDesc('id')->limit(300)->get(['id', 'conversation_id', 'user_id', 'cipher']);
+
+        foreach ($messages as $m) {
+            $have = $m->cipher['keys'] ?? [];
+
+            if (! isset($have[$deviceId])) {
+                continue; // this device can't read it either
+            }
+
+            $allowed = ($since[$m->conversation_id] ?? collect())
+                ->filter(fn ($row) => $row->history_from_id === null || $row->history_from_id <= $m->id)
+                ->pluck('user_id')->all();
+            $missing = $keys->filter(fn ($k) => in_array($k->user_id, $allowed, true) && ! isset($have[$k->device_id]))
+                ->map(fn ($k) => ['id' => $k->device_id, 'user_id' => $k->user_id, 'public_key' => $k->public_key])
+                ->values()->all();
+
+            if ($missing) {
+                $mine = $have[$deviceId];
+                $work[] = [
+                    'id' => $m->id,
+                    'conversation_id' => $m->conversation_id,
+                    'user_id' => $m->user_id,
+                    // Only what this device needs to unlock the message key: its own entry.
+                    'mine' => $mine,
+                    'locked_by' => $mine['by'] ?? $m->cipher['from'],
+                    'missing' => $missing,
+                ];
+            }
+
+            if (count($work) >= 50) {
+                break;
+            }
+        }
+
+        return $work;
+    }
+
+    /**
+     * Keys re-locked by one of my devices for other devices.
+     *
+     * @param  list<array{message_id: int, device_id: string, iv: string, k: string}>  $entries
+     */
+    public function rewrap(User $me, string $myDeviceId, array $entries): int
+    {
+        abort_unless(\App\Models\ChatDeviceKey::where('user_id', $me->id)->where('device_id', $myDeviceId)->where('kind', 'device')->exists(), 403);
+        $added = 0;
+
+        foreach (collect($entries)->groupBy('message_id') as $messageId => $forMessage) {
+            DB::transaction(function () use ($me, $myDeviceId, $messageId, $forMessage, &$added) {
+                $m = Message::lockForUpdate()->find($messageId);
+
+                if (! $m || ! $m->cipher || ! isset($m->cipher['keys'][$myDeviceId]) || ! $this->isMember($me, $m->conversation)) {
+                    return;
+                }
+
+                $allowed = DB::table('conversation_user')->where('conversation_id', $m->conversation_id)
+                    ->where(fn ($q) => $q->whereNull('history_from_id')->orWhere('history_from_id', '<=', $m->id))
+                    ->pluck('user_id');
+                $targets = \App\Models\ChatDeviceKey::where('kind', 'device')->whereIn('user_id', $allowed)
+                    ->whereIn('device_id', $forMessage->pluck('device_id'))->pluck('device_id')->all();
+                $cipher = $m->cipher;
+
+                foreach ($forMessage as $e) {
+                    if (in_array($e['device_id'], $targets, true) && ! isset($cipher['keys'][$e['device_id']])) {
+                        $cipher['keys'][$e['device_id']] = ['iv' => (string) $e['iv'], 'k' => (string) $e['k'], 'by' => $myDeviceId];
+                        $added++;
+                    }
+                }
+
+                $m->forceFill(['cipher' => $cipher])->save();
+            });
+        }
+
+        return $added;
     }
 
     private function updated(Message $message): Message
@@ -339,16 +466,63 @@ class Chat
             return;
         }
 
-        [$title, $body] = match (true) {
-            $conversation->isSecure() => ["🔒 Secure message from {$sender}", 'Open the app to read it.'],
-            $conversation->isTeam() => ["{$sender} · Team chat", Str::limit($message->body, 140)],
-            default => [$sender, Str::limit($message->body, 140)],
+        $title = match (true) {
+            $conversation->isSecure() => "🔒 Secure message from {$sender}",
+            $conversation->isTeam() => "{$sender} · Team chat",
+            default => $sender,
         };
 
-        try {
-            $this->pusher->send($people, $title, $body, "/chat/{$conversation->id}");
-        } catch (Throwable $e) {
-            report($e);
+        // Old-style (readable) messages: as before.
+        if (! $message->cipher) {
+            try {
+                $this->pusher->send($people, $title, Str::limit($message->body, 140), "/chat/{$conversation->id}");
+            } catch (Throwable $e) {
+                report($e);
+            }
+
+            return;
+        }
+
+        $senderKey = \App\Models\ChatDeviceKey::where('device_id', $message->cipher['from'])->value('public_key');
+        $pushKeys = \App\Models\ChatDeviceKey::where('kind', 'push')->whereIn('user_id', $people->pluck('id'))
+            ->whereNotNull('push_token')->get()->keyBy('push_token');
+
+        foreach ($people as $person) {
+            foreach ($person->pushDevices as $device) {
+                $key = $pushKeys->get($device->token);
+                $entry = $key ? ($message->cipher['keys'][$key->device_id] ?? null) : null;
+
+                try {
+                    // End-to-end: the phone unlocks the text with its own Keystore key. Secure
+                    // chats never include the text (they aren't locked for notification keys).
+                    if ($entry && $senderKey && ! $conversation->isSecure()) {
+                        $data = [
+                            'type' => 'e2e-chat',
+                            'title' => $title,
+                            'url' => "/chat/{$conversation->id}",
+                            'conversation' => (string) $conversation->id,
+                            'ct' => (string) $message->cipher['ct'],
+                            'iv' => (string) $message->cipher['iv'],
+                            'k' => (string) $entry['k'],
+                            'kiv' => (string) $entry['iv'],
+                            'from_key' => $senderKey,
+                        ];
+
+                        // Too long for a notification: say there's a message instead.
+                        if (strlen(json_encode($data)) <= 3500) {
+                            if (! app(\App\Services\Push\Firebase::class)->sendData($device->token, $data)) {
+                                $device->delete();
+                            }
+
+                            continue;
+                        }
+                    }
+
+                    $this->pusher->send(collect([$device]), $title, $conversation->isSecure() ? 'Open the app to read it.' : 'New message. Open the app to read it.', "/chat/{$conversation->id}");
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            }
         }
     }
 

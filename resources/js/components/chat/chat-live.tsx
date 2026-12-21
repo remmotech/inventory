@@ -10,6 +10,7 @@ import {
     setOnline,
 } from '@/lib/chat-live';
 import type { ChatMessage } from '@/lib/chat-live';
+import { decrypt, registerDevice, shareMissingKeys } from '@/lib/e2e';
 import { echo } from '@/lib/echo';
 
 /**
@@ -31,6 +32,33 @@ export function ChatLive() {
             setChatUnread(fromServer);
         }
     }, [fromServer]);
+
+    // End-to-end encryption: this device's key is known, and messages this device can read
+    // are re-locked for devices that still need them (a new phone, shared history).
+    useEffect(() => {
+        if (!userId) {
+            return;
+        }
+
+        const run = () =>
+            void registerDevice()
+                .then(() => shareMissingKeys())
+                .catch(() => undefined);
+        const t0 = window.setTimeout(run, 3000);
+        const t = window.setInterval(run, 5 * 60_000);
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') {
+                run();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisible);
+
+        return () => {
+            window.clearTimeout(t0);
+            window.clearInterval(t);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [userId]);
 
     useEffect(() => {
         const live = echo();
@@ -61,19 +89,18 @@ export function ChatLive() {
                         !window.location.pathname.startsWith('/chat') &&
                         !document.querySelector('[data-app-locked]')
                     ) {
-                        toast(
+                        const title =
                             e.type === 'team'
                                 ? `${e.message.user_name} · Team chat`
                                 : e.type === 'secure'
                                   ? `🔒 ${e.message.user_name}`
-                                  : e.message.user_name,
-                            {
-                                // Secure chats: never the text (it's encrypted anyway).
-                                description: e.message.cipher
-                                    ? '🔒 Secure message'
-                                    : e.message.body.length > 120
-                                      ? `${e.message.body.slice(0, 120)}…`
-                                      : e.message.body,
+                                  : e.message.user_name;
+                        const show = (description: string) =>
+                            toast(title, {
+                                description:
+                                    description.length > 120
+                                        ? `${description.slice(0, 120)}…`
+                                        : description,
                                 action: {
                                     label: 'Open',
                                     onClick: () =>
@@ -81,8 +108,23 @@ export function ChatLive() {
                                             `/chat/${e.message.conversation_id}`,
                                         ),
                                 },
-                            },
-                        );
+                            });
+
+                        if (!e.message.cipher) {
+                            show(e.message.body);
+                        } else if (e.type === 'secure') {
+                            // Secure chats: never the text.
+                            show('🔒 Secure message');
+                        } else {
+                            // End-to-end: read on this device.
+                            void decrypt(
+                                e.message.conversation_id,
+                                e.message.user_id,
+                                e.message.cipher,
+                            )
+                                .then(show)
+                                .catch(() => show('New message'));
+                        }
                     }
                 }
             },

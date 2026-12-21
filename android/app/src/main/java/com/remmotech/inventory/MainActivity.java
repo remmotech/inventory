@@ -11,6 +11,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdaterPlugin.class);
         // App lock: fingerprint / face unlock.
         registerPlugin(AppLockPlugin.class);
+        // End-to-end chat notifications: this phone's Keystore key.
+        registerPlugin(ChatPushKeyPlugin.class);
         super.onCreate(savedInstanceState);
         // A friendly page when the website doesn't load (instead of a dead end).
         getBridge().setWebViewClient(new ShellWebViewClient(getBridge()));

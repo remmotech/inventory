@@ -17,10 +17,17 @@ export type Cipher = {
     from: string; // the sending device
     iv: string;
     ct: string;
-    keys: Record<string, { iv: string; k: string }>;
+    /** by: the device that locked this entry, when it isn't "from" (re-shared later). */
+    keys: Record<string, { iv: string; k: string; by?: string }>;
 };
 
-export type DeviceKey = { id: string; user_id: number; public_key: string };
+export type DeviceKey = {
+    id: string;
+    user_id: number;
+    public_key: string;
+    /** device: a phone/computer; push: the Android app's notification key (Keystore). */
+    kind?: 'device' | 'push';
+};
 
 const DB = 'remmo-chat-keys';
 const STORE = 'keys';
@@ -249,25 +256,30 @@ function sharedKey(me: Mine, other: DeviceKey): Promise<CryptoKey> {
     return key;
 }
 
-export class NoKeysError extends Error {}
-
 /**
- * Encrypt a message for every device of every member. Throws NoKeysError when someone
- * hasn't opened secure chats on any device yet (so they couldn't read it).
+ * Encrypt a message for every device of every member (and, for chats that may show in
+ * notifications, the members' notification keys). Members without a device yet get the
+ * message later: a device that can read it re-locks it for them (see shareMissingKeys).
  */
 export async function encryptFor(
     conversationId: number,
-    memberIds: number[],
     text: string,
+    options: { myUserId: number; notifications: boolean },
 ): Promise<Cipher> {
     const me = await myDevice();
-    const keys = await chatKeys(conversationId, true);
-    const missing = memberIds.filter(
-        (id) => !keys.some((k) => k.user_id === id),
+    const keys = (await chatKeys(conversationId, true)).filter(
+        (k) =>
+            (k.kind ?? 'device') === 'device' ||
+            (options.notifications && k.user_id !== options.myUserId),
     );
 
-    if (missing.length) {
-        throw new NoKeysError(String(missing[0]));
+    // Always this device too (even if the server doesn't know its key yet).
+    if (!keys.some((k) => k.id === me.id)) {
+        keys.push({
+            id: me.id,
+            user_id: options.myUserId,
+            public_key: me.publicJwk,
+        });
     }
 
     const messageKey = await crypto.subtle.generateKey(
@@ -283,51 +295,99 @@ export async function encryptFor(
     );
     const raw = await crypto.subtle.exportKey('raw', messageKey);
 
-    const locked: Cipher['keys'] = {};
-
-    for (const device of keys) {
-        const wrapIv = crypto.getRandomValues(new Uint8Array(12));
-        const k = await crypto.subtle.encrypt(
-            { name: 'AES-GCM', iv: wrapIv },
-            await sharedKey(me, device),
-            raw,
-        );
-        locked[device.id] = { iv: b64(wrapIv), k: b64(k) };
-    }
-
-    return { v: 1, from: me.id, iv: b64(iv), ct: b64(ct), keys: locked };
+    return {
+        v: 1,
+        from: me.id,
+        iv: b64(iv),
+        ct: b64(ct),
+        keys: await lockFor(me, keys, raw),
+    };
 }
 
-/** Read a secure message on this device. */
+async function lockFor(
+    me: Mine,
+    devices: DeviceKey[],
+    raw: ArrayBuffer,
+): Promise<Cipher['keys']> {
+    const locked: Cipher['keys'] = {};
+
+    for (const device of devices) {
+        try {
+            const wrapIv = crypto.getRandomValues(new Uint8Array(12));
+            const k = await crypto.subtle.encrypt(
+                { name: 'AES-GCM', iv: wrapIv },
+                await sharedKey(me, device),
+                raw,
+            );
+            locked[device.id] = { iv: b64(wrapIv), k: b64(k) };
+        } catch {
+            // A broken key: that device just doesn't get this message.
+        }
+    }
+
+    return locked;
+}
+
+/** Unlock a message's key with this device's entry. */
+async function messageKeyRaw(
+    conversationId: number,
+    entry: { iv: string; k: string },
+    lockedBy: string,
+    expectUserId: number | null,
+): Promise<ArrayBuffer> {
+    const me = await myDevice();
+    let keys = await chatKeys(conversationId);
+    let locker = keys.find((k) => k.id === lockedBy);
+
+    if (!locker && lockedBy === me.id) {
+        locker = {
+            id: me.id,
+            user_id: expectUserId ?? 0,
+            public_key: me.publicJwk,
+        };
+    }
+
+    if (!locker) {
+        keys = await chatKeys(conversationId, true);
+        locker = keys.find((k) => k.id === lockedBy);
+    }
+
+    // The locking device must belong to who it should (the sender, for the original lock).
+    if (
+        !locker ||
+        (expectUserId !== null &&
+            locker.user_id !== expectUserId &&
+            lockedBy !== me.id)
+    ) {
+        throw new Error('unknown-device');
+    }
+
+    return crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: unb64(entry.iv) },
+        await sharedKey(me, locker),
+        unb64(entry.k),
+    );
+}
+
+/** Read a message on this device. */
 export async function decrypt(
     conversationId: number,
     senderId: number | null,
     cipher: Cipher,
 ): Promise<string> {
     const me = await myDevice();
-    const mineLocked = cipher.keys?.[me.id];
+    const mine = cipher.keys?.[me.id];
 
-    if (!mineLocked) {
+    if (!mine) {
         throw new Error('not-for-this-device');
     }
 
-    let keys = await chatKeys(conversationId);
-    let sender = keys.find((k) => k.id === cipher.from);
-
-    if (!sender) {
-        keys = await chatKeys(conversationId, true);
-        sender = keys.find((k) => k.id === cipher.from);
-    }
-
-    // The sending device must belong to the person the message says it's from.
-    if (!sender || (senderId !== null && sender.user_id !== senderId)) {
-        throw new Error('unknown-sender-device');
-    }
-
-    const raw = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: unb64(mineLocked.iv) },
-        await sharedKey(me, sender),
-        unb64(mineLocked.k),
+    // Locked by the sender's device, or re-shared later by a member's device.
+    const raw = await messageKeyRaw(
+        conversationId,
+        mine,
+        mine.by ?? cipher.from,
+        mine.by ? null : senderId,
     );
     const messageKey = await crypto.subtle.importKey(
         'raw',
@@ -343,6 +403,164 @@ export async function decrypt(
     );
 
     return new TextDecoder().decode(plain);
+}
+
+type Work = {
+    id: number;
+    conversation_id: number;
+    user_id: number | null;
+    mine: { iv: string; k: string; by?: string };
+    locked_by: string;
+    missing: DeviceKey[];
+};
+
+let sharing = false;
+
+/**
+ * Re-lock messages this device can read for devices that still need them: a new phone or
+ * computer, or someone a member shared the history with. Runs quietly in the background.
+ */
+export async function shareMissingKeys(): Promise<number> {
+    if (sharing || !e2eSupported() || !navigator.onLine) {
+        return 0;
+    }
+
+    sharing = true;
+    let total = 0;
+
+    try {
+        const me = await myDevice();
+
+        for (let round = 0; round < 5; round++) {
+            const res = await fetch(`/chat-rewrap?device_id=${me.id}`, {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
+
+            if (!res.ok) {
+                break;
+            }
+
+            const work = ((await res.json()) as { work: Work[] }).work;
+
+            if (!work.length) {
+                break;
+            }
+
+            const entries: {
+                message_id: number;
+                device_id: string;
+                iv: string;
+                k: string;
+            }[] = [];
+
+            for (const w of work) {
+                try {
+                    const raw = await messageKeyRaw(
+                        w.conversation_id,
+                        w.mine,
+                        w.locked_by,
+                        w.mine.by ? null : w.user_id,
+                    );
+                    const locked = await lockFor(me, w.missing, raw);
+
+                    for (const [device, entry] of Object.entries(locked)) {
+                        entries.push({
+                            message_id: w.id,
+                            device_id: device,
+                            ...entry,
+                        });
+                    }
+                } catch {
+                    // Can't unlock this one here: another device may.
+                }
+            }
+
+            if (!entries.length) {
+                break;
+            }
+
+            const posted = await fetch('/chat-rewrap', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': xsrf(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: JSON.stringify({ device_id: me.id, entries }),
+            });
+
+            if (!posted.ok) {
+                break;
+            }
+
+            const added = ((await posted.json()) as { added: number }).added;
+            total += added;
+
+            if (!added) {
+                break;
+            }
+        }
+    } finally {
+        sharing = false;
+    }
+
+    return total;
+}
+
+type PushKeyPlugin = {
+    getPublicKey(): Promise<{ available: boolean; jwk?: string }>;
+};
+
+/**
+ * The Android app's notification key (kept in Android's Keystore, 1.2.7+): senders lock
+ * messages for it too, so the phone can show the text in a notification. Tied to this
+ * phone's push token.
+ */
+export async function registerPushKey(pushToken: string): Promise<void> {
+    try {
+        const { Capacitor, registerPlugin } = await import('@capacitor/core');
+
+        if (!Capacitor.isPluginAvailable('ChatPushKey')) {
+            return;
+        }
+
+        const plugin = { api: registerPlugin<PushKeyPlugin>('ChatPushKey') };
+        const key = await plugin.api.getPublicKey();
+
+        if (!key.available || !key.jwk) {
+            return;
+        }
+
+        let id = localStorage.getItem('chat.push-key-id');
+
+        if (!id) {
+            id = crypto.randomUUID();
+            localStorage.setItem('chat.push-key-id', id);
+        }
+
+        await fetch('/chat-keys', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-XSRF-TOKEN': xsrf(),
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            body: JSON.stringify({
+                device_id: id,
+                public_key: key.jwk,
+                kind: 'push',
+                push_token: pushToken,
+                label: 'Android notifications',
+            }),
+        });
+    } catch {
+        // Notifications then just say "New message".
+    }
 }
 
 /** "12345 67890 …": the same on both phones if nobody is in between. */

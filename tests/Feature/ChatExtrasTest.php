@@ -47,8 +47,14 @@ class ChatExtrasTest extends TestCase
         return Conversation::where('type', 'secure')->sole();
     }
 
+    /** Sends like a device: a 'body' is encrypted first (every chat is end-to-end). */
     private function say(User $u, Conversation $c, array $data)
     {
+        if (isset($data['body']) && ! isset($data['cipher'])) {
+            $data['cipher'] = ChatTest::enc($data['body']);
+            unset($data['body']);
+        }
+
         return $this->actingAs($u)->postJson("/chat/{$c->id}/messages", $data);
     }
 
@@ -58,14 +64,25 @@ class ChatExtrasTest extends TestCase
         return ['v' => 1, 'from' => 'dev-a', 'iv' => 'aXY=', 'ct' => 'Y2lwaGVy', 'keys' => ['dev-a' => ['iv' => 'aXY=', 'k' => 'a2V5'], 'dev-b' => ['iv' => 'aXY=', 'k' => 'a2V5']]];
     }
 
-    public function test_messages_are_stored_encrypted_at_rest()
+    public function test_every_chat_refuses_readable_text()
     {
-        $c = $this->dm();
-        $id = $this->say($this->shiya, $c, ['body' => 'Bank code is 4421'])->json('message.id');
+        $dm = $this->dm();
+        $team = app(\App\Services\Chat\Chat::class)->team();
+        $this->actingAs($this->shiya)->get('/chat/notes');
+        $notes = Conversation::where('type', 'notes')->sole();
 
-        $raw = DB::table('messages')->where('id', $id)->value('body');
-        $this->assertStringNotContainsString('4421', $raw);
-        $this->assertSame('Bank code is 4421', Message::find($id)->body);
+        foreach ([$dm, $team, $notes] as $c) {
+            $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/messages", ['body' => 'Bank code is 4421'])
+                ->assertStatus(422)->assertJsonValidationErrors('cipher');
+        }
+
+        $id = $this->say($this->shiya, $dm, ['body' => 'Bank code is 4421'])->json('message.id');
+        $this->assertSame('', Message::find($id)->body);
+        $this->assertStringNotContainsString('4421', json_encode(DB::table('messages')->get()));
+
+        // A broken one is refused too.
+        $this->say($this->shiya, $dm, ['cipher' => ['v' => 1, 'from' => 'a', 'iv' => 'x', 'ct' => 'y', 'keys' => ['a' => ['iv' => 'x']]]])
+            ->assertStatus(422);
     }
 
     public function test_replies_point_at_the_original()
@@ -76,7 +93,7 @@ class ChatExtrasTest extends TestCase
         $this->say($this->dovid, $c, ['body' => 'Me', 'reply_to_id' => $first])
             ->assertCreated()
             ->assertJsonPath('message.reply_to_id', $first)
-            ->assertJsonPath('message.reply_to.body', 'Who has the van?')
+            ->assertJsonPath('message.reply_to.id', $first)
             ->assertJsonPath('message.reply_to.user_name', 'Shiya');
 
         // Replying to a message from another chat isn't possible.
@@ -90,17 +107,17 @@ class ChatExtrasTest extends TestCase
         $c = $this->dm();
         $id = $this->say($this->shiya, $c, ['body' => 'Meet at 3'])->json('message.id');
 
-        $this->actingAs($this->shiya)->patchJson("/chat/{$c->id}/messages/{$id}", ['body' => 'Meet at 4'])
-            ->assertOk()->assertJsonPath('message.body', 'Meet at 4')->assertJsonPath('message.edited', true);
+        $this->actingAs($this->shiya)->patchJson("/chat/{$c->id}/messages/{$id}", ['cipher' => ChatTest::enc('Meet at 4')])
+            ->assertOk()->assertJsonPath('message.cipher.ct', base64_encode('Meet at 4'))->assertJsonPath('message.edited', true);
         Event::assertDispatched(ChatMessageUpdated::class);
 
         // Not someone else's.
-        $this->actingAs($this->dovid)->patchJson("/chat/{$c->id}/messages/{$id}", ['body' => 'hacked'])->assertForbidden();
+        $this->actingAs($this->dovid)->patchJson("/chat/{$c->id}/messages/{$id}", ['cipher' => ChatTest::enc('hacked')])->assertForbidden();
         $this->actingAs($this->dovid)->deleteJson("/chat/{$c->id}/messages/{$id}", ['for' => 'everyone'])->assertStatus(422);
 
         // After 15 minutes: no more.
         $this->travel(16)->minutes();
-        $this->actingAs($this->shiya)->patchJson("/chat/{$c->id}/messages/{$id}", ['body' => 'late'])->assertStatus(422);
+        $this->actingAs($this->shiya)->patchJson("/chat/{$c->id}/messages/{$id}", ['cipher' => ChatTest::enc('late')])->assertStatus(422);
         $this->actingAs($this->shiya)->deleteJson("/chat/{$c->id}/messages/{$id}", ['for' => 'everyone'])->assertStatus(422);
         $this->travelBack();
 
@@ -143,7 +160,8 @@ class ChatExtrasTest extends TestCase
         // Its own chat, separate from the normal direct one.
         $this->assertNotSame($c->id, $this->dm()->id);
 
-        $this->say($this->shiya, $c, ['body' => 'plain text'])->assertStatus(422)->assertJsonValidationErrors('cipher');
+        $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/messages", ['body' => 'plain text'])
+            ->assertStatus(422)->assertJsonValidationErrors('cipher');
 
         $r = $this->say($this->shiya, $c, ['cipher' => $this->cipher(), 'body' => 'ignored'])->assertCreated();
         $r->assertJsonPath('message.body', '')->assertJsonPath('message.cipher.ct', 'Y2lwaGVy');
@@ -221,7 +239,7 @@ class ChatExtrasTest extends TestCase
         $this->actingAs($this->shiya)->get("/chat/{$notes->id}")->assertInertia(fn ($page) => $page
             ->where('open.title', 'My notes')
             ->where('open.type', 'notes')
-            ->where('open.messages.0.body', 'Serial of the new router: X123'));
+            ->where('open.messages.0.cipher.ct', base64_encode('Serial of the new router: X123')));
 
         // Nobody else sees it, and it never counts as unread.
         $this->actingAs($this->dovid)->get("/chat/{$notes->id}")->assertForbidden();
