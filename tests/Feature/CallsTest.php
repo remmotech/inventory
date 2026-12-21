@@ -53,7 +53,7 @@ class CallsTest extends TestCase
             ->whereHas('members', fn ($q) => $q->whereKey($b->id))->sole();
     }
 
-    private function call(User $from, Conversation $c, string $media = 'audio', string $device = 'shiya-laptop')
+    private function ring(User $from, Conversation $c, string $media = 'audio', string $device = 'shiya-laptop')
     {
         return $this->actingAs($from)->postJson("/chat/{$c->id}/call", [
             'media' => $media, 'device_id' => $device, 'offer' => ChatTest::enc('{"type":"offer","sdp":"v=0"}'),
@@ -86,7 +86,7 @@ class CallsTest extends TestCase
         Event::fake([CallEvent::class]);
         $c = $this->dm();
 
-        $id = $this->call($this->shiya, $c, 'video')->assertCreated()
+        $id = $this->ring($this->shiya, $c, 'video')->assertCreated()
             ->assertJsonPath('call.status', 'ringing')->assertJsonPath('call.media', 'video')
             ->assertJsonMissingPath('call.offer')
             ->json('call.id');
@@ -106,7 +106,7 @@ class CallsTest extends TestCase
     {
         $this->actingAs($this->shiya)->get('/chat');
         $team = Conversation::where('type', 'team')->sole();
-        $this->call($this->shiya, $team)->assertStatus(422);
+        $this->ring($this->shiya, $team)->assertStatus(422);
 
         $c = $this->dm();
         $this->actingAs(User::factory()->create())->postJson("/chat/{$c->id}/call", [
@@ -118,13 +118,13 @@ class CallsTest extends TestCase
 
         // Secure chats can call too.
         $this->actingAs($this->shiya)->get("/chat/secure/{$this->dovid->id}");
-        $this->call($this->shiya, Conversation::where('type', 'secure')->sole())->assertCreated();
+        $this->ring($this->shiya, Conversation::where('type', 'secure')->sole())->assertCreated();
     }
 
     public function test_answered_once_then_hang_up_leaves_a_call_note_with_the_length()
     {
         $c = $this->dm();
-        $call = Call::find($this->call($this->shiya, $c)->json('call.id'));
+        $call = Call::find($this->ring($this->shiya, $c)->json('call.id'));
 
         $this->answer($this->shiya, $call)->assertForbidden();
         $this->answer($this->dovid, $call)->assertOk()->assertJsonPath('call.status', 'active')
@@ -146,7 +146,7 @@ class CallsTest extends TestCase
     public function test_a_call_nobody_answered_is_a_missed_call_for_them()
     {
         $c = $this->dm();
-        $call = Call::find($this->call($this->shiya, $c, 'video')->json('call.id'));
+        $call = Call::find($this->ring($this->shiya, $c, 'video')->json('call.id'));
 
         $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/end")->assertJsonPath('call.status', 'missed');
         $this->assertSame('Missed video call', Message::where('kind', 'missed_call')->sole()->body);
@@ -161,7 +161,7 @@ class CallsTest extends TestCase
     public function test_declined_and_busy()
     {
         $c = $this->dm();
-        $call = Call::find($this->call($this->shiya, $c)->json('call.id'));
+        $call = Call::find($this->ring($this->shiya, $c)->json('call.id'));
         $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/decline")->assertForbidden();
         $this->actingAs($this->dovid)->postJson("/calls/{$call->id}/decline")->assertJsonPath('call.status', 'declined');
         $this->assertSame('Declined voice call', Message::where('kind', 'call')->sole()->body);
@@ -169,19 +169,19 @@ class CallsTest extends TestCase
         // Dovid is on a call with Zev: Shiya gets "busy", Dovid sees a missed call.
         $zev = User::factory()->create(['name' => 'Zev']);
         $zc = $this->dm($zev, $this->dovid);
-        $this->call($zev, $zc, 'audio', 'zev-phone')->assertCreated();
-        $this->call($this->shiya, $c)->assertCreated()->assertJsonPath('call.status', 'busy');
+        $this->ring($zev, $zc, 'audio', 'zev-phone')->assertCreated();
+        $this->ring($this->shiya, $c)->assertCreated()->assertJsonPath('call.status', 'busy');
         $this->assertSame(1, Message::where('kind', 'missed_call')->where('conversation_id', $c->id)->count());
 
         // And Zev can't start a second call while his first one rings.
-        $this->call($zev, $zc, 'audio', 'zev-phone')->assertStatus(422)->assertJsonValidationErrors('call');
+        $this->ring($zev, $zc, 'audio', 'zev-phone')->assertStatus(422)->assertJsonValidationErrors('call');
     }
 
     public function test_connection_details_go_only_between_the_two_devices()
     {
         Event::fake([CallEvent::class]);
         $c = $this->dm();
-        $call = Call::find($this->call($this->shiya, $c)->json('call.id'));
+        $call = Call::find($this->ring($this->shiya, $c)->json('call.id'));
         $ice = ['candidate' => 'candidate:1 1 udp 2122260223 192.0.2.1 54321 typ host', 'sdpMid' => '0'];
 
         // While it rings, the caller's early candidates are kept for a phone that opens later.
@@ -206,12 +206,12 @@ class CallsTest extends TestCase
     public function test_calls_that_ring_out_or_go_quiet_are_closed()
     {
         $c = $this->dm();
-        $ringing = Call::find($this->call($this->shiya, $c)->json('call.id'));
+        $ringing = Call::find($this->ring($this->shiya, $c)->json('call.id'));
         $this->travel(61)->seconds();
         $this->artisan('calls:cleanup')->assertSuccessful();
         $this->assertSame('missed', $ringing->fresh()->status);
 
-        $call = Call::find($this->call($this->shiya, $c)->json('call.id'));
+        $call = Call::find($this->ring($this->shiya, $c)->json('call.id'));
         $this->answer($this->dovid, $call);
         $this->travel(90)->seconds();
         $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/ping")->assertJsonPath('call.status', 'active');
@@ -243,7 +243,7 @@ class CallsTest extends TestCase
     {
         $this->withPhone();
         $c = $this->dm();
-        $call = Call::find($this->call($this->shiya, $c, 'video')->json('call.id'));
+        $call = Call::find($this->ring($this->shiya, $c, 'video')->json('call.id'));
 
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'messages:send')
             && ! isset($r['message']['notification'])
