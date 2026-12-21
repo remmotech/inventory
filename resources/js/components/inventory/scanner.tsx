@@ -11,7 +11,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { plausible, ReadConsensus } from '@/lib/barcode-checks';
+import {
+    adviceFromBox,
+    adviceFromImage,
+    plausible,
+    ReadConsensus,
+} from '@/lib/barcode-checks';
+import type { ScanAdvice } from '@/lib/barcode-checks';
 import type { LookupResult } from '@/types';
 
 /*
@@ -32,10 +38,13 @@ import type { LookupResult } from '@/types';
  */
 
 type Hit = { text: string; format: string };
+type Seen = { x: number; y: number; w: number; h: number };
+/** A trusted read (if any) and where a barcode was seen (even one not read correctly yet). */
+type Decoded = { hit: Hit | null; seen: Seen | null };
 type Decoder = (
     canvas: HTMLCanvasElement,
     ctx: CanvasRenderingContext2D,
-) => Promise<Hit | null>;
+) => Promise<Decoded>;
 
 const ZXING_FORMATS = [
     'QRCode',
@@ -62,21 +71,30 @@ const NATIVE_FORMATS = [
     'data_matrix',
 ];
 
-/** Pick the believable code nearest the middle of the picture (where you're aiming). */
+/**
+ * Pick the believable code nearest the middle of the picture (where you're aiming), and
+ * remember where the nearest barcode of any kind was, for "move closer"-type advice.
+ */
 function bestHit(
-    found: { text: string; format: string; x: number; y: number }[],
+    found: { text: string; format: string; box: Seen }[],
     width: number,
     height: number,
-): Hit | null {
-    const good = found
-        .filter((f) => f.text && plausible(f.text, f.format))
+): Decoded {
+    const byDistance = found
         .map((f) => ({
             ...f,
-            dist: Math.hypot(f.x - width / 2, f.y - height / 2),
+            dist: Math.hypot(
+                f.box.x + f.box.w / 2 - width / 2,
+                f.box.y + f.box.h / 2 - height / 2,
+            ),
         }))
         .sort((a, b) => a.dist - b.dist);
+    const good = byDistance.find((f) => f.text && plausible(f.text, f.format));
 
-    return good[0] ? { text: good[0].text, format: good[0].format } : null;
+    return {
+        hit: good ? { text: good.text, format: good.format } : null,
+        seen: byDistance[0]?.box ?? null,
+    };
 }
 
 type NativeDetector = {
@@ -122,13 +140,24 @@ function getDecoder(): Promise<Decoder> {
 
                             return bestHit(
                                 found.map((f) => {
-                                    const box = f.boundingBox;
+                                    const b = f.boundingBox;
 
                                     return {
                                         text: f.rawValue,
                                         format: f.format,
-                                        x: box ? box.x + box.width / 2 : 0,
-                                        y: box ? box.y + box.height / 2 : 0,
+                                        box: b
+                                            ? {
+                                                  x: b.x,
+                                                  y: b.y,
+                                                  w: b.width,
+                                                  h: b.height,
+                                              }
+                                            : {
+                                                  x: canvas.width / 2,
+                                                  y: canvas.height / 2,
+                                                  w: 0,
+                                                  h: 0,
+                                              },
                                     };
                                 }),
                                 canvas.width,
@@ -168,20 +197,34 @@ function getDecoder(): Promise<Decoder> {
                 });
 
                 return bestHit(
-                    results
-                        .filter((r) => r.isValid)
-                        .map((r) => ({
-                            text: r.text,
+                    results.map((r) => {
+                        const p = r.position;
+                        const xs = [
+                            p.topLeft.x,
+                            p.topRight.x,
+                            p.bottomLeft.x,
+                            p.bottomRight.x,
+                        ];
+                        const ys = [
+                            p.topLeft.y,
+                            p.topRight.y,
+                            p.bottomLeft.y,
+                            p.bottomRight.y,
+                        ];
+                        const x = Math.min(...xs);
+                        const y = Math.min(...ys);
+
+                        return {
+                            text: r.isValid ? r.text : '',
                             format: String(r.format),
-                            x:
-                                (r.position.topLeft.x +
-                                    r.position.bottomRight.x) /
-                                2,
-                            y:
-                                (r.position.topLeft.y +
-                                    r.position.bottomRight.y) /
-                                2,
-                        })),
+                            box: {
+                                x,
+                                y,
+                                w: Math.max(...xs) - x,
+                                h: Math.max(...ys) - y,
+                            },
+                        };
+                    }),
                     canvas.width,
                     canvas.height,
                 );
@@ -271,6 +314,31 @@ export function Scanner({
         max: number;
     } | null>(null);
     const [hint, setHint] = useState(false);
+    // Live advice ("Move closer", "Too dark"…). Changes only after it has been the same for a
+    // moment, so the text doesn't flicker; clears after a while with nothing to say.
+    const [advice, setAdvice] = useState<ScanAdvice>('aim');
+    const pendingAdvice = useRef<{ value: ScanAdvice; since: number }>({
+        value: 'aim',
+        since: 0,
+    });
+    const showAdvice = useCallback((next: ScanAdvice | null) => {
+        const value = next ?? 'aim';
+        const now = Date.now();
+        const pending = pendingAdvice.current;
+
+        if (pending.value !== value) {
+            pendingAdvice.current = { value, since: now };
+
+            return;
+        }
+
+        // "Hold still" shows at once; others after 450 ms; going back to the default after 1.2 s.
+        const wait = value === 'hold' ? 0 : value === 'aim' ? 1200 : 450;
+
+        if (now - pending.since >= wait) {
+            setAdvice((current) => (current === value ? current : value));
+        }
+    }, []);
     const [flash, setFlash] = useState(false);
     const [manual, setManual] = useState('');
     const [showManual, setShowManual] = useState(false);
@@ -490,7 +558,15 @@ export function Scanner({
 
             try {
                 const decode = await getDecoder();
-                const hit = await decode(canvas, ctx);
+                const { hit, seen } = await decode(canvas, ctx);
+                let advice: ScanAdvice | null = seen
+                    ? adviceFromBox(
+                          seen,
+                          canvas.width,
+                          canvas.height,
+                          region !== null,
+                      )
+                    : null;
 
                 if (!stopped && hit) {
                     lastHitAt = Date.now();
@@ -501,6 +577,27 @@ export function Scanner({
 
                         return; // parent pauses us
                     }
+
+                    advice ??= 'hold';
+                }
+
+                // Nothing seen in the box: look at the picture itself now and then.
+                if (
+                    !seen &&
+                    region &&
+                    frame % 6 === 0 &&
+                    Date.now() - startedAt > 1200
+                ) {
+                    advice = adviceFromImage(
+                        ctx.getImageData(0, 0, canvas.width, canvas.height)
+                            .data,
+                        canvas.width,
+                        canvas.height,
+                    );
+                }
+
+                if (!stopped && (seen || hit || region)) {
+                    showAdvice(advice);
                 }
             } catch {
                 // unreadable frame — keep going
@@ -514,7 +611,7 @@ export function Scanner({
         return () => {
             stopped = true;
         };
-    }, [state, paused, emit]);
+    }, [state, paused, emit, showAdvice]);
 
     const toggleTorch = async () => {
         const track = streamRef.current?.getVideoTracks()[0];
@@ -570,7 +667,7 @@ export function Scanner({
             bitmap.close?.();
 
             const decode = await getDecoder();
-            const hit = ctx ? await decode(canvas, ctx) : null;
+            const hit = ctx ? (await decode(canvas, ctx)).hit : null;
 
             if (hit) {
                 emit(hit.text);
@@ -636,11 +733,25 @@ export function Scanner({
                             </div>
                         </div>
 
-                        <p className="absolute inset-x-0 bottom-3 px-4 text-center text-sm font-medium text-white drop-shadow">
-                            {hint
-                                ? 'Tip: hold the phone 15–25 cm away, avoid glare, try zoom or the light'
-                                : 'Fit the code inside the box and hold still'}
-                        </p>
+                        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
+                            <p
+                                aria-live="polite"
+                                className={cn(
+                                    'rounded-full px-3 py-1.5 text-center text-sm font-medium shadow transition-colors',
+                                    advice === 'hold'
+                                        ? 'bg-green-500 text-white'
+                                        : advice === 'aim'
+                                          ? 'bg-black/55 text-white'
+                                          : 'bg-amber-400 text-black',
+                                )}
+                            >
+                                {adviceText(advice, {
+                                    torch: torch !== null && !torch,
+                                    zoom: zoomSteps.length > 1,
+                                    slow: hint,
+                                })}
+                            </p>
+                        </div>
 
                         <div className="absolute top-3 right-3 flex flex-col gap-2">
                             {torch !== null && (
@@ -789,6 +900,37 @@ export function Scanner({
  * The video is shown with object-fit: cover, so we undo that scaling/cropping.
  * Adds a margin so codes slightly outside the box still read.
  */
+/** The words shown at the bottom of the camera picture. */
+function adviceText(
+    advice: ScanAdvice,
+    can: { torch: boolean; zoom: boolean; slow: boolean },
+): string {
+    switch (advice) {
+        case 'hold':
+            return 'Got it — hold still…';
+        case 'closer':
+            return can.zoom ? 'Move closer (or tap 2×)' : 'Move closer';
+        case 'further':
+            return 'Move back a little — the whole barcode must fit';
+        case 'center':
+            return 'Center the barcode on the red line';
+        case 'into-box':
+            return 'Move the barcode into the box';
+        case 'dark':
+            return can.torch
+                ? 'Too dark — tap the light'
+                : 'Too dark — find more light';
+        case 'glare':
+            return 'Glare — tilt the phone slightly';
+        case 'blur':
+            return 'Blurry — hold steady, about a hand’s length away';
+        default:
+            return can.slow
+                ? 'Barcode across the red line, filling most of the box, 10–20 cm away'
+                : 'Line the barcode up on the red line';
+    }
+}
+
 function aimRegion(
     video: HTMLVideoElement,
     aim: HTMLElement | null,

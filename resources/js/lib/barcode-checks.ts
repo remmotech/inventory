@@ -128,3 +128,115 @@ export class ReadConsensus {
         this.counts.clear();
     }
 }
+
+/** What the scanner tells the person holding the phone. */
+export type ScanAdvice =
+    | 'aim'
+    | 'closer'
+    | 'further'
+    | 'center'
+    | 'into-box'
+    | 'hold'
+    | 'dark'
+    | 'glare'
+    | 'blur';
+
+/**
+ * Advice from where a barcode was seen, in the picture that was read.
+ * In the aiming box the picture is the box plus a 15% margin, so a barcode that fills
+ * the box is about 75% of the picture's width.
+ */
+export function adviceFromBox(
+    box: { x: number; y: number; w: number; h: number },
+    width: number,
+    height: number,
+    inAimBox: boolean,
+): ScanAdvice | null {
+    if (!inAimBox) {
+        return 'into-box';
+    }
+
+    const size = Math.max(box.w, box.h) / width;
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+
+    if (box.x < width * 0.02 || box.x + box.w > width * 0.98) {
+        return 'further';
+    }
+
+    if (size < 0.25) {
+        return 'closer';
+    }
+
+    if (
+        Math.abs(cx - width / 2) > width * 0.2 ||
+        Math.abs(cy - height / 2) > height * 0.28
+    ) {
+        return 'center';
+    }
+
+    return null;
+}
+
+/**
+ * Advice from the picture itself when no barcode is found: too dark, glare, or blurry.
+ * `pixels` is RGBA data; only every few pixels are looked at.
+ */
+export function adviceFromImage(
+    pixels: Uint8ClampedArray,
+    width: number,
+    height: number,
+): ScanAdvice | null {
+    const step = Math.max(1, Math.floor(Math.min(width, height) / 60));
+    let sum = 0;
+    let clipped = 0;
+    let edges = 0;
+    let n = 0;
+    let pairs = 0;
+
+    for (let y = 0; y < height; y += step) {
+        let prev = -1;
+
+        for (let x = 0; x < width; x += step) {
+            const i = (y * width + x) * 4;
+            const lum =
+                0.299 * pixels[i] +
+                0.587 * pixels[i + 1] +
+                0.114 * pixels[i + 2];
+            sum += lum;
+            n++;
+
+            if (lum > 245) {
+                clipped++;
+            }
+
+            if (prev >= 0) {
+                edges += Math.abs(lum - prev);
+                pairs++;
+            }
+
+            prev = lum;
+        }
+    }
+
+    if (!n) {
+        return null;
+    }
+
+    const mean = sum / n;
+
+    if (mean < 45) {
+        return 'dark';
+    }
+
+    if (clipped / n > 0.12) {
+        return 'glare';
+    }
+
+    // Sharp black/white bars give big jumps between neighbours; a blurry picture doesn't.
+    if (pairs && edges / pairs < 6) {
+        return 'blur';
+    }
+
+    return null;
+}
