@@ -1,0 +1,53 @@
+# Runs the PHP tests on every push and pull request, so a mistake shows up here (red cross on
+# the commit, and an email from GitHub) before it's deployed to the server.
+# The tests use a throwaway in-memory database; nothing real is touched.
+name: Tests
+
+on:
+  push:
+    paths-ignore:
+      - 'android/**'
+      - 'docs/**'
+      - '**.md'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: sqlite3, pdo_sqlite, gd, zip, intl, bcmath, openssl
+          coverage: none
+
+      - name: Composer packages
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: App settings
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      # Some tests render pages, which need the built front end.
+      - name: Build the front end
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run the tests
+        run: php artisan test
