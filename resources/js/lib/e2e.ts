@@ -183,29 +183,69 @@ export async function registerDevice(): Promise<void> {
 const keyLists = new Map<number, { at: number; keys: DeviceKey[] }>();
 
 /** The members' devices for a secure chat (fresh at most every 30 s, or when asked). */
+const inFlight = new Map<number, Promise<DeviceKey[]>>();
+
+/**
+ * The public keys of a chat's members' devices. Cached for 30 seconds; "fresh" asks again,
+ * but never more than once every 5 seconds per chat, and requests at the same moment share
+ * one answer (opening a chat used to ask once per message and could hit the server's limit).
+ */
 export async function chatKeys(
     conversationId: number,
     fresh = false,
 ): Promise<DeviceKey[]> {
     const hit = keyLists.get(conversationId);
+    const age = hit ? Date.now() - hit.at : Infinity;
 
-    if (hit && !fresh && Date.now() - hit.at < 30_000) {
+    if (hit && (fresh ? age < 5_000 : age < 30_000)) {
         return hit.keys;
     }
 
-    const res = await fetch(`/chat/${conversationId}/keys`, {
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
-    });
+    const pending = inFlight.get(conversationId);
 
-    if (!res.ok) {
-        throw new Error('Couldn’t get the chat’s keys.');
+    if (pending) {
+        return pending;
     }
 
-    const keys = ((await res.json()) as { keys: DeviceKey[] }).keys;
-    keyLists.set(conversationId, { at: Date.now(), keys });
+    const load = (async () => {
+        for (let attempt = 0; ; attempt++) {
+            const res = await fetch(`/chat/${conversationId}/keys`, {
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
 
-    return keys;
+            if (res.ok) {
+                const keys = ((await res.json()) as { keys: DeviceKey[] }).keys;
+                keyLists.set(conversationId, { at: Date.now(), keys });
+
+                return keys;
+            }
+
+            // Too many at once, or a hiccup: wait a moment and try again.
+            if (attempt < 2 && (res.status === 429 || res.status >= 500)) {
+                const wait = Number(res.headers.get('Retry-After')) || 2;
+                await new Promise((r) =>
+                    setTimeout(r, Math.min(wait, 5) * 1000),
+                );
+                continue;
+            }
+
+            // An older list is better than none.
+            if (hit) {
+                return hit.keys;
+            }
+
+            throw new Error(
+                res.status === 429
+                    ? 'Too many requests just now. Try again in a minute.'
+                    : `Couldn’t get the chat’s keys (${res.status}).`,
+            );
+        }
+    })().finally(() => inFlight.delete(conversationId));
+
+    inFlight.set(conversationId, load);
+
+    return load;
 }
 
 const shared = new Map<string, Promise<CryptoKey>>();

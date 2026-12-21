@@ -75,6 +75,13 @@ class CallController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function fetchSignal(Request $request, Call $call, string $ref): JsonResponse
+    {
+        abort_unless($call->involves($request->user()) && preg_match('/^[0-9a-f-]{36}$/', $ref), 404);
+
+        return response()->json(['data' => $this->calls->fetchSignal($request->user(), $call, $ref)]);
+    }
+
     public function ping(Request $request, Call $call): JsonResponse
     {
         return response()->json(['call' => $this->calls->ping($request->user(), $call)->load('caller', 'callee')->present()]);

@@ -107,7 +107,7 @@ export function CallLive() {
         );
         own.listen(
             '.call.answered',
-            (e: { call: CallInfo; answer: Cipher }) =>
+            (e: { call: CallInfo; answer?: Cipher }) =>
                 void onAnswered(e.call, e.answer),
         );
         own.listen('.call.ended', (e: { call: CallInfo }) => onEnded(e.call));

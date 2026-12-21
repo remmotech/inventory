@@ -48,6 +48,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('calls/{call}/decline', [\App\Http\Controllers\CallController::class, 'decline'])->middleware('throttle:30,1,calls.decline')->name('calls.decline');
     Route::post('calls/{call}/end', [\App\Http\Controllers\CallController::class, 'end'])->middleware('throttle:30,1,calls.end')->name('calls.end');
     Route::post('calls/{call}/signal', [\App\Http\Controllers\CallController::class, 'signal'])->middleware('throttle:600,1,calls.signal')->name('calls.signal');
+    Route::get('calls/{call}/signals/{ref}', [\App\Http\Controllers\CallController::class, 'fetchSignal'])->middleware('throttle:120,1,calls.fetch-signal')->name('calls.fetch-signal');
     Route::post('calls/{call}/ping', [\App\Http\Controllers\CallController::class, 'ping'])->middleware('throttle:60,1,calls.ping')->name('calls.ping');
 
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
@@ -62,7 +63,7 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'destroy'])->middleware('throttle:60,1,chat.destroy')->name('chat.destroy');
     Route::post('chat/{conversation}/messages/{message}/react', [\App\Http\Controllers\ChatController::class, 'react'])->middleware('throttle:120,1,chat.react')->name('chat.react');
     Route::post('chat/{conversation}/timer', [\App\Http\Controllers\ChatController::class, 'timer'])->middleware('throttle:30,1,chat.timer')->name('chat.timer');
-    Route::get('chat/{conversation}/keys', [\App\Http\Controllers\ChatController::class, 'keys'])->middleware('throttle:120,1,chat.keys')->name('chat.keys');
+    Route::get('chat/{conversation}/keys', [\App\Http\Controllers\ChatController::class, 'keys'])->middleware('throttle:600,1,chat.keys')->name('chat.keys');
     Route::post('chat-keys', [\App\Http\Controllers\ChatController::class, 'registerKey'])->middleware('throttle:30,1,chat.register-key')->name('chat.register-key');
     Route::get('chat-rewrap', [\App\Http\Controllers\ChatController::class, 'rewrapWork'])->middleware('throttle:30,1,chat.rewrap-work')->name('chat.rewrap-work');
     Route::post('chat-rewrap', [\App\Http\Controllers\ChatController::class, 'rewrap'])->middleware('throttle:30,1,chat.rewrap')->name('chat.rewrap');

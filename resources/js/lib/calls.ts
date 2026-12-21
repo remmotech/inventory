@@ -30,6 +30,7 @@ export type CallInfo = {
     at: string;
     offer?: Cipher | null;
     caller_ice?: RTCIceCandidateInit[];
+    answer?: Cipher | null;
 };
 
 export type Phase =
@@ -634,7 +635,7 @@ export async function hangUp(text: string | null = 'Call ended') {
 // ---------------------------------------------------------------- live events
 
 /** From this person's own channel (see components/call/call-live.tsx). */
-export async function onAnswered(call: CallInfo, answerCipher: Cipher) {
+export async function onAnswered(call: CallInfo, answerCipher?: Cipher | null) {
     if (state.call?.id !== call.id) {
         return;
     }
@@ -654,9 +655,16 @@ export async function onAnswered(call: CallInfo, answerCipher: Cipher) {
     set({ phase: 'connecting', call, remoteCamera: call.media === 'video' });
 
     try {
-        await pc?.setRemoteDescription(
-            await unlock(answerCipher, call.callee.id),
-        );
+        // The answer is fetched (too big to send live).
+        const cipher =
+            answerCipher ??
+            (await api<{ call: CallInfo }>(`/calls/${call.id}`)).call.answer;
+
+        if (!cipher) {
+            throw new Error('no answer');
+        }
+
+        await pc?.setRemoteDescription(await unlock(cipher, call.callee.id));
         await flushIce();
     } catch {
         void hangUp('The call couldn’t connect.');
@@ -701,6 +709,18 @@ export async function onSignal(e: {
 
     if (expected && e.from_device !== expected) {
         return;
+    }
+
+    // Big ones (a new connection offer/answer) are fetched.
+    if (typeof e.data.ref === 'string') {
+        try {
+            const kept = await api<{ data: Record<string, unknown> }>(
+                `/calls/${e.call_id}/signals/${e.data.ref}`,
+            );
+            e = { ...e, data: kept.data };
+        } catch {
+            return;
+        }
     }
 
     switch (e.type) {

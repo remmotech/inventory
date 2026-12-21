@@ -21,6 +21,7 @@ class Call extends Model
     {
         return [
             'offer' => 'array',
+            'answer' => 'array',
             'caller_ice' => 'array',
             'answered_at' => 'datetime',
             'ended_at' => 'datetime',
@@ -82,10 +83,15 @@ class Call extends Model
             'at' => $this->created_at?->toIso8601String(),
         ];
 
-        // Only the person being called gets what they need to answer.
+        // Only the person being called gets what they need to answer, and only the caller
+        // gets the answer (both encrypted on the devices; fetched, as they're too big to send live).
         if ($for && $for->id === $this->callee_id && $this->status === self::RINGING) {
             $data['offer'] = $this->offer;
             $data['caller_ice'] = $this->caller_ice ?? [];
+        }
+
+        if ($for && $for->id === $this->caller_id && $this->status === self::ACTIVE) {
+            $data['answer'] = $this->answer;
         }
 
         return $data;

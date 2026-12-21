@@ -65,7 +65,9 @@ class Calls
         ]);
         $call->setRelation('caller', $caller)->setRelation('callee', $callee);
 
-        $this->broadcast(new CallEvent('incoming', ['call' => $call->present($callee)], [$callee->id]));
+        // Kept small: the live connection takes about 10 KB per message, and the encrypted offer
+        // is close to that. The callee's device fetches it (GET /calls/{id}).
+        $this->broadcast(new CallEvent('incoming', ['call' => $call->present()], [$callee->id]));
         // Phones that are closed: ring them.
         \Illuminate\Support\defer(fn () => $this->ringPhones($call));
 
@@ -80,7 +82,7 @@ class Calls
 
         $taken = Call::whereKey($call->id)->where('status', Call::RINGING)->update([
             'status' => Call::ACTIVE, 'answered_device' => $device, 'answered_at' => now(),
-            'offer' => null, 'caller_ice' => null, 'updated_at' => now(),
+            'offer' => null, 'caller_ice' => null, 'answer' => json_encode($answer), 'updated_at' => now(),
         ]);
 
         if (! $taken) {
@@ -88,7 +90,8 @@ class Calls
         }
 
         $call->refresh()->load('caller', 'callee');
-        $this->broadcast(new CallEvent('answered', ['call' => $call->present(), 'answer' => $answer], [$call->caller_id, $call->callee_id]));
+        // The caller's device fetches the answer (too big to send live).
+        $this->broadcast(new CallEvent('answered', ['call' => $call->present()], [$call->caller_id, $call->callee_id]));
         \Illuminate\Support\defer(fn () => $this->stopRinging($call));
 
         return $call;
@@ -146,10 +149,31 @@ class Calls
             });
         }
 
+        // New connection offers/answers are big: kept for two minutes, and only a pointer is
+        // sent live (the other device fetches it).
+        if (in_array($type, ['offer', 'answer'], true)) {
+            $ref = (string) \Illuminate\Support\Str::uuid();
+            \Illuminate\Support\Facades\Cache::put("call-signal:{$call->id}:{$ref}", ['for' => $call->otherThan($user), 'data' => $data], 120);
+            $data = ['ref' => $ref];
+        }
+
         $call->touch();
         $this->broadcast(new CallEvent('signal', [
             'call_id' => $call->id, 'from_user' => $user->id, 'from_device' => $device, 'type' => $type, 'data' => $data,
         ], [$call->otherThan($user)]));
+    }
+
+    /**
+     * A big signal (see above), for the person it was meant for.
+     *
+     * @return array<string, mixed>
+     */
+    public function fetchSignal(User $user, Call $call, string $ref): array
+    {
+        $kept = \Illuminate\Support\Facades\Cache::get("call-signal:{$call->id}:{$ref}");
+        abort_unless(is_array($kept) && $kept['for'] === $user->id, 404);
+
+        return $kept['data'];
     }
 
     /** Still in the call (so a call whose phones vanished gets ended by cleanup). */
@@ -231,7 +255,7 @@ class Calls
     private function finish(Call $call, string $status, ?User $by): Call
     {
         $changed = Call::whereKey($call->id)->whereIn('status', [Call::RINGING, Call::ACTIVE])->update([
-            'status' => $status, 'ended_at' => now(), 'ended_by' => $by?->id, 'offer' => null, 'caller_ice' => null, 'updated_at' => now(),
+            'status' => $status, 'ended_at' => now(), 'ended_by' => $by?->id, 'offer' => null, 'caller_ice' => null, 'answer' => null, 'updated_at' => now(),
         ]);
 
         $call->refresh()->load('caller', 'callee');

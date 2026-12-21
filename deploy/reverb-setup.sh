@@ -38,6 +38,9 @@ put REVERB_SERVER_HOST 127.0.0.1
 put REVERB_SERVER_PORT "$PORT"
 [ "$(get BROADCAST_CONNECTION)" = "reverb" ] || put BROADCAST_CONNECTION reverb
 # …and phones/browsers connect through Apache, over https, on the site's own address.
+# Encrypted messages are bigger than plain text: allow up to 200 KB per message (default 10 KB).
+put REVERB_MAX_REQUEST_SIZE 200000
+put REVERB_APP_MAX_MESSAGE_SIZE 200000
 put VITE_REVERB_APP_KEY "$KEY"
 put VITE_REVERB_HOST "$DOMAIN"
 put VITE_REVERB_PORT 443

@@ -91,9 +91,13 @@ class CallsTest extends TestCase
             ->assertJsonMissingPath('call.offer')
             ->json('call.id');
 
+        // The live note is small (the live connection takes ~10 KB a message); the offer is fetched.
         Event::assertDispatched(CallEvent::class, fn (CallEvent $e) => $e->name === 'incoming'
             && $e->userIds === [$this->dovid->id]
-            && $e->payload['call']['offer']['ct'] === base64_encode('{"type":"offer","sdp":"v=0"}'));
+            && $e->payload['call']['id'] === $id
+            && ! isset($e->payload['call']['offer']));
+        $this->actingAs($this->dovid)->getJson("/calls/{$id}")->assertJsonPath('call.offer.ct', base64_encode('{"type":"offer","sdp":"v=0"}'));
+        $this->actingAs($this->shiya)->getJson("/calls/{$id}")->assertJsonMissingPath('call.offer');
 
         // Opening the app from the ringing notification: the call (and how to answer it) is there.
         $this->actingAs($this->dovid)->getJson('/calls/current')->assertJsonPath('call.id', $id)
@@ -131,6 +135,9 @@ class CallsTest extends TestCase
             ->assertJsonPath('call.answered_device', 'dovid-phone');
         // His other phone was too late.
         $this->answer($this->dovid, $call, 'dovid-tablet')->assertStatus(422)->assertJsonValidationErrors('call');
+        // The caller fetches the (encrypted) answer; nobody else gets it.
+        $this->actingAs($this->shiya)->getJson("/calls/{$call->id}")->assertJsonPath('call.answer.ct', base64_encode('{"type":"answer","sdp":"v=0"}'));
+        $this->actingAs($this->dovid)->getJson("/calls/{$call->id}")->assertJsonMissingPath('call.answer');
 
         $this->travel(252)->seconds();
         $this->actingAs($this->dovid)->postJson("/calls/{$call->id}/end")->assertJsonPath('call.status', 'ended');
@@ -199,8 +206,23 @@ class CallsTest extends TestCase
         // Once answered: only the phone that answered.
         $this->actingAs($this->dovid)->postJson("/calls/{$call->id}/signal", ['device_id' => 'dovid-tablet', 'type' => 'state', 'data' => ['camera' => true]])->assertForbidden();
         $this->actingAs($this->dovid)->postJson("/calls/{$call->id}/signal", ['device_id' => 'dovid-phone', 'type' => 'state', 'data' => ['camera' => true]])->assertOk();
-        // A new connection offer must be encrypted too.
+        // A new connection offer must be encrypted too…
         $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/signal", ['device_id' => 'shiya-laptop', 'type' => 'offer', 'data' => ['sdp' => 'v=0']])->assertStatus(422);
+
+        // …and is passed by reference: the other phone fetches it, nobody else can.
+        $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/signal", ['device_id' => 'shiya-laptop', 'type' => 'offer', 'data' => ['cipher' => ChatTest::enc('restart')]])->assertOk();
+        $ref = null;
+        Event::assertDispatched(CallEvent::class, function (CallEvent $e) use (&$ref) {
+            if ($e->name === 'signal' && $e->payload['type'] === 'offer') {
+                $ref = $e->payload['data']['ref'];
+
+                return ! isset($e->payload['data']['cipher']);
+            }
+
+            return false;
+        });
+        $this->actingAs($this->dovid)->getJson("/calls/{$call->id}/signals/{$ref}")->assertJsonPath('data.cipher.ct', base64_encode('restart'));
+        $this->actingAs($this->shiya)->getJson("/calls/{$call->id}/signals/{$ref}")->assertNotFound();
     }
 
     public function test_calls_that_ring_out_or_go_quiet_are_closed()
