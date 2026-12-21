@@ -209,7 +209,7 @@ export default function ChatPage({
     return (
         <>
             <Head title={open ? open.title : 'Chat'} />
-            <div className="flex h-[calc(100dvh-4rem)] min-h-0 w-full">
+            <div className="flex h-[calc(100dvh-4rem-var(--call-bar,0px))] min-h-0 w-full">
                 {/* The list of chats (on phones: only when no chat is open). */}
                 <aside
                     className={cn(

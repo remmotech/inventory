@@ -251,7 +251,7 @@ class CallsTest extends TestCase
             && $r['message']['data']['call_id'] === (string) $call->id
             && $r['message']['data']['name'] === 'Shiya'
             && $r['message']['data']['media'] === 'video'
-            && $r['message']['android']['ttl'] === '45s');
+            && $r['message']['android']['ttl'] === '20s');
 
         $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/end");
         Http::assertSent(fn (Request $r) => ($r['message']['data']['type'] ?? null) === 'call-end'

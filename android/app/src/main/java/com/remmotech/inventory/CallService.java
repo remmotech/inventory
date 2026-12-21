@@ -45,7 +45,11 @@ public class CallService extends Service {
         boolean video = intent.getBooleanExtra("video", false);
         CallNotifications.channels(this);
 
-        Intent open = new Intent(this, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        // Tapping it brings the call screen back (not just the app).
+        Intent open = new Intent(this, MainActivity.class)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(CallNativePlugin.EXTRA_ACTION, "show")
+                .putExtra(CallNativePlugin.EXTRA_CALL, callId);
         android.app.PendingIntent tap = android.app.PendingIntent.getActivity(this, 7711, open,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
         android.app.PendingIntent hangup = CallNotifications.broadcastIntent(this, "hangup", callId, 7712);

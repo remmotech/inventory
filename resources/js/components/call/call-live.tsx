@@ -14,6 +14,7 @@ import {
     onEnded,
     onSignal,
     setCallUser,
+    setMinimized,
     setPip,
 } from '@/lib/calls';
 import type { CallInfo } from '@/lib/calls';
@@ -41,6 +42,13 @@ async function fetchCall(url: string): Promise<CallInfo | null> {
 /** Opened from the phone's ringing screen: show the call, or answer it straight away. */
 async function nativeAction(action: string | null, callId: string | null) {
     if (!action || !callId) {
+        return;
+    }
+
+    if (action === 'show') {
+        setPip(false);
+        setMinimized(false);
+
         return;
     }
 

@@ -13,7 +13,7 @@ class Call extends Model
     public const ACTIVE = 'active';
 
     /** How long it rings before it counts as missed. */
-    public const RING_SECONDS = 45;
+    public const RING_SECONDS = 20;
 
     protected $guarded = ['id'];
 

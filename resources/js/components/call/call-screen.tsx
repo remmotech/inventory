@@ -346,30 +346,9 @@ export function CallScreen() {
         );
     }
 
+    // Minimized: the green bar under the header (CallReturnBar) brings it back.
     if (state.minimized && state.phase !== 'incoming') {
-        return (
-            <>
-                <RemoteAudio stream={state.remoteStream} />
-                <button
-                    type="button"
-                    onClick={() => setMinimized(false)}
-                    className="fixed inset-x-3 top-[max(0.5rem,env(safe-area-inset-top))] z-[250] mx-auto flex max-w-md items-center gap-3 rounded-full bg-emerald-600 px-4 py-2 text-left text-sm text-white shadow-lg"
-                >
-                    {state.camera || showVideo ? (
-                        <Video className="size-4" />
-                    ) : (
-                        <Phone className="size-4" />
-                    )}
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                        {name}
-                    </span>
-                    <span className="tabular-nums">
-                        <Status state={state} timer={timer} />
-                    </span>
-                    <span className="text-xs opacity-80">Tap to return</span>
-                </button>
-            </>
-        );
+        return <RemoteAudio stream={state.remoteStream} />;
     }
 
     const sendReply = async (text: string) => {
@@ -417,6 +396,7 @@ export function CallScreen() {
 
     return (
         <div
+            data-call-screen
             className="fixed inset-0 z-[300] flex flex-col overflow-hidden bg-gradient-to-b from-neutral-800 to-neutral-950 text-white select-none"
             onClick={() => inVideo && setControls((c) => !c)}
         >
@@ -701,6 +681,73 @@ export function CallScreen() {
                     </p>
                 )}
             </div>
+        </div>
+    );
+}
+
+/**
+ * While a call is minimized: a green strip under the app's header, on every page (like
+ * WhatsApp's "Tap to return to call"). It takes its own space, so it never covers anything.
+ */
+export function CallReturnBar() {
+    const state = useCall();
+    const timer = useTimer(state.connectedAt);
+    const shown =
+        state.minimized &&
+        state.phase !== 'idle' &&
+        state.phase !== 'incoming' &&
+        !state.pip;
+
+    // Full-height pages (Chat) leave room for it.
+    useEffect(() => {
+        document.documentElement.style.setProperty(
+            '--call-bar',
+            shown ? '2.75rem' : '0px',
+        );
+
+        return () =>
+            document.documentElement.style.setProperty('--call-bar', '0px');
+    }, [shown]);
+
+    if (!shown) {
+        return null;
+    }
+
+    const video =
+        state.camera ||
+        (state.remoteCamera &&
+            (state.remoteStream?.getVideoTracks().length ?? 0) > 0);
+
+    return (
+        <div className="sticky top-0 z-40 flex h-11 shrink-0 items-center gap-2 bg-emerald-600 pr-1.5 pl-3 text-sm text-white">
+            <button
+                type="button"
+                onClick={() => setMinimized(false)}
+                className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
+            >
+                {video ? (
+                    <Video className="size-4 shrink-0" />
+                ) : (
+                    <Phone className="size-4 shrink-0" />
+                )}
+                <span className="truncate font-medium">
+                    {state.peer?.name ?? 'Call'}
+                </span>
+                <span className="shrink-0 tabular-nums opacity-90">
+                    <Status state={state} timer={timer} />
+                </span>
+                <span className="ml-auto shrink-0 text-xs opacity-90">
+                    Tap to return
+                </span>
+            </button>
+            <button
+                type="button"
+                onClick={() => void hangUp()}
+                aria-label="End call"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-red-600"
+            >
+                <PhoneOff className="size-4" />
+            </button>
         </div>
     );
 }

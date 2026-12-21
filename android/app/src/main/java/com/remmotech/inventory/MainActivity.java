@@ -47,6 +47,11 @@ public class MainActivity extends BridgeActivity {
 
         intent.removeExtra(CallNativePlugin.EXTRA_ACTION);
 
+        if ("show".equals(action)) {
+            CallNativePlugin.setPending(action, callId);
+            return;
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);

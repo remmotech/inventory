@@ -1,5 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { ArrowLeft } from 'lucide-react';
+import { setMinimized } from '@/lib/calls';
 import { Button } from '@/components/ui/button';
 import { dashboard } from '@/routes';
 import type { BreadcrumbItem } from '@/types';
@@ -113,6 +114,13 @@ if (typeof window !== 'undefined') {
             .then(({ App }) =>
                 App.addListener('backButton', () => {
                     const path = window.location.pathname;
+
+                    // On the call screen: shrink the call to the bar (it keeps going).
+                    if (document.querySelector('[data-call-screen]')) {
+                        setMinimized(true);
+
+                        return;
+                    }
 
                     // An open dialog or menu closes first (as Escape does).
                     if (

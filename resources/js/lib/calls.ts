@@ -92,6 +92,9 @@ const idle: CallState = {
     error: null,
 };
 
+/** How long a call rings before it counts as missed (the server's Call::RING_SECONDS). */
+const RING_MS = 20_000;
+
 let state: CallState = idle;
 const listeners = new Set<() => void>();
 
@@ -474,7 +477,7 @@ export async function startCall(
             if (state.phase === 'outgoing') {
                 void hangUp('No answer');
             }
-        }, 45_000);
+        }, RING_MS);
     } catch (e) {
         tones.stop();
         finish(null);
@@ -515,7 +518,7 @@ export function incoming(call: CallInfo) {
         if (state.phase === 'incoming' && state.call?.id === call.id) {
             finish('Missed call');
         }
-    }, 50_000);
+    }, RING_MS + 5_000);
 }
 
 /** Pick up. With video if it's a video call (and the camera is allowed). */

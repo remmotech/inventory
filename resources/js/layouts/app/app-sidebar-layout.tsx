@@ -5,6 +5,7 @@ import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
 import { AppLockScreen } from '@/components/app-lock-screen';
 import { CallLive } from '@/components/call/call-live';
+import { CallReturnBar } from '@/components/call/call-screen';
 import { ChatLive } from '@/components/chat/chat-live';
 import { DraftsTray } from '@/components/inventory/drafts-tray';
 import { ScanFab } from '@/components/inventory/scan-fab';
@@ -25,6 +26,7 @@ export default function AppSidebarLayout({
             <AppSidebar />
             <AppContent variant="sidebar" className="min-w-0 overflow-x-clip">
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
+                <CallReturnBar />
                 {/* A new page fades in (see "Page transitions" in app.css). Settings animates
                     only its own content, so its title and tabs stay still. */}
                 <div
