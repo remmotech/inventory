@@ -21,6 +21,7 @@ import {
     photoPayload,
 } from '@/components/inventory/photo-manager';
 import type { PhotoEntry } from '@/components/inventory/photo-manager';
+import { ExistingItemActions } from '@/components/inventory/existing-item-actions';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,7 +40,14 @@ import { ItemTypePicker } from '@/components/inventory/item-type';
 import { lookupMessage } from '@/components/inventory/lookup-limit';
 import { useDraft, useDraftList } from '@/hooks/use-draft';
 import { deleteDraft, draftText, sendOrDraft } from '@/lib/drafts';
-import type { Category, Item, ItemType, LookupProduct, Option } from '@/types';
+import type {
+    Category,
+    Item,
+    ItemType,
+    LookupProduct,
+    LookupResult,
+    Option,
+} from '@/types';
 
 type Prefill = {
     barcode: string | null;
@@ -97,6 +105,9 @@ export default function ItemForm({
     const [scanOpen, setScanOpen] = useState(false);
     const [scanBusy, setScanBusy] = useState(false);
     const [scanNote, setScanNote] = useState<string | null>(null);
+    // Scanned a code another item already has: offer that item (sell, rent, open).
+    const [scannedExisting, setScannedExisting] =
+        useState<LookupResult['existing']>(null);
     const [refreshBusy, setRefreshBusy] = useState(false);
     const [undo, setUndo] = useState<{
         data: typeof form.data;
@@ -243,12 +254,14 @@ export default function ItemForm({
 
         setRefreshBusy(true);
         setScanNote(null);
+        setScannedExisting(null);
 
         try {
             const r = await lookupCode(code, { fresh: true, itemId: item?.id });
 
             if (r.existing) {
                 setScanNote(`“${r.existing.name}” already has this code.`);
+                setScannedExisting(r.existing);
 
                 return;
             }
@@ -381,9 +394,12 @@ export default function ItemForm({
 
             if (r.existing && r.existing.id !== item?.id) {
                 setScanNote(`“${r.existing.name}” already has this code.`);
+                setScannedExisting(r.existing);
 
                 return;
             }
+
+            setScannedExisting(null);
 
             if (!r.found) {
                 setScanNote(
@@ -544,6 +560,20 @@ export default function ItemForm({
                                     </Button>
                                 )}
                             </Field>
+                            {scannedExisting && !editing && (
+                                <div className="space-y-2 rounded-lg border bg-muted/40 p-3 sm:col-span-2">
+                                    <p className="text-sm">
+                                        <span className="font-medium">
+                                            {scannedExisting.name}
+                                        </span>{' '}
+                                        is already in inventory (
+                                        {scannedExisting.quantity} in stock).
+                                    </p>
+                                    <ExistingItemActions
+                                        item={scannedExisting}
+                                    />
+                                </div>
+                            )}
                             <Field
                                 label="Name"
                                 htmlFor="name"

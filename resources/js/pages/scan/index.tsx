@@ -1,6 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    CalendarClock,
     CheckCircle2,
     ExternalLink,
     ImageIcon,
@@ -9,11 +8,11 @@ import {
     Plus,
     RotateCcw,
     SearchX,
-    ShoppingCart,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Pill } from '@/components/inventory/badges';
+import { ExistingItemActions } from '@/components/inventory/existing-item-actions';
 import { PageShell, Panel } from '@/components/inventory/page';
 import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
@@ -248,42 +247,23 @@ function ResultCard({
                         <Pill color="green">Already in your inventory</Pill>
                         <p className="mt-2 text-lg font-semibold">{e.name}</p>
                         <p className="text-sm text-muted-foreground">
-                            {e.quantity} in stock
+                            {e.quantity} in stock ·{' '}
+                            {e.type === 'sellable'
+                                ? 'Sellable'
+                                : e.type === 'rentable'
+                                  ? 'Rentable'
+                                  : 'Internal (your own gear)'}
                         </p>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                        <Button
-                            className="h-11"
-                            onClick={() => onAddOne(e.id, e.name)}
-                        >
-                            <Plus /> Add 1 to stock
-                        </Button>
-                        {e.type === 'rentable' && (
-                            <Button variant="outline" className="h-11" asChild>
-                                <Link href={`/rentals/create?item=${e.id}`}>
-                                    <CalendarClock /> Rent out
-                                </Link>
-                            </Button>
-                        )}
-                        {e.type === 'sellable' && (
-                            <Button variant="outline" className="h-11" asChild>
-                                <Link href={`/sales/create?item=${e.id}`}>
-                                    <ShoppingCart /> Sell
-                                </Link>
-                            </Button>
-                        )}
-                        <Button
-                            variant="outline"
-                            className={
-                                e.type === 'rentable' || e.type === 'sellable'
-                                    ? 'col-span-2 h-11'
-                                    : 'h-11'
-                            }
-                            asChild
-                        >
-                            <Link href={e.url}>Open item</Link>
-                        </Button>
-                    </div>
+                    {/* Sell / Rent out (by its type), or open it. */}
+                    <ExistingItemActions item={e} />
+                    <Button
+                        variant="outline"
+                        className="h-11 w-full"
+                        onClick={() => onAddOne(e.id, e.name)}
+                    >
+                        <Plus /> Add 1 to stock
+                    </Button>
                     <Button
                         variant="ghost"
                         className="h-11 w-full"
