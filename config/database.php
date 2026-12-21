@@ -40,9 +40,12 @@ return [
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
             // Wait (up to 5 s) for another save to finish instead of failing with "database is locked".
             'busy_timeout' => env('DB_BUSY_TIMEOUT', 5000),
-            'journal_mode' => null,
-            'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+            // WAL: reading never blocks saving (and the other way round).
+            'journal_mode' => env('DB_JOURNAL_MODE', 'wal'),
+            'synchronous' => env('DB_SYNCHRONOUS', 'normal'),
+            // Saves take their turn from the start, so they wait (busy_timeout) instead of
+            // failing straight away with "database is locked" when two happen at once.
+            'transaction_mode' => env('DB_TRANSACTION_MODE', 'IMMEDIATE'),
         ],
 
         'mysql' => [

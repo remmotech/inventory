@@ -27,6 +27,8 @@ as_app "npm ci --no-audit --no-fund --loglevel=error && npm run build >/dev/null
 
 echo "==> Database"
 as_app "php artisan migrate --force"
+# The database and its side files (WAL) belong to the app (not root), or saving fails.
+chown "$APP_USER:$APP_USER" "$APP_DIR"/database/database.sqlite* 2>/dev/null || true
 as_app "php artisan storage:link >/dev/null 2>&1 || true"
 
 echo "==> Caches"

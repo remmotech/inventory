@@ -280,7 +280,7 @@ async function makeConnection(): Promise<RTCPeerConnection> {
         const c = e.candidate.toJSON();
 
         if (state.call) {
-            void signal('ice', c as Record<string, unknown>);
+            queueIce(c);
         } else {
             outgoingIce.push(c);
         }
@@ -380,6 +380,23 @@ async function signal(
     }
 }
 
+// Our candidates go out in small batches (one request instead of a dozen at once).
+let iceBatch: RTCIceCandidateInit[] = [];
+let iceTimer = 0;
+
+function queueIce(c: RTCIceCandidateInit) {
+    iceBatch.push(c);
+    window.clearTimeout(iceTimer);
+    iceTimer = window.setTimeout(() => {
+        const candidates = iceBatch;
+        iceBatch = [];
+
+        if (candidates.length) {
+            void signal('ice', { candidates });
+        }
+    }, 200);
+}
+
 async function addIce(c: RTCIceCandidateInit) {
     if (!pc || !pc.remoteDescription) {
         pendingIce.push(c);
@@ -469,7 +486,7 @@ export async function startCall(
         set({ call: r.call });
         const early = outgoingIce;
         outgoingIce = [];
-        early.forEach((c) => void signal('ice', c as Record<string, unknown>));
+        early.forEach(queueIce);
         startTimers();
         void native.started();
 
@@ -590,7 +607,7 @@ export async function answer(withVideo?: boolean) {
         set({ call: r.call });
         const mine = outgoingIce;
         outgoingIce = [];
-        mine.forEach((c) => void signal('ice', c as Record<string, unknown>));
+        mine.forEach(queueIce);
         startTimers();
         void native.started();
 
@@ -687,8 +704,8 @@ export function onEnded(call: CallInfo) {
                   ? 'No answer'
                   : 'Missed call'
               : 'Call ended';
-    tones.end();
     finish(text);
+    tones.end();
 }
 
 export async function onSignal(e: {
@@ -725,7 +742,12 @@ export async function onSignal(e: {
 
     switch (e.type) {
         case 'ice':
-            await addIce(e.data as RTCIceCandidateInit);
+            for (const c of Array.isArray(e.data.candidates)
+                ? (e.data.candidates as RTCIceCandidateInit[])
+                : [e.data as RTCIceCandidateInit]) {
+                await addIce(c);
+            }
+
             break;
         case 'offer':
             // A fresh route from the caller (network changed).
@@ -1013,7 +1035,11 @@ async function checkStats() {
 }
 
 function finish(text: string | null) {
+    // Whatever ended it (timed out, no answer, hung up…), the ringing stops.
+    tones.stop();
     window.clearTimeout(ringTimer);
+    window.clearTimeout(iceTimer);
+    iceBatch = [];
     window.clearInterval(pingTimer);
     window.clearInterval(statsTimer);
     window.clearTimeout(disconnectTimer);

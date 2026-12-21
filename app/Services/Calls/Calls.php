@@ -140,11 +140,14 @@ class Calls
         abort_unless($fromCaller ? $device === $call->caller_device : ($call->status === Call::RINGING || $device === $call->answered_device), 403);
 
         if ($type === 'ice' && $fromCaller && $call->status === Call::RINGING) {
-            DB::transaction(function () use ($call, $data) {
-                $fresh = Call::lockForUpdate()->find($call->id);
+            // Devices send their candidates in batches ({candidates: [...]}); one save per batch.
+            $batch = isset($data['candidates']) && is_array($data['candidates']) ? array_values($data['candidates']) : [$data];
 
-                if ($fresh && $fresh->status === Call::RINGING && count($fresh->caller_ice ?? []) < 40) {
-                    $fresh->forceFill(['caller_ice' => [...($fresh->caller_ice ?? []), $data]])->save();
+            DB::transaction(function () use ($call, $batch) {
+                $fresh = Call::find($call->id);
+
+                if ($fresh && $fresh->status === Call::RINGING) {
+                    $fresh->forceFill(['caller_ice' => array_slice([...($fresh->caller_ice ?? []), ...$batch], 0, 40)])->save();
                 }
             });
         }
@@ -153,11 +156,15 @@ class Calls
         // sent live (the other device fetches it).
         if (in_array($type, ['offer', 'answer'], true)) {
             $ref = (string) \Illuminate\Support\Str::uuid();
-            \Illuminate\Support\Facades\Cache::put("call-signal:{$call->id}:{$ref}", ['for' => $call->otherThan($user), 'data' => $data], 120);
+            self::store()->put("call-signal:{$call->id}:{$ref}", ['for' => $call->otherThan($user), 'data' => $data], 120);
             $data = ['ref' => $ref];
         }
 
-        $call->touch();
+        // "Still in the call": saved at most every 10 seconds (bursts of signals don't each save).
+        if ($call->updated_at === null || $call->updated_at->lt(now()->subSeconds(10))) {
+            $call->touch();
+        }
+
         $this->broadcast(new CallEvent('signal', [
             'call_id' => $call->id, 'from_user' => $user->id, 'from_device' => $device, 'type' => $type, 'data' => $data,
         ], [$call->otherThan($user)]));
@@ -170,7 +177,7 @@ class Calls
      */
     public function fetchSignal(User $user, Call $call, string $ref): array
     {
-        $kept = \Illuminate\Support\Facades\Cache::get("call-signal:{$call->id}:{$ref}");
+        $kept = self::store()->get("call-signal:{$call->id}:{$ref}");
         abort_unless(is_array($kept) && $kept['for'] === $user->id, 404);
 
         return $kept['data'];
@@ -181,7 +188,7 @@ class Calls
     {
         abort_unless($call->involves($user), 403);
 
-        if ($call->isOpen()) {
+        if ($call->isOpen() && ($call->updated_at === null || $call->updated_at->lt(now()->subSeconds(10)))) {
             $call->touch();
         }
 
@@ -193,7 +200,9 @@ class Calls
     {
         $this->cleanup();
 
-        return Call::with('caller', 'callee')->where('callee_id', $user->id)->where('status', Call::RINGING)->latest('id')->first();
+        // Only while it's still really ringing (not one that's about to be marked missed).
+        return Call::with('caller', 'callee')->where('callee_id', $user->id)->where('status', Call::RINGING)
+            ->where('created_at', '>', now()->subSeconds(Call::RING_SECONDS))->latest('id')->first();
     }
 
     /** Ringing too long → missed; a call nobody's checked in on for 2 minutes → ended. */
@@ -384,6 +393,12 @@ class Calls
         if (! $ok) {
             throw ValidationException::withMessages(['cipher' => 'The call setup must be encrypted on the device.']);
         }
+    }
+
+    /** Short-lived call details: kept where request limits are counted (files), off the database. */
+    private static function store(): \Illuminate\Contracts\Cache\Repository
+    {
+        return \Illuminate\Support\Facades\Cache::store(config('cache.limiter'));
     }
 
     /** Live delivery is best effort: never let a Reverb hiccup break a call record. */

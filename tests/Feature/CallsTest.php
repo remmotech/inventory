@@ -194,7 +194,11 @@ class CallsTest extends TestCase
         // While it rings, the caller's early candidates are kept for a phone that opens later.
         $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/signal", ['device_id' => 'shiya-laptop', 'type' => 'ice', 'data' => $ice])->assertOk();
         $this->assertSame([$ice], $call->fresh()->caller_ice);
-        $this->actingAs($this->dovid)->getJson('/calls/current')->assertJsonPath('call.caller_ice.0.sdpMid', '0');
+        // Usually they come in batches.
+        $more = [['candidate' => 'candidate:2 1 udp 1 192.0.2.2 5000 typ srflx', 'sdpMid' => '0']];
+        $this->actingAs($this->shiya)->postJson("/calls/{$call->id}/signal", ['device_id' => 'shiya-laptop', 'type' => 'ice', 'data' => ['candidates' => $more]])->assertOk();
+        $this->assertSame([$ice, $more[0]], $call->fresh()->caller_ice);
+        $this->actingAs($this->dovid)->getJson('/calls/current')->assertJsonPath('call.caller_ice.1.sdpMid', '0');
         Event::assertDispatched(CallEvent::class, fn (CallEvent $e) => $e->name === 'signal' && $e->userIds === [$this->dovid->id]);
 
         // Not from another of the caller's devices, nor from outsiders.
@@ -229,7 +233,10 @@ class CallsTest extends TestCase
     {
         $c = $this->dm();
         $ringing = Call::find($this->ring($this->shiya, $c)->json('call.id'));
-        $this->travel(61)->seconds();
+        // Rang out: opening the app doesn't ring for it any more.
+        $this->travel(21)->seconds();
+        $this->actingAs($this->dovid)->getJson('/calls/current')->assertJsonPath('call', null);
+        $this->travel(40)->seconds();
         $this->artisan('calls:cleanup')->assertSuccessful();
         $this->assertSame('missed', $ringing->fresh()->status);
 
