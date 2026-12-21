@@ -1,0 +1,211 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Events\ChatMessageUpdated;
+use App\Models\ChatDeviceKey;
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\PushDevice;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class ChatExtrasTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $shiya;
+
+    private User $dovid;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withoutVite();
+        $this->withoutDefer();
+        Http::preventStrayRequests();
+        $this->shiya = User::factory()->create(['name' => 'Shiya']);
+        $this->dovid = User::factory()->create(['name' => 'Dovid']);
+    }
+
+    private function dm(): Conversation
+    {
+        $this->actingAs($this->shiya)->get("/chat/with/{$this->dovid->id}");
+
+        return Conversation::where('type', 'direct')->sole();
+    }
+
+    private function secureChat(): Conversation
+    {
+        $this->actingAs($this->shiya)->get("/chat/secure/{$this->dovid->id}")->assertRedirect();
+
+        return Conversation::where('type', 'secure')->sole();
+    }
+
+    private function say(User $u, Conversation $c, array $data)
+    {
+        return $this->actingAs($u)->postJson("/chat/{$c->id}/messages", $data);
+    }
+
+    /** What a device would send: only encrypted text, per device. */
+    private function cipher(): array
+    {
+        return ['v' => 1, 'from' => 'dev-a', 'iv' => 'aXY=', 'ct' => 'Y2lwaGVy', 'keys' => ['dev-a' => ['iv' => 'aXY=', 'k' => 'a2V5'], 'dev-b' => ['iv' => 'aXY=', 'k' => 'a2V5']]];
+    }
+
+    public function test_messages_are_stored_encrypted_at_rest()
+    {
+        $c = $this->dm();
+        $id = $this->say($this->shiya, $c, ['body' => 'Bank code is 4421'])->json('message.id');
+
+        $raw = DB::table('messages')->where('id', $id)->value('body');
+        $this->assertStringNotContainsString('4421', $raw);
+        $this->assertSame('Bank code is 4421', Message::find($id)->body);
+    }
+
+    public function test_replies_point_at_the_original()
+    {
+        $c = $this->dm();
+        $first = $this->say($this->shiya, $c, ['body' => 'Who has the van?'])->json('message.id');
+
+        $this->say($this->dovid, $c, ['body' => 'Me', 'reply_to_id' => $first])
+            ->assertCreated()
+            ->assertJsonPath('message.reply_to_id', $first)
+            ->assertJsonPath('message.reply_to.body', 'Who has the van?')
+            ->assertJsonPath('message.reply_to.user_name', 'Shiya');
+
+        // Replying to a message from another chat isn't possible.
+        $other = Conversation::where('type', 'team')->firstOr(fn () => app(\App\Services\Chat\Chat::class)->team());
+        $this->say($this->dovid, $other, ['body' => 'x', 'reply_to_id' => $first])->assertJsonPath('message.reply_to_id', null);
+    }
+
+    public function test_your_own_message_can_be_edited_and_deleted_for_everyone_for_15_minutes()
+    {
+        Event::fake([ChatMessageUpdated::class]);
+        $c = $this->dm();
+        $id = $this->say($this->shiya, $c, ['body' => 'Meet at 3'])->json('message.id');
+
+        $this->actingAs($this->shiya)->patchJson("/chat/{$c->id}/messages/{$id}", ['body' => 'Meet at 4'])
+            ->assertOk()->assertJsonPath('message.body', 'Meet at 4')->assertJsonPath('message.edited', true);
+        Event::assertDispatched(ChatMessageUpdated::class);
+
+        // Not someone else's.
+        $this->actingAs($this->dovid)->patchJson("/chat/{$c->id}/messages/{$id}", ['body' => 'hacked'])->assertForbidden();
+        $this->actingAs($this->dovid)->deleteJson("/chat/{$c->id}/messages/{$id}", ['for' => 'everyone'])->assertStatus(422);
+
+        // After 15 minutes: no more.
+        $this->travel(16)->minutes();
+        $this->actingAs($this->shiya)->patchJson("/chat/{$c->id}/messages/{$id}", ['body' => 'late'])->assertStatus(422);
+        $this->actingAs($this->shiya)->deleteJson("/chat/{$c->id}/messages/{$id}", ['for' => 'everyone'])->assertStatus(422);
+        $this->travelBack();
+
+        $fresh = $this->say($this->shiya, $c, ['body' => 'oops wrong chat'])->json('message.id');
+        $this->actingAs($this->shiya)->deleteJson("/chat/{$c->id}/messages/{$fresh}", ['for' => 'everyone'])
+            ->assertOk()->assertJsonPath('message.deleted', true)->assertJsonPath('message.body', '');
+        $this->assertSame('', Message::find($fresh)->body);
+    }
+
+    public function test_delete_for_me_hides_it_only_for_me()
+    {
+        $c = $this->dm();
+        $id = $this->say($this->shiya, $c, ['body' => 'Hi'])->json('message.id');
+
+        $this->actingAs($this->dovid)->deleteJson("/chat/{$c->id}/messages/{$id}", ['for' => 'me'])->assertOk();
+
+        $this->actingAs($this->dovid)->get("/chat/{$c->id}")->assertInertia(fn ($page) => $page->has('open.messages', 0));
+        $this->actingAs($this->shiya)->get("/chat/{$c->id}")->assertInertia(fn ($page) => $page->has('open.messages', 1));
+    }
+
+    public function test_one_reaction_each_and_the_same_one_again_takes_it_off()
+    {
+        $c = $this->dm();
+        $id = $this->say($this->shiya, $c, ['body' => 'Done!'])->json('message.id');
+
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/messages/{$id}/react", ['emoji' => '👍'])
+            ->assertJsonPath('message.reactions.0.emoji', '👍')
+            ->assertJsonPath('message.reactions.0.users', [$this->dovid->id]);
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/messages/{$id}/react", ['emoji' => '❤️'])
+            ->assertJsonCount(1, 'message.reactions')->assertJsonPath('message.reactions.0.emoji', '❤️');
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/messages/{$id}/react", ['emoji' => '❤️'])
+            ->assertJsonCount(0, 'message.reactions');
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/messages/{$id}/react", ['emoji' => '💩'])->assertStatus(422);
+    }
+
+    public function test_secure_chats_hold_only_encrypted_text_and_disappear_after_an_hour_by_default()
+    {
+        $c = $this->secureChat();
+        $this->assertSame(3600, $c->ttl_seconds);
+        // Its own chat, separate from the normal direct one.
+        $this->assertNotSame($c->id, $this->dm()->id);
+
+        $this->say($this->shiya, $c, ['body' => 'plain text'])->assertStatus(422)->assertJsonValidationErrors('cipher');
+
+        $r = $this->say($this->shiya, $c, ['cipher' => $this->cipher(), 'body' => 'ignored'])->assertCreated();
+        $r->assertJsonPath('message.body', '')->assertJsonPath('message.cipher.ct', 'Y2lwaGVy');
+        $this->assertNotNull($r->json('message.expires_at'));
+
+        // Gone after an hour: not listed, and removed by the minute job.
+        $this->travel(61)->minutes();
+        $this->actingAs($this->dovid)->get("/chat/{$c->id}")->assertInertia(fn ($page) => $page->has('open.messages', 0));
+        $this->artisan('chat:expire')->assertSuccessful();
+        $this->assertSame(0, Message::count());
+    }
+
+    public function test_either_person_can_change_the_timer_up_to_an_hour()
+    {
+        $c = $this->secureChat();
+
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/timer", ['seconds' => 300])->assertOk();
+        $this->assertSame(300, $c->fresh()->ttl_seconds);
+        $this->assertSame('Dovid set messages to disappear after 5 minutes.', Message::where('kind', 'timer')->sole()->body);
+
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/timer", ['seconds' => 7200])->assertStatus(422);
+        $this->actingAs($this->dovid)->postJson("/chat/{$this->dm()->id}/timer", ['seconds' => 300])->assertStatus(422);
+
+        $expires = $this->say($this->shiya, $c, ['cipher' => $this->cipher()])->json('message.expires_at');
+        $this->assertEqualsWithDelta(now()->addMinutes(5)->timestamp, strtotime($expires), 5);
+    }
+
+    public function test_device_keys_only_public_and_only_for_the_chats_members()
+    {
+        $c = $this->secureChat();
+        $public = json_encode(['kty' => 'EC', 'crv' => 'P-256', 'x' => 'abc', 'y' => 'def']);
+        $private = json_encode(['kty' => 'EC', 'crv' => 'P-256', 'x' => 'abc', 'y' => 'def', 'd' => 'secret']);
+        $device = '4a1c2b3d-0000-4000-8000-000000000001';
+
+        $this->actingAs($this->shiya)->postJson('/chat-keys', ['device_id' => $device, 'public_key' => $private])->assertStatus(422);
+        $this->actingAs($this->shiya)->postJson('/chat-keys', ['device_id' => $device, 'public_key' => $public])->assertOk();
+        $this->assertSame(1, ChatDeviceKey::count());
+
+        $this->actingAs($this->dovid)->getJson("/chat/{$c->id}/keys")
+            ->assertOk()->assertJsonPath('keys.0.id', $device)->assertJsonPath('keys.0.user_id', $this->shiya->id);
+        $this->actingAs(User::factory()->create())->getJson("/chat/{$c->id}/keys")->assertForbidden();
+    }
+
+    public function test_secure_pushes_never_carry_the_text()
+    {
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($key, $pem);
+        $file = tempnam(sys_get_temp_dir(), 'fcm');
+        file_put_contents($file, json_encode(['type' => 'service_account', 'project_id' => 'p', 'client_email' => 'a@p.iam.gserviceaccount.com', 'private_key' => $pem, 'token_uri' => 'https://oauth2.googleapis.com/token']));
+        config(['inventory.push.credentials' => $file]);
+        Http::fake([
+            'oauth2.googleapis.com/token' => Http::response(['access_token' => 't', 'expires_in' => 3599]),
+            'fcm.googleapis.com/*' => Http::response(['name' => 'x']),
+        ]);
+        PushDevice::create(['user_id' => $this->dovid->id, 'token' => 'dovid-phone-bbbbbbbbbbbbbbbb', 'name' => 'Phone', 'last_seen_at' => now()]);
+
+        $c = $this->secureChat();
+        $this->say($this->shiya, $c, ['cipher' => $this->cipher()])->assertCreated();
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'messages:send')
+            && $r['message']['notification']['title'] === '🔒 Secure message from Shiya'
+            && $r['message']['notification']['body'] === 'Open the app to read it.');
+        @unlink($file);
+    }
+}

@@ -17,3 +17,9 @@ Schedule::command('trackers:sync-smartthings')->hourly()->withoutOverlapping();
 
 // The activity log keeps a year.
 Schedule::command('model:prune', ['--model' => [\App\Models\Activity::class]])->dailyAt('03:30');
+
+// Secure chats: messages whose time is up are removed (they're already hidden in the apps).
+\Illuminate\Support\Facades\Artisan::command('chat:expire', function () {
+    $this->info(app(\App\Services\Chat\Chat::class)->expire().' expired chat messages removed.');
+})->purpose('Remove disappeared secure chat messages');
+Schedule::command('chat:expire')->everyMinute()->withoutOverlapping();

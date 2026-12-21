@@ -13,6 +13,14 @@ class Conversation extends Model
 
     public const DIRECT = 'direct';
 
+    /** Two people, end-to-end encrypted, messages disappear (see SECURE_TIMERS). */
+    public const SECURE = 'secure';
+
+    /** How long secure chat messages can stay (seconds): 1, 5, 15, 30 minutes, 1 hour. */
+    public const SECURE_TIMERS = [60, 300, 900, 1800, 3600];
+
+    public const SECURE_DEFAULT = 3600;
+
     protected $guarded = ['id'];
 
     protected function casts(): array
@@ -37,6 +45,11 @@ class Conversation extends Model
     public function isTeam(): bool
     {
         return $this->type === self::TEAM;
+    }
+
+    public function isSecure(): bool
+    {
+        return $this->type === self::SECURE;
     }
 
     public static function directKey(int $a, int $b): string

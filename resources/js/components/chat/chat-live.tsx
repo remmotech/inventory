@@ -42,10 +42,14 @@ export function ChatLive() {
         const own = live.private(`chat.user.${userId}`);
         own.listen(
             '.chat.message',
-            (e: { message: ChatMessage; type: 'team' | 'direct' }) => {
+            (e: {
+                message: ChatMessage;
+                type: 'team' | 'direct' | 'secure';
+            }) => {
                 emitChatEvent({ kind: 'message', ...e });
 
-                if (e.message.user_id === userId) {
+                // Your own, and notes like "set to disappear after…", don't count.
+                if (e.message.user_id === userId || e.message.kind !== 'text') {
                     return;
                 }
 
@@ -56,12 +60,16 @@ export function ChatLive() {
                         toast(
                             e.type === 'team'
                                 ? `${e.message.user_name} · Team chat`
-                                : e.message.user_name,
+                                : e.type === 'secure'
+                                  ? `🔒 ${e.message.user_name}`
+                                  : e.message.user_name,
                             {
-                                description:
-                                    e.message.body.length > 120
-                                        ? `${e.message.body.slice(0, 120)}…`
-                                        : e.message.body,
+                                // Secure chats: never the text (it's encrypted anyway).
+                                description: e.message.cipher
+                                    ? '🔒 Secure message'
+                                    : e.message.body.length > 120
+                                      ? `${e.message.body.slice(0, 120)}…`
+                                      : e.message.body,
                                 action: {
                                     label: 'Open',
                                     onClick: () =>
@@ -74,6 +82,9 @@ export function ChatLive() {
                     }
                 }
             },
+        );
+        own.listen('.chat.updated', (e: { message: ChatMessage }) =>
+            emitChatEvent({ kind: 'updated', message: e.message }),
         );
         own.listen(
             '.chat.read',

@@ -37,10 +37,17 @@ Route::middleware(['auth'])->group(function () {
     // Team chat and direct messages.
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
     Route::get('chat/with/{user}', [\App\Http\Controllers\ChatController::class, 'direct'])->name('chat.direct');
+    Route::get('chat/secure/{user}', [\App\Http\Controllers\ChatController::class, 'secure'])->name('chat.secure');
     Route::get('chat/{conversation}', [\App\Http\Controllers\ChatController::class, 'show'])->name('chat.show');
     Route::get('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'messages'])->middleware('throttle:120,1')->name('chat.messages');
     Route::post('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'send'])->middleware('throttle:60,1')->name('chat.send');
     Route::post('chat/{conversation}/read', [\App\Http\Controllers\ChatController::class, 'read'])->middleware('throttle:120,1')->name('chat.read');
+    Route::patch('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'edit'])->middleware('throttle:60,1')->name('chat.edit');
+    Route::delete('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'destroy'])->middleware('throttle:60,1')->name('chat.destroy');
+    Route::post('chat/{conversation}/messages/{message}/react', [\App\Http\Controllers\ChatController::class, 'react'])->middleware('throttle:120,1')->name('chat.react');
+    Route::post('chat/{conversation}/timer', [\App\Http\Controllers\ChatController::class, 'timer'])->middleware('throttle:30,1')->name('chat.timer');
+    Route::get('chat/{conversation}/keys', [\App\Http\Controllers\ChatController::class, 'keys'])->middleware('throttle:120,1')->name('chat.keys');
+    Route::post('chat-keys', [\App\Http\Controllers\ChatController::class, 'registerKey'])->middleware('throttle:30,1')->name('chat.register-key');
 
     Route::get('items/labels', [ItemController::class, 'labels'])->name('items.labels');
     Route::resource('items', ItemController::class);

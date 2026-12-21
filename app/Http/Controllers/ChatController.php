@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ChatDeviceKey;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\User;
@@ -10,17 +11,19 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** Team chat and direct messages. */
+/** Team chat, direct messages and secure chats. */
 class ChatController extends Controller
 {
     private const PAGE = 50;
 
     public function __construct(private Chat $chat) {}
 
-    /** The list of chats (on wide screens the team chat opens beside it). */
+    /** The list of chats. */
     public function index(Request $request): Response
     {
         return $this->page($request->user(), null);
@@ -39,13 +42,20 @@ class ChatController extends Controller
         return to_route('chat.show', $this->chat->direct($request->user(), $user));
     }
 
+    /** Opens (or starts) the secure chat with someone. */
+    public function secure(Request $request, User $user): RedirectResponse
+    {
+        return to_route('chat.show', $this->chat->secure($request->user(), $user));
+    }
+
     /** Older messages (scrolling up), or newer ones (catching up when live updates are off). */
     public function messages(Request $request, Conversation $conversation): JsonResponse
     {
-        abort_unless($this->chat->isMember($request->user(), $conversation), 403);
+        $me = $request->user();
+        abort_unless($this->chat->isMember($me, $conversation), 403);
         $q = $request->validate(['before' => ['nullable', 'integer'], 'after' => ['nullable', 'integer']]);
 
-        $query = $conversation->messages()->with('user:id,name');
+        $query = $this->visible($conversation, $me);
 
         if (isset($q['after'])) {
             $list = $query->where('id', '>', $q['after'])->orderBy('id')->limit(200)->get();
@@ -65,13 +75,95 @@ class ChatController extends Controller
     {
         abort_unless($this->chat->isMember($request->user(), $conversation), 403);
         $data = $request->validate([
-            'body' => ['required', 'string', 'max:4000'],
+            'body' => ['nullable', 'string', 'max:4000'],
+            'cipher' => ['nullable', 'array'],
             'client_id' => ['nullable', 'uuid'],
+            'reply_to_id' => ['nullable', 'integer'],
         ]);
 
-        $message = $this->chat->send($request->user(), $conversation, $data['body'], $data['client_id'] ?? null);
+        $message = $this->chat->send(
+            $request->user(),
+            $conversation,
+            $data['body'] ?? null,
+            $data['client_id'] ?? null,
+            $data['reply_to_id'] ?? null,
+            $data['cipher'] ?? null,
+        );
 
         return response()->json(['message' => $message->present()], 201);
+    }
+
+    /** Edit your own message (within 15 minutes). */
+    public function edit(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $this->own($request, $conversation, $message);
+        $data = $request->validate(['body' => ['nullable', 'string', 'max:4000'], 'cipher' => ['nullable', 'array']]);
+
+        return response()->json(['message' => $this->chat->edit($request->user(), $message, $data['body'] ?? null, $data['cipher'] ?? null)->present()]);
+    }
+
+    /** Delete for me (any message), or for everyone (your own, within 15 minutes). */
+    public function destroy(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $this->own($request, $conversation, $message, mine: false);
+        $for = $request->validate(['for' => ['required', Rule::in(['me', 'everyone'])]])['for'];
+
+        if ($for === 'everyone') {
+            return response()->json(['message' => $this->chat->deleteForEveryone($request->user(), $message)->present()]);
+        }
+
+        $this->chat->hideForMe($request->user(), $message);
+
+        return response()->json(['hidden' => $message->id]);
+    }
+
+    public function react(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $this->own($request, $conversation, $message, mine: false);
+        $data = $request->validate(['emoji' => ['nullable', Rule::in(Message::REACTIONS)]]);
+
+        return response()->json(['message' => $this->chat->react($request->user(), $message, $data['emoji'] ?? null)->present()]);
+    }
+
+    /** Secure chats: how long messages stay. */
+    public function timer(Request $request, Conversation $conversation): JsonResponse
+    {
+        abort_unless($this->chat->isMember($request->user(), $conversation), 403);
+        $data = $request->validate(['seconds' => ['required', 'integer', Rule::in(Conversation::SECURE_TIMERS)]]);
+
+        return response()->json(['ttl_seconds' => $this->chat->setTimer($request->user(), $conversation, (int) $data['seconds'])->ttl_seconds]);
+    }
+
+    /** This device's public key for secure chats (its private key never leaves it). */
+    public function registerKey(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'device_id' => ['required', 'uuid'],
+            'public_key' => ['required', 'string', 'max:2000'],
+            'label' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $key = json_decode($data['public_key'], true);
+        abort_unless(is_array($key) && ($key['kty'] ?? null) === 'EC' && ($key['crv'] ?? null) === 'P-256' && ! isset($key['d']), 422, 'Not a public key.');
+
+        ChatDeviceKey::updateOrCreate(
+            ['user_id' => $request->user()->id, 'device_id' => $data['device_id']],
+            ['public_key' => $data['public_key'], 'label' => $data['label'] ?? null, 'last_used_at' => now()],
+        );
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** The members' device keys, to encrypt a secure message for each of their devices. */
+    public function keys(Request $request, Conversation $conversation): JsonResponse
+    {
+        abort_unless($this->chat->isMember($request->user(), $conversation) && $conversation->isSecure(), 403);
+
+        return response()->json(['keys' => ChatDeviceKey::whereIn('user_id', $conversation->members()->pluck('users.id'))
+            ->where('updated_at', '>', now()->subDays(90))
+            ->orderBy('id')
+            ->get(['device_id', 'user_id', 'public_key'])
+            ->map(fn (ChatDeviceKey $k) => ['id' => $k->device_id, 'user_id' => $k->user_id, 'public_key' => $k->public_key])]);
     }
 
     /** Read up to now; sent every so often while the chat is open (then no push for it). */
@@ -85,6 +177,25 @@ class ChatController extends Controller
         return response()->json(['last_read_message_id' => $read, 'unread' => $this->chat->unreadCount($request->user())]);
     }
 
+    private function own(Request $request, Conversation $conversation, Message $message, bool $mine = true): void
+    {
+        abort_unless($message->conversation_id === $conversation->id && $this->chat->isMember($request->user(), $conversation), 404);
+        abort_if($message->expires_at && $message->expires_at->isPast(), 404);
+
+        if ($mine) {
+            abort_unless($message->user_id === $request->user()->id, 403);
+        }
+    }
+
+    /** @return \Illuminate\Database\Eloquent\Builder<Message> */
+    private function visible(Conversation $c, User $me)
+    {
+        return Message::query()
+            ->where('conversation_id', $c->id)
+            ->visibleTo($me)
+            ->with(['user:id,name', 'reactions', 'replyTo.user:id,name']);
+    }
+
     private function page(User $me, ?Conversation $open): Response
     {
         $team = $this->chat->team();
@@ -95,13 +206,16 @@ class ChatController extends Controller
             ->get();
 
         $last = Message::with('user:id,name')
-            ->whereIn('id', Message::selectRaw('MAX(id)')->whereIn('conversation_id', $mine->pluck('id'))->groupBy('conversation_id'))
+            ->whereIn('id', Message::selectRaw('MAX(id)')->whereIn('conversation_id', $mine->pluck('id'))->visibleTo($me)->groupBy('conversation_id'))
             ->get()->keyBy('conversation_id');
 
         $unread = DB::table('messages')
             ->join('conversation_user', 'conversation_user.conversation_id', '=', 'messages.conversation_id')
             ->where('conversation_user.user_id', $me->id)
-            ->where('messages.user_id', '!=', $me->id)
+            ->where(fn ($q) => $q->whereNull('messages.user_id')->orWhere('messages.user_id', '!=', $me->id))
+            ->where('messages.kind', 'text')
+            ->whereNull('messages.deleted_at')
+            ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
             ->selectRaw('messages.conversation_id, COUNT(*) as n')
             ->groupBy('messages.conversation_id')
@@ -113,14 +227,15 @@ class ChatController extends Controller
             ->sortByDesc(fn (array $c) => [$c['type'] === Conversation::TEAM ? 1 : 0, $c['last_at'] ?? ''])
             ->values();
 
-        $open ??= null;
-
         return Inertia::render('chat/index', [
             'me' => ['id' => $me->id, 'name' => $me->name],
             'conversations' => $conversations,
             'people' => User::whereKeyNot($me->id)->orderBy('name')->get(['id', 'name', 'last_seen_at'])
                 ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'last_seen_at' => $u->last_seen_at?->toIso8601String()]),
             'teamId' => $team->id,
+            'timers' => Conversation::SECURE_TIMERS,
+            'changeMinutes' => Message::CHANGE_MINUTES,
+            'reactions' => Message::REACTIONS,
             'open' => $open ? $this->openData($open, $me) : null,
         ]);
     }
@@ -136,10 +251,15 @@ class ChatController extends Controller
             'title' => $c->isTeam() ? 'Team chat' : ($other?->name ?? 'Former member'),
             'other' => $other ? ['id' => $other->id, 'name' => $other->name, 'last_seen_at' => $other->last_seen_at?->toIso8601String()] : null,
             'members' => $c->members->count(),
+            'ttl_seconds' => $c->ttl_seconds,
             'last' => $last ? [
-                'body' => \Illuminate\Support\Str::limit($last->body, 80),
+                'body' => match (true) {
+                    $last->deleted_at !== null => 'Message deleted',
+                    $last->cipher !== null => '🔒 Encrypted message',
+                    default => Str::limit((string) $last->body, 80),
+                },
                 'user_name' => $last->user?->name ?? 'Former member',
-                'mine' => $last->user_id === $me->id,
+                'mine' => $last->user_id === $me->id && $last->kind === 'text',
                 'at' => $last->created_at?->toIso8601String(),
             ] : null,
             'last_at' => ($last?->created_at ?? $c->created_at)?->toIso8601String(),
@@ -151,12 +271,14 @@ class ChatController extends Controller
     private function openData(Conversation $c, User $me): array
     {
         $c->load('members:id,name,last_seen_at');
-        $messages = $c->messages()->with('user:id,name')->orderByDesc('id')->limit(self::PAGE)->get()->reverse()->values();
+        $messages = $this->visible($c, $me)->orderByDesc('id')->limit(self::PAGE)->get()->reverse()->values();
 
         return $this->summary($c, $me, $messages->last(), 0) + [
             'messages' => $messages->map->present()->values(),
             'has_more' => $messages->count() === self::PAGE,
             'reads' => $this->reads($c),
+            // Where "New messages" starts for me.
+            'my_last_read' => (int) DB::table('conversation_user')->where('conversation_id', $c->id)->where('user_id', $me->id)->value('last_read_message_id'),
             'people' => $c->members->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])->values(),
         ];
     }

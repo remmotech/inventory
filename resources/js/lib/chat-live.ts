@@ -2,18 +2,38 @@ import { useEffect, useState } from 'react';
 
 /** What the chat screens share: live events, who's online, unread count, the open chat. */
 
+export type Reaction = { emoji: string; users: number[] };
+
 export type ChatMessage = {
     id: number;
     conversation_id: number;
     user_id: number | null;
     user_name: string;
+    kind: 'text' | 'timer';
     body: string;
+    cipher: import('@/lib/e2e').Cipher | null;
     client_id: string | null;
+    reply_to_id: number | null;
+    reply_to: {
+        id: number;
+        user_name: string;
+        body: string | null;
+        deleted: boolean;
+    } | null;
+    edited: boolean;
+    deleted: boolean;
+    expires_at: string | null;
+    reactions: Reaction[];
     at: string;
 };
 
 export type ChatEvent =
-    | { kind: 'message'; message: ChatMessage; type: 'team' | 'direct' }
+    | {
+          kind: 'message';
+          message: ChatMessage;
+          type: 'team' | 'direct' | 'secure';
+      }
+    | { kind: 'updated'; message: ChatMessage }
     | {
           kind: 'read';
           conversation_id: number;
