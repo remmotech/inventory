@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // The app's own plugin: self-updates.
         registerPlugin(AppUpdaterPlugin.class);
+        // App lock: fingerprint / face unlock.
+        registerPlugin(AppLockPlugin.class);
         super.onCreate(savedInstanceState);
         // A friendly page when the website doesn't load (instead of a dead end).
         getBridge().setWebViewClient(new ShellWebViewClient(getBridge()));

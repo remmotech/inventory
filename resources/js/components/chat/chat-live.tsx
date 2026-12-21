@@ -56,7 +56,11 @@ export function ChatLive() {
                 if (openChat.id !== e.message.conversation_id) {
                     setChatUnread(chatUnread() + 1);
 
-                    if (!window.location.pathname.startsWith('/chat')) {
+                    // Not over the lock screen (it would show the message).
+                    if (
+                        !window.location.pathname.startsWith('/chat') &&
+                        !document.querySelector('[data-app-locked]')
+                    ) {
                         toast(
                             e.type === 'team'
                                 ? `${e.message.user_name} · Team chat`

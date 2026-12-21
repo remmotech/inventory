@@ -3,6 +3,7 @@ import { AppContent } from '@/components/app-content';
 import { AppShell } from '@/components/app-shell';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
+import { AppLockScreen } from '@/components/app-lock-screen';
 import { ChatLive } from '@/components/chat/chat-live';
 import { DraftsTray } from '@/components/inventory/drafts-tray';
 import { ScanFab } from '@/components/inventory/scan-fab';
@@ -36,6 +37,7 @@ export default function AppSidebarLayout({
                 <DraftsTray />
                 <ChatLive />
                 <OfflineCopy />
+                <AppLockScreen />
             </AppContent>
         </AppShell>
     );
