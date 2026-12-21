@@ -1680,33 +1680,35 @@ export function Conversation({
                                         ? `${p.name} (you)`
                                         : p.name}
                                 </span>
-                                {withoutHistory.includes(p.id) && (
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() =>
-                                            void api(
-                                                `/chat/${open.id}/share-history/${p.id}`,
-                                                'POST',
-                                            )
-                                                .then(() => {
-                                                    setWithoutHistory((w) =>
-                                                        w.filter(
-                                                            (x) => x !== p.id,
-                                                        ),
-                                                    );
-                                                    toast.success(
-                                                        `${p.name} will see the earlier messages once one of your devices is online.`,
-                                                    );
-                                                    // Re-lock the history for them right away.
-                                                    void shareMissingKeys();
-                                                })
-                                                .catch(explain)
-                                        }
-                                    >
-                                        <History /> Share history
-                                    </Button>
-                                )}
+                                {withoutHistory.includes(p.id) &&
+                                    !withoutHistory.includes(me.id) && (
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() =>
+                                                void api(
+                                                    `/chat/${open.id}/share-history/${p.id}`,
+                                                    'POST',
+                                                )
+                                                    .then(() => {
+                                                        setWithoutHistory((w) =>
+                                                            w.filter(
+                                                                (x) =>
+                                                                    x !== p.id,
+                                                            ),
+                                                        );
+                                                        toast.success(
+                                                            `${p.name} will see the earlier messages once one of your devices is online.`,
+                                                        );
+                                                        // Re-lock the history for them right away.
+                                                        void shareMissingKeys();
+                                                    })
+                                                    .catch(explain)
+                                            }
+                                        >
+                                            <History /> Share history
+                                        </Button>
+                                    )}
                             </li>
                         ))}
                     </ul>

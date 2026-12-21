@@ -150,8 +150,13 @@ class ChatE2eTest extends TestCase
         $this->assertSame([$second], $work->pluck('id')->all());
         $this->actingAs($this->shiya)->get("/chat/{$team->id}")->assertInertia(fn ($page) => $page->where('open.without_history', [$zev->id]));
 
-        // Outsiders can't share a chat they're not in.
-        $this->actingAs(User::factory()->create())->postJson("/chat/{$team->id}/share-history/{$zev->id}")->assertForbidden();
+        // Only someone with the whole history can share it: not Zev himself, not another newcomer.
+        $this->actingAs($zev)->postJson("/chat/{$team->id}/share-history/{$zev->id}")->assertForbidden();
+        $newer = User::factory()->create();
+        $this->actingAs($newer)->get('/chat')->assertOk();
+        $this->actingAs($newer)->postJson("/chat/{$team->id}/share-history/{$zev->id}")->assertForbidden();
+        // And not in a chat you're not in.
+        $this->actingAs($newer)->postJson("/chat/{$this->dm()->id}/share-history/{$this->dovid->id}")->assertForbidden();
 
         $this->actingAs($this->shiya)->postJson("/chat/{$team->id}/share-history/{$zev->id}")->assertOk();
         $this->assertSame('Shiya shared the chat history with Zev.', Message::where('kind', 'history')->sole()->body);

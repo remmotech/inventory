@@ -318,6 +318,10 @@ class Chat
         $row = DB::table('conversation_user')->where('conversation_id', $conversation->id)->where('user_id', $with->id);
         abort_unless($row->exists(), 404);
 
+        // Only someone who has the whole history can share it, and never with themselves.
+        $mine = DB::table('conversation_user')->where('conversation_id', $conversation->id)->where('user_id', $by->id)->first();
+        abort_if(! $mine || $mine->history_from_id !== null || $by->is($with), 403);
+
         if ($row->value('history_from_id') === null) {
             return;
         }
