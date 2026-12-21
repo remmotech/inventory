@@ -36,6 +36,12 @@
 
         <!-- Android reports the result of a self-update here. -->
         <receiver android:name=".UpdateStatusReceiver" android:exported="false" />
+        <!-- Right after the app updated itself: reopen it after "Restart now". -->
+        <receiver android:name=".UpdatedReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Push notifications: small white icon and the "Inventory alerts" channel. -->
         <meta-data

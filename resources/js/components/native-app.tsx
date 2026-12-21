@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
-import { Download, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Download, Loader2, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { startPush } from '@/lib/push';
 
@@ -19,12 +20,28 @@ type AppUpdater = {
         allowed: boolean;
         silent: boolean;
         lastError: string | null;
+        /** 1.2.2+: ['background'] — downloads in the background, installs when idle. */
+        features?: string[];
+        readySha256?: string | null;
+        downloading?: boolean;
     }>;
     openSettings(): Promise<void>;
+    /** 1.2.0–1.2.1: download and install in one go (the app closes). */
     install(options: {
         url: string;
         sha256: string;
     }): Promise<{ started: boolean }>;
+    download(options: {
+        url: string;
+        sha256: string;
+        version: string;
+    }): Promise<{ ready: boolean }>;
+    installWhenIdle(): Promise<void>;
+    installNow(): Promise<void>;
+    addListener(
+        event: 'downloadProgress',
+        listener: (p: { percent: number }) => void,
+    ): Promise<{ remove: () => Promise<void> }>;
 };
 
 /**
@@ -238,6 +255,28 @@ export function NativeAppBridge() {
 
     useRefreshOnReturn();
 
+    // Opened on a new version: say so once.
+    useEffect(() => {
+        if (!isNativeApp()) {
+            return;
+        }
+
+        void (async () => {
+            try {
+                const { App } = await import('@capacitor/app');
+                const info = await App.getInfo();
+                const before = localStorage.getItem('android-last-version');
+                localStorage.setItem('android-last-version', info.version);
+
+                if (before && before !== info.version) {
+                    toast.success(`Updated to version ${info.version}`);
+                }
+            } catch {
+                // ignore
+            }
+        })();
+    }, []);
+
     // Push notifications (only in app builds that include Firebase).
     useEffect(() => {
         if (!isNativeApp()) {
@@ -350,13 +389,20 @@ type UpdateState =
     | { step: 'checking' }
     | { step: 'browser' } // older app: download in the browser
     | { step: 'allow' } // needs "Install unknown apps" once
-    | { step: 'countdown'; seconds: number }
+    | { step: 'countdown'; seconds: number } // 1.2.0–1.2.1: install now, app closes
     | { step: 'installing' }
+    | { step: 'downloading'; percent: number } // 1.2.2+: in the background
+    | { step: 'ready' } // 1.2.2+: installs when the app is left alone
+    | { step: 'restarting' } // 1.2.2+: "Restart now"
     | { step: 'error'; message: string };
 
 /**
- * A newer app version: from 1.2.0 the app installs it itself (no browser, no Update/Open
- * taps on Android 12+); older versions download it in the browser.
+ * A newer app version.
+ *  - 1.2.2+: downloads in the background with a small progress bar while you keep working,
+ *    then installs once the app has been in the background for a minute (or "Restart now",
+ *    and the app reopens itself).
+ *  - 1.2.0–1.2.1: installs itself after a short countdown; the app closes, open it again.
+ *  - Older: download in the browser.
  */
 function UpdateBanner({
     update,
@@ -366,10 +412,61 @@ function UpdateBanner({
     onHide: () => void;
 }) {
     const [state, setState] = useState<UpdateState>({ step: 'checking' });
+    const [minimized, setMinimized] = useState(false);
+    const started = useRef(false);
     const url = new URL(
         update.url ?? '/app/android/download',
         window.location.origin,
     ).toString();
+
+    // 1.2.2+: download in the background, then leave the install for when the app is idle.
+    const startBackground = async (
+        updater: AppUpdater,
+        alreadyReady: boolean,
+    ) => {
+        if (started.current) {
+            return;
+        }
+
+        started.current = true;
+
+        try {
+            if (!alreadyReady) {
+                setState({ step: 'downloading', percent: 0 });
+                const listener = await updater.addListener(
+                    'downloadProgress',
+                    ({ percent }) =>
+                        setState((s) =>
+                            s.step === 'downloading'
+                                ? { step: 'downloading', percent }
+                                : s,
+                        ),
+                );
+
+                try {
+                    await updater.download({
+                        url,
+                        sha256: update.sha256 ?? '',
+                        version: update.version_name ?? '',
+                    });
+                } finally {
+                    void listener.remove();
+                }
+            }
+
+            await updater.installWhenIdle();
+            setState((s) => (s.step === 'restarting' ? s : { step: 'ready' }));
+        } catch (e) {
+            started.current = false;
+            setState({
+                step: 'error',
+                message:
+                    e instanceof Error
+                        ? e.message
+                        : 'The update didn’t download.',
+            });
+        }
+    };
 
     // What can this app do?
     useEffect(() => {
@@ -384,6 +481,10 @@ function UpdateBanner({
                 }
 
                 return;
+            }
+
+            if (started.current) {
+                return; // Already downloading / ready.
             }
 
             let can: Awaited<ReturnType<AppUpdater['canInstall']>>;
@@ -408,6 +509,12 @@ function UpdateBanner({
 
             if (!can.allowed) {
                 setState({ step: 'allow' });
+            } else if (can.features?.includes('background')) {
+                void startBackground(
+                    updater,
+                    can.readySha256?.toLowerCase() ===
+                        update.sha256?.toLowerCase(),
+                );
             } else if (can.lastError) {
                 setState({ step: 'error', message: can.lastError });
             } else {
@@ -429,9 +536,10 @@ function UpdateBanner({
             cancelled = true;
             document.removeEventListener('visibilitychange', onVisible);
         };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [update.sha256]);
 
-    // A few seconds' warning (the app closes while it updates), then install.
+    // 1.2.0–1.2.1: a few seconds' warning (the app closes while it updates), then install.
     useEffect(() => {
         if (state.step !== 'countdown') {
             return;
@@ -468,6 +576,34 @@ function UpdateBanner({
         return () => window.clearTimeout(t);
     }, [state, url, update.sha256]);
 
+    const restartNow = async () => {
+        setState({ step: 'restarting' });
+
+        try {
+            const updater = (await appUpdater())?.api;
+            await updater?.installNow();
+        } catch (e) {
+            setState({
+                step: 'error',
+                message:
+                    e instanceof Error
+                        ? e.message
+                        : 'The update didn’t install.',
+            });
+        }
+    };
+
+    const tryAgain = async () => {
+        const updater = (await appUpdater().catch(() => null))?.api;
+        const can = await updater?.canInstall().catch(() => null);
+
+        if (updater && can?.features?.includes('background')) {
+            void startBackground(updater, false);
+        } else {
+            setState({ step: 'countdown', seconds: 0 });
+        }
+    };
+
     const browserDownload = async () => {
         try {
             // Opens in the phone's browser, which downloads the APK and offers to install it.
@@ -495,68 +631,143 @@ function UpdateBanner({
         return null;
     }
 
+    // "Restart now": a full-screen loader while the app swaps itself out.
+    if (state.step === 'restarting') {
+        return <UpdatingScreen version={update.version_name ?? ''} />;
+    }
+
+    // Downloading / ready can be tucked away; the download and the quiet install carry on.
+    if (minimized && (state.step === 'downloading' || state.step === 'ready')) {
+        return null;
+    }
+
     const text: Record<UpdateState['step'], string> = {
         checking: '',
         browser: 'Tap Download, then Install.',
         allow: 'Allow this app to install its own updates (once) — then updates install by themselves.',
         countdown: `Updating in ${state.step === 'countdown' ? state.seconds : 0}s… The app closes for a moment; open it again.`,
         installing: 'Installing… The app closes for a moment; open it again.',
+        downloading: `Downloading in the background… ${state.step === 'downloading' ? state.percent : 0}%. Keep working.`,
+        ready: 'Ready. It installs by itself when you leave the app for a minute, or restart now.',
+        restarting: '',
         error: state.step === 'error' ? state.message : '',
     };
 
     return (
-        <div className="fixed inset-x-3 bottom-20 z-40 flex items-center gap-3 rounded-xl border bg-background p-3 shadow-lg md:inset-x-auto md:right-4 md:bottom-4 md:max-w-sm">
-            <Download className="size-5 shrink-0 text-primary" />
-            <div className="min-w-0 flex-1 text-sm">
-                <p className="font-medium">
-                    App update: version {update.version_name}
-                    {update.test ? ' (test build)' : ''}
-                </p>
-                <p className="text-muted-foreground">{text[state.step]}</p>
-            </div>
-            {state.step === 'browser' && (
-                <Button size="sm" onClick={browserDownload}>
-                    Download
-                </Button>
-            )}
-            {state.step === 'allow' && (
-                <Button
-                    size="sm"
-                    onClick={() =>
-                        void appUpdater().then((u) => u?.api.openSettings())
-                    }
-                >
-                    Allow
-                </Button>
-            )}
-            {state.step === 'error' && (
-                <>
+        <div className="fixed inset-x-3 bottom-20 z-40 rounded-xl border bg-background p-3 shadow-lg md:inset-x-auto md:right-4 md:bottom-4 md:max-w-sm">
+            <div className="flex items-center gap-3">
+                {state.step === 'downloading' ? (
+                    <Loader2 className="size-5 shrink-0 animate-spin text-primary" />
+                ) : (
+                    <Download className="size-5 shrink-0 text-primary" />
+                )}
+                <div className="min-w-0 flex-1 text-sm">
+                    <p className="font-medium">
+                        App update: version {update.version_name}
+                        {update.test ? ' (test build)' : ''}
+                    </p>
+                    <p className="text-muted-foreground">{text[state.step]}</p>
+                </div>
+                {state.step === 'browser' && (
+                    <Button size="sm" onClick={browserDownload}>
+                        Download
+                    </Button>
+                )}
+                {state.step === 'allow' && (
                     <Button
                         size="sm"
                         onClick={() =>
-                            setState({ step: 'countdown', seconds: 0 })
+                            void appUpdater().then((u) => u?.api.openSettings())
                         }
                     >
-                        Try again
+                        Allow
                     </Button>
+                )}
+                {state.step === 'ready' && (
+                    <Button size="sm" onClick={() => void restartNow()}>
+                        Restart now
+                    </Button>
+                )}
+                {state.step === 'error' && (
+                    <>
+                        <Button size="sm" onClick={() => void tryAgain()}>
+                            Try again
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={browserDownload}
+                        >
+                            Download
+                        </Button>
+                    </>
+                )}
+                {state.step !== 'installing' && (
                     <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={browserDownload}
+                        size="icon"
+                        variant="ghost"
+                        aria-label={
+                            state.step === 'downloading' ||
+                            state.step === 'ready'
+                                ? 'Hide'
+                                : 'Not now'
+                        }
+                        onClick={
+                            state.step === 'downloading' ||
+                            state.step === 'ready'
+                                ? () => setMinimized(true)
+                                : skip
+                        }
                     >
-                        Download
+                        <X />
                     </Button>
-                </>
+                )}
+            </div>
+            {state.step === 'downloading' && (
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                        className="h-full rounded-full bg-primary transition-[width] duration-300"
+                        style={{ width: `${state.percent}%` }}
+                    />
+                </div>
             )}
-            {state.step !== 'installing' && (
-                <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label="Not now"
-                    onClick={skip}
-                >
-                    <X />
-                </Button>
+        </div>
+    );
+}
+
+/** Full-screen "Updating…" while the app installs its new version and reopens. */
+function UpdatingScreen({ version }: { version: string }) {
+    const [slow, setSlow] = useState(false);
+
+    useEffect(() => {
+        const t = window.setTimeout(() => setSlow(true), 25_000);
+
+        return () => window.clearTimeout(t);
+    }, []);
+
+    return (
+        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-6 bg-[#F07569] p-8 text-center text-white">
+            <img
+                src="/favicon.svg"
+                alt=""
+                className="size-20 rounded-2xl shadow-lg"
+            />
+            <div className="space-y-1">
+                <p className="text-lg font-semibold">
+                    Updating to version {version}
+                </p>
+                <p className="text-sm text-white/85">
+                    The app reopens by itself in a few seconds.
+                </p>
+            </div>
+            <div className="h-1.5 w-48 overflow-hidden rounded-full bg-white/30">
+                <div className="h-full w-1/3 animate-[updating_1.2s_ease-in-out_infinite] rounded-full bg-white" />
+            </div>
+            {slow && (
+                <p className="max-w-xs text-sm text-white/85">
+                    Taking a while? If the app closed, open it from your home
+                    screen or tap the “updated” notification.
+                </p>
             )}
         </div>
     );

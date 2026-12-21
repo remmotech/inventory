@@ -11,4 +11,11 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
     }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        // The app is open: the "updated, tap to open" note isn't needed any more.
+        UpdateNotifications.clear(this);
+    }
 }

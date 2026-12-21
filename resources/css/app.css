@@ -219,3 +219,13 @@
         padding-bottom: 0.75rem;
     }
 }
+
+/* "Restart now" update loader: a bar sliding left to right. */
+@keyframes updating {
+    0% {
+        transform: translateX(-100%);
+    }
+    100% {
+        transform: translateX(300%);
+    }
+}
