@@ -79,7 +79,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     /**
      * Alert types this person wants pushed to their phone (Settings → Notifications).
-     * All of them until they change it: having the app and allowing notifications is the opt-in.
+     * All of them until they change it (having the app and allowing notifications is the opt-in),
+     * except the opt-in types such as new app versions, which stay off until ticked.
      *
      * @return list<string>
      */
@@ -87,6 +88,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         $all = array_keys(\App\Support\PushSettings::KINDS);
 
-        return $this->push_alerts === null ? $all : array_values(array_intersect($all, $this->push_alerts));
+        return $this->push_alerts === null
+            ? array_values(array_diff($all, \App\Support\PushSettings::OPT_IN))
+            : array_values(array_intersect($all, $this->push_alerts));
     }
 }

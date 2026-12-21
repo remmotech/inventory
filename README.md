@@ -234,7 +234,6 @@ Older versions (1.0.x–1.1.x) still download in the browser, once, to get to 1.
 
 The icon is made by `resources/icon/make-icons.py` (Remmo coral #F07569, outlined R).
 
-
 **From 1.2.2 updates happen in the background.** The app downloads a new version while you keep
 working (a small progress bar you can hide), then installs it once the app has been in the
 background for a minute, so you never see it close. Or tap **Restart now**: a full-screen

@@ -103,8 +103,9 @@ class PushNotificationsTest extends TestCase
 
     public function test_each_person_chooses_which_alerts_reach_their_phone()
     {
-        // Everything until they change it.
-        $this->assertSame(array_keys(PushSettings::KINDS), $this->admin->pushAlertKinds());
+        // Everything until they change it, except the opt-in ones (new app versions).
+        $this->assertSame(array_values(array_diff(array_keys(PushSettings::KINDS), PushSettings::OPT_IN)), $this->admin->pushAlertKinds());
+        $this->assertNotContains('app_update', $this->admin->pushAlertKinds());
 
         $this->actingAs($this->admin)
             ->put('/settings/notifications', ['email' => [], 'push' => ['rental_overdue', 'low_stock']])
@@ -140,6 +141,32 @@ class PushNotificationsTest extends TestCase
         }
 
         $this->actingAs($this->admin)->post('/admin/push/announce', ['title' => '', 'message' => ''])->assertSessionHasErrors(['title', 'message']);
+    }
+
+    public function test_publishing_a_new_app_version_pushes_only_to_people_who_asked()
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $this->fakeFirebase();
+        $this->phone($this->admin); // never ticked it: off by default
+        $wants = User::factory()->create();
+        $wants->forceFill(['push_alerts' => ['app_update']])->save();
+        $this->phone($wants, 'fcm-token-cccccccccccccccccccc');
+
+        $apk = tempnam(sys_get_temp_dir(), 'apk').'.apk';
+        file_put_contents($apk, "PK\x03\x04".str_repeat('x', 4096));
+
+        $this->artisan('android:publish', ['file' => $apk, '--build' => 7, '--app-version' => '1.2.3'])
+            ->expectsOutputToContain('Told 1 person')
+            ->assertSuccessful();
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'messages:send') && $r['message']['token'] === 'fcm-token-cccccccccccccccccccc'
+            && str_contains($r['message']['notification']['title'], '1.2.3'));
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'messages:send') && $r['message']['token'] === 'fcm-token-aaaaaaaaaaaaaaaaaaaa');
+
+        // --no-push tells nobody.
+        $this->artisan('android:publish', ['file' => $apk, '--build' => 8, '--app-version' => '1.2.4', '--no-push' => true])
+            ->doesntExpectOutputToContain('Told')
+            ->assertSuccessful();
     }
 
     public function test_test_push_to_me_everyone_or_one_phone()

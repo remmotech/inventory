@@ -89,7 +89,15 @@ export default function NotificationSettings({
                                 key={k.key}
                                 className="grid min-h-12 grid-cols-[1fr_4.5rem_4.5rem] items-center gap-2 border-b px-3 text-sm last:border-b-0"
                             >
-                                <span>{k.label}</span>
+                                <span>
+                                    {k.label}
+                                    {k.key === 'app_update' && (
+                                        <span className="block text-xs text-muted-foreground">
+                                            When a new version comes out (off
+                                            unless you tick it)
+                                        </span>
+                                    )}
+                                </span>
                                 <label className="flex h-12 cursor-pointer items-center justify-center">
                                     <Checkbox
                                         aria-label={`${k.label} by email`}
