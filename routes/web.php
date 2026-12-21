@@ -105,6 +105,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('trackers/smartthings/callback', [TrackerController::class, 'smartThingsCallback'])->middleware('throttle:20,1')->name('trackers.smartthings.callback');
     Route::post('trackers/{tracker}/archive', [TrackerController::class, 'archive'])->name('trackers.archive');
     Route::post('trackers/{tracker}/restore', [TrackerController::class, 'restore'])->name('trackers.restore');
+    Route::delete('trackers/ignored/{ignored}', [TrackerController::class, 'unignore'])->name('trackers.unignore');
     Route::resource('trackers', TrackerController::class);
     Route::post('trackers/{tracker}/battery', [TrackerController::class, 'replaceBattery'])->name('trackers.battery');
 

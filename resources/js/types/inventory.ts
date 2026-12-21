@@ -303,4 +303,6 @@ export type SmartThingsStatus = {
     linked: number;
     last_error: string | null;
     notSeenDays: number;
+    /** SmartThings Find is connected and keeps the tags synced. */
+    via_find?: boolean;
 };

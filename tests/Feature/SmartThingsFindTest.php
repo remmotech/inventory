@@ -122,6 +122,9 @@ class SmartThingsFindTest extends TestCase
         $this->assertStringContainsString('st-1', $stored);
         $this->assertStringNotContainsString('MASTER-TOKEN', $stored);
         $this->assertTrue(app(FindConnection::class)->status()['connected']);
+
+        // The pasted-token banner is hidden while Find keeps the tags synced.
+        $this->actingAs($this->admin)->get('/trackers')->assertInertia(fn ($page) => $page->where('smartthings.via_find', true));
     }
 
     public function test_only_admins_can_connect()

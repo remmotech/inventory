@@ -43,6 +43,7 @@ export default function TrackersIndex({
     smartthings,
     find,
     archivedCount,
+    ignoredTags = [],
 }: {
     trackers: Tracker[];
     filters: Filters;
@@ -50,6 +51,13 @@ export default function TrackersIndex({
     /** SmartThings Find (tag locations), for admins only. */
     find: FindStatus | null;
     archivedCount: number;
+    /** Deleted SmartThings tags that syncs leave out (shown in the archived view). */
+    ignoredTags?: {
+        id: number;
+        label: string | null;
+        serial: string | null;
+        created_at: string;
+    }[];
 }) {
     const showingArchived = !!filters.archived;
     const [search, setSearch] = useState(filters.search ?? '');
@@ -322,6 +330,44 @@ export default function TrackersIndex({
                         </>
                     )}
                 </Panel>
+                {showingArchived && ignoredTags.length > 0 && (
+                    <Panel title="Deleted SmartThings tags (not synced back)">
+                        <ul className="divide-y">
+                            {ignoredTags.map((t) => (
+                                <li
+                                    key={t.id}
+                                    className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
+                                >
+                                    <div className="min-w-0 flex-1">
+                                        <p className="font-medium">
+                                            {t.label ?? 'SmartThings tag'}
+                                        </p>
+                                        <p className="text-xs text-muted-foreground">
+                                            {t.serial
+                                                ? `Serial ${t.serial} · `
+                                                : ''}
+                                            deleted {formatDate(t.created_at)}
+                                        </p>
+                                    </div>
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() =>
+                                            router.delete(
+                                                `/trackers/ignored/${t.id}`,
+                                                {
+                                                    preserveScroll: true,
+                                                },
+                                            )
+                                        }
+                                    >
+                                        Sync it again
+                                    </Button>
+                                </li>
+                            ))}
+                        </ul>
+                    </Panel>
+                )}
             </PageShell>
         </>
     );

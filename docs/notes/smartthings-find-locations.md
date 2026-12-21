@@ -75,3 +75,33 @@ calls `/trackers/geolocation` for tags already in the app (by SmartThings device
 the account's Find plugin (`installedapps/{id}/execute`), hourly. Pasted addresses may only
 point at `*.samsung.com` / `*.samsungosp.com` over https. Encryption was cross-checked
 against the add-on's Python code.
+
+## It works — connect with the tags' OWNER account (Dec 21, 2026)
+
+Tested on the live server:
+
+- **Connected with the main (owner) Samsung account: works.** First update: "2 located", with
+  location, accuracy and time per tag; battery and last seen sync through the same sign-in, so
+  no pasted 24-hour token is needed. Limited to the Remmo Office home
+  (`6e72c1d4-065b-4deb-a71a-015be1952cb2`) via the Home setting.
+- **Connected with a separate member account: sign-in works, locations don't.** That account
+  was a member of the home (it sees the tags on my.smartthings.com), but SmartThings Find has
+  its own permissions: the Find plugin in the home belongs to the owner, and Samsung answers
+  `403 Forbidden – Invalid installedAppMember`. Samsung's own smartthingsfind.samsung.com also
+  showed that account "No registered devices". It would need the owner to share the tag in
+  Find (or a Samsung family group), which we didn't pursue.
+- **Trade-off accepted:** the stored token belongs to the owner account, so it could reach
+  everything that account can (phones included). The app itself only ever asks Find about tags
+  already in the app, in the chosen home, read-only. Revoke: Disconnect on Trackers, and sign
+  the session out under Samsung account → Security → Devices.
+
+## Tag identity (Dec 21, 2026)
+
+Tags have no IMEI. SmartThings gives two IDs, both stored on the tracker:
+
+- `smartthings_device_id` — the SmartThings device ID; changes if the tag is reset and re-added.
+- `identifier` — the tag's own serial (`bleD2D.identifier`, e.g. `RF7L9K20F8XCYB`); stays.
+
+Syncs match on either, so a reset tag isn't duplicated. Deleting a synced tag puts both IDs on
+`ignored_smartthings_tags`, and syncs skip it (undo: Trackers → Archived → "Sync it again").
+Archived tags keep being updated but stay archived.

@@ -437,4 +437,49 @@ class SmartThingsTrackerSyncTest extends TestCase
 
         $this->assertSame([Tracker::SMARTTAG3, 550], [Tracker::sole()->model, Tracker::sole()->battery_life_days]);
     }
+
+    public function test_a_deleted_tag_is_not_added_back_until_allowed_again()
+    {
+        $this->fakeOnly([$this->tag('d1', 'white tag', 'Y54281030610', null, 1793745115)]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+        $tag = Tracker::sole();
+
+        $this->delete("/trackers/{$tag->id}")->assertRedirect('/trackers');
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+        $this->assertSame(0, Tracker::count());
+
+        // Even reset and re-added in SmartThings (new device ID, same serial): still left out.
+        $this->fakeOnly([$this->tag('d1-new', 'white tag', 'Y54281030610', null, 1793745115)]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+        $this->assertSame(0, Tracker::count());
+
+        $ignored = \App\Models\IgnoredSmartThingsTag::sole();
+        $this->delete("/trackers/ignored/{$ignored->id}")->assertRedirect();
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+        $this->assertSame('d1-new', Tracker::sole()->smartthings_device_id);
+    }
+
+    public function test_a_reset_tag_is_matched_by_its_serial_not_duplicated()
+    {
+        $this->fakeOnly([$this->tag('d1', 'white tag', 'Y54281030610', null, 1793745115)]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $this->fakeOnly([$this->tag('d1-after-reset', 'white tag', 'Y54281030610', null, 1793745115)]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $this->assertSame('d1-after-reset', Tracker::sole()->smartthings_device_id);
+    }
+
+    public function test_an_archived_tag_stays_archived_after_a_sync()
+    {
+        $this->fakeOnly([$this->tag('d1', 'white tag', 'Y54281030610', null, 1793745115)]);
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+        $tag = Tracker::sole();
+        $this->post("/trackers/{$tag->id}/archive");
+
+        $this->post('/trackers/smartthings/sync', ['token' => self::TOKEN]);
+
+        $this->assertNotNull($tag->fresh()->archived_at);
+        $this->assertSame(1, Tracker::count());
+    }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\IgnoredSmartThingsTag;
 use App\Models\Item;
 use App\Models\Tracker;
 use App\Services\SmartThings\Connection;
@@ -54,9 +55,13 @@ class TrackerController extends Controller
         return Inertia::render('trackers/index', [
             'trackers' => $trackers,
             'filters' => $filters,
-            'archivedCount' => Tracker::whereNotNull('archived_at')->count(),
+            'archivedCount' => Tracker::whereNotNull('archived_at')->count() + IgnoredSmartThingsTag::count(),
+            // Deleted SmartThings tags that syncs skip (shown with the archived ones).
+            'ignoredTags' => $archived ? IgnoredSmartThingsTag::latest()->get(['id', 'label', 'serial', 'created_at']) : [],
             'smartthings' => $connection->status(Tracker::active()->whereNotNull('smartthings_device_id')->count()) + [
                 'notSeenDays' => (int) config('inventory.trackers.not_seen_days', 30),
+                // SmartThings Find keeps the tags synced: no need to nag about an expired pasted token.
+                'via_find' => app(FindConnection::class)->connected(),
             ],
             // SmartThings Find (tag locations): admins connect it.
             'find' => $request->user()?->is_admin ? app(FindConnection::class)->status() : null,
@@ -180,6 +185,15 @@ class TrackerController extends Controller
         return to_route('trackers.index');
     }
 
+    /** Let a deleted SmartThings tag come back on the next sync. */
+    public function unignore(IgnoredSmartThingsTag $ignored): RedirectResponse
+    {
+        $ignored->delete();
+        Inertia::flash('toast', ['type' => 'success', 'message' => "“{$ignored->label}” will be added again on the next SmartThings sync."]);
+
+        return back();
+    }
+
     public function restore(Tracker $tracker): RedirectResponse
     {
         $tracker->forceFill(['archived_at' => null, 'last_alert_level' => null])->save();
@@ -260,9 +274,22 @@ class TrackerController extends Controller
 
     public function destroy(Tracker $tracker): RedirectResponse
     {
+        // A SmartThings tag: remember it (device ID + serial) so syncs don't bring it back.
+        $fromSmartThings = $tracker->smartthings_device_id || ($tracker->identifier && $tracker->synced_at);
+
+        if ($fromSmartThings) {
+            IgnoredSmartThingsTag::create([
+                'device_id' => $tracker->smartthings_device_id,
+                'serial' => $tracker->identifier,
+                'label' => $tracker->label,
+            ]);
+        }
+
         $tracker->delete();
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Tracker deleted.']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $fromSmartThings
+            ? 'Tracker deleted. SmartThings syncs won’t add it back (undo under Archived).'
+            : 'Tracker deleted.']);
 
         return to_route('trackers.index');
     }

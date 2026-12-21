@@ -99,7 +99,9 @@ export default function TrackerShow({
     const destroy = () => {
         if (
             confirm(
-                `Delete tracker “${tracker.label}” and its battery history?`,
+                tracker.smartthings_device_id
+                    ? `Delete “${tracker.label}” and its battery history? SmartThings syncs won’t add it back (you can undo that under Archived). To just hide it, use Archive instead.`
+                    : `Delete tracker “${tracker.label}” and its battery history?`,
             )
         ) {
             router.delete(`/trackers/${tracker.id}`);

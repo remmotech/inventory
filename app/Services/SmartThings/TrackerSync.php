@@ -2,6 +2,7 @@
 
 namespace App\Services\SmartThings;
 
+use App\Models\IgnoredSmartThingsTag;
 use App\Models\Tracker;
 use App\Models\TrackerBatteryReading;
 use Carbon\CarbonImmutable;
@@ -59,8 +60,16 @@ class TrackerSync
             $serial = $device['bleD2D']['identifier'] ?? null;
             $stName = trim((string) ($device['label'] ?? '')) ?: trim((string) ($device['name'] ?? 'SmartTag'));
 
+            // Deleted from the app on purpose: don't bring it back (matched by device ID or serial).
+            if (IgnoredSmartThingsTag::matches($deviceId, $serial)) {
+                continue;
+            }
+
+            // Same tag by SmartThings device ID, or by its own serial (a tag that was reset and
+            // re-added in SmartThings gets a new device ID but keeps its serial). Archived ones count
+            // too: they're updated quietly and stay archived.
             $tracker = Tracker::where('smartthings_device_id', $deviceId)->first()
-                ?? ($serial ? Tracker::whereNull('smartthings_device_id')->where('identifier', $serial)->first() : null);
+                ?? ($serial ? Tracker::where('identifier', $serial)->first() : null);
             $isNew = $tracker === null;
 
             // Which generation the tag is: Samsung's model number (EI-T5900 = SmartTag3,

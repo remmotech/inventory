@@ -401,6 +401,11 @@ export function SmartThingsStatusBar({
             },
         );
 
+    // Synced through SmartThings Find instead: the token banner would only say "expired".
+    if (!status.connected && status.via_find) {
+        return null;
+    }
+
     if (!status.connected && !status.last_sync) {
         return (
             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed p-3 text-sm">
