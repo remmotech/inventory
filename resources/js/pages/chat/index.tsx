@@ -236,7 +236,7 @@ export default function ChatPage({
                                                               : 'No messages yet'}
                                                 </p>
                                                 {c.unread > 0 && (
-                                                    <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground">
+                                                    <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#F07569] px-1.5 text-[11px] font-semibold text-white">
                                                         {c.unread > 99
                                                             ? '99+'
                                                             : c.unread}

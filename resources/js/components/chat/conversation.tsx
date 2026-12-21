@@ -274,6 +274,15 @@ export function Conversation({
     const nearBottom = useRef(true);
     const lastWhisper = useRef(0);
     const pressTimer = useRef<number | null>(null);
+    // Swipe a message to the right to reply (like WhatsApp).
+    const [swipe, setSwipe] = useState<{ id: number; dx: number } | null>(null);
+    const swipeStart = useRef<{
+        x: number;
+        y: number;
+        horizontal: boolean | null;
+        buzzed: boolean;
+    } | null>(null);
+    const SWIPE_REPLY = 60;
     // "New messages" starts after what I'd read when I opened the chat.
     const firstUnread = useRef<number | null>(
         open.messages.find(
@@ -1007,7 +1016,7 @@ export function Conversation({
                     nearBottom.current =
                         el.scrollHeight - el.scrollTop - el.clientHeight < 120;
                 }}
-                className="min-h-0 flex-1 overflow-y-auto px-3 py-4"
+                className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4"
             >
                 {hasMore && (
                     <div className="pb-2 text-center">
@@ -1077,19 +1086,111 @@ export function Conversation({
                                 </p>
                             )}
                             {firstUnread.current === m.id && (
-                                <div className="my-3 flex items-center gap-2 text-xs font-medium text-primary">
-                                    <span className="h-px flex-1 bg-primary/40" />{' '}
+                                <div className="my-3 flex items-center gap-2 text-xs font-medium text-[#D45F54]">
+                                    <span className="h-px flex-1 bg-[#F07569]/40" />{' '}
                                     New messages
-                                    <span className="h-px flex-1 bg-primary/40" />
+                                    <span className="h-px flex-1 bg-[#F07569]/40" />
                                 </div>
                             )}
                             <div
+                                onTouchStart={(e) => {
+                                    if (m.deleted || m.state) {
+                                        return;
+                                    }
+
+                                    const t = e.touches[0];
+                                    swipeStart.current = {
+                                        x: t.clientX,
+                                        y: t.clientY,
+                                        horizontal: null,
+                                        buzzed: false,
+                                    };
+                                }}
+                                onTouchMove={(e) => {
+                                    const st = swipeStart.current;
+
+                                    if (!st) {
+                                        return;
+                                    }
+
+                                    const t = e.touches[0];
+                                    const dx = t.clientX - st.x;
+                                    const dy = t.clientY - st.y;
+
+                                    // Decide once: sideways (reply) or up/down (scrolling).
+                                    if (
+                                        st.horizontal === null &&
+                                        (Math.abs(dx) > 8 || Math.abs(dy) > 8)
+                                    ) {
+                                        st.horizontal =
+                                            dx > 0 &&
+                                            Math.abs(dx) > Math.abs(dy) * 1.5;
+                                    }
+
+                                    if (!st.horizontal) {
+                                        return;
+                                    }
+
+                                    if (pressTimer.current) {
+                                        window.clearTimeout(pressTimer.current);
+                                    }
+
+                                    const pull = Math.min(90, Math.max(0, dx));
+
+                                    if (pull >= SWIPE_REPLY && !st.buzzed) {
+                                        st.buzzed = true;
+                                        navigator.vibrate?.(12);
+                                    }
+
+                                    setSwipe({ id: m.id, dx: pull });
+                                }}
+                                onTouchEnd={() => {
+                                    const done =
+                                        swipe?.id === m.id &&
+                                        swipe.dx >= SWIPE_REPLY;
+                                    swipeStart.current = null;
+                                    setSwipe(null);
+
+                                    if (done) {
+                                        setEditing(null);
+                                        setReplyTo(m);
+                                        input.current?.focus();
+                                    }
+                                }}
+                                onTouchCancel={() => {
+                                    swipeStart.current = null;
+                                    setSwipe(null);
+                                }}
+                                style={{
+                                    transform:
+                                        swipe?.id === m.id
+                                            ? `translateX(${swipe.dx}px)`
+                                            : undefined,
+                                    transition:
+                                        swipe?.id === m.id
+                                            ? 'none'
+                                            : 'transform 200ms ease-out',
+                                }}
                                 className={cn(
-                                    'group flex items-end gap-1',
+                                    'group relative flex touch-pan-y items-end gap-1',
                                     mine ? 'justify-end' : 'justify-start',
                                     !sameSender && 'pt-2',
                                 )}
                             >
+                                {swipe?.id === m.id && (
+                                    <span
+                                        className="pointer-events-none absolute top-1/2 -left-9 flex size-7 -translate-y-1/2 items-center justify-center rounded-full bg-muted text-muted-foreground"
+                                        style={{
+                                            opacity: Math.min(
+                                                1,
+                                                swipe.dx / SWIPE_REPLY,
+                                            ),
+                                            transform: `translateY(-50%) scale(${swipe.dx >= SWIPE_REPLY ? 1.15 : 0.85})`,
+                                        }}
+                                    >
+                                        <CornerUpLeft className="size-4" />
+                                    </span>
+                                )}
                                 {mine && !m.deleted && !m.state && (
                                     <MessageMenuButton
                                         onOpen={() => setMenuFor(m.id)}
@@ -1150,7 +1251,7 @@ export function Conversation({
                                             className={cn(
                                                 'max-w-[85%] cursor-default rounded-2xl px-3 py-2 text-sm select-none sm:max-w-[70%]',
                                                 mine
-                                                    ? 'rounded-br-md bg-primary text-primary-foreground'
+                                                    ? 'rounded-br-md bg-[#F07569] text-white dark:bg-[#C9584D]'
                                                     : 'rounded-bl-md bg-muted',
                                                 m.deleted &&
                                                     'bg-transparent text-muted-foreground ring-1 ring-border',
@@ -1185,7 +1286,7 @@ export function Conversation({
                                                                 'mb-1 block w-full rounded-lg border-l-4 px-2 py-1 text-left text-xs',
                                                                 mine
                                                                     ? 'border-white/70 bg-white/15'
-                                                                    : 'border-primary bg-background/60',
+                                                                    : 'border-[#F07569] bg-background/60',
                                                             )}
                                                         >
                                                             {q.name && (
@@ -1396,7 +1497,7 @@ export function Conversation({
                                             className={cn(
                                                 'flex items-center gap-1 rounded-full border bg-background px-1.5 py-0.5 text-xs shadow-sm',
                                                 r.users.includes(me.id) &&
-                                                    'border-primary',
+                                                    'border-[#F07569]',
                                             )}
                                         >
                                             {r.emoji}
@@ -1529,7 +1630,7 @@ export function Conversation({
                 <Button
                     type="submit"
                     size="icon"
-                    className="size-10 shrink-0 rounded-full"
+                    className="size-10 shrink-0 rounded-full bg-[#F07569] text-white hover:bg-[#D45F54]"
                     disabled={!text.trim()}
                     aria-label={editing ? 'Save' : 'Send'}
                 >
