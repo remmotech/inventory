@@ -259,3 +259,28 @@
         transform: translateX(300%);
     }
 }
+
+/* Offline note (drafts-tray.tsx): slides in from the right; the tucked tab too. */
+@keyframes offline-slide-in {
+    from {
+        transform: translateX(110%);
+        opacity: 0;
+    }
+    to {
+        transform: translateX(0);
+        opacity: 1;
+    }
+}
+
+.offline-note-in,
+.offline-tab-in {
+    /* backwards, not both: after sliding in, the finger-drag position (inline style) wins. */
+    animation: offline-slide-in 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .offline-note-in,
+    .offline-tab-in {
+        animation: none;
+    }
+}

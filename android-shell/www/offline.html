@@ -21,11 +21,7 @@
             }
             body {
                 font-family:
-                    system-ui,
-                    -apple-system,
-                    'Segoe UI',
-                    Roboto,
-                    sans-serif;
+                    system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
                 margin: 0;
                 min-height: 100vh;
                 display: grid;
@@ -94,14 +90,24 @@
     <body>
         <main>
             <div class="logo" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path id="icon" d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01" />
+                <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#fff"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                >
+                    <path
+                        id="icon"
+                        d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"
+                    />
                 </svg>
             </div>
             <h1 id="title">Can’t reach Remmo Inventory</h1>
             <p id="text">
-                Check your internet connection. The app tries again by itself
-                as soon as you’re back online.
+                Check your internet connection. The app tries again by itself as
+                soon as you’re back online.
             </p>
             <button id="retry" type="button">Try again</button>
             <p class="small" id="note"></p>
@@ -125,7 +131,9 @@
                     text.textContent =
                         'Remmo Inventory isn’t answering properly right now. It’s usually fixed quickly; your work isn’t lost.';
                     note.textContent = code
-                        ? 'Error ' + code + '. If it keeps happening, tell your admin.'
+                        ? 'Error ' +
+                          code +
+                          '. If it keeps happening, tell your admin.'
                         : '';
                     icon.setAttribute(
                         'd',
@@ -135,7 +143,8 @@
                     title.textContent = 'Something went wrong';
                     text.textContent =
                         'The server sent the app to a page it can’t open. This usually means the server is being updated or set up. Try again in a minute.';
-                    note.textContent = 'If it keeps happening, tell your admin.';
+                    note.textContent =
+                        'If it keeps happening, tell your admin.';
                     icon.setAttribute(
                         'd',
                         'M12 9v4M12 17h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z',
@@ -160,7 +169,10 @@
                     if (!server || !navigator.onLine) {
                         return;
                     }
-                    fetch(server + '/up', { mode: 'no-cors', cache: 'no-store' })
+                    fetch(server + '/up', {
+                        mode: 'no-cors',
+                        cache: 'no-store',
+                    })
                         .then(function () {
                             // Reached it. For a server problem, only go back now and then.
                             if (reason === 'offline' || ++tries % 4 === 0) {

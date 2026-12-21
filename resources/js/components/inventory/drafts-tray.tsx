@@ -8,7 +8,7 @@ import {
     Send,
     Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -132,12 +132,7 @@ export function DraftsTray() {
 
     return (
         <>
-            {!online && (
-                <div className="fixed inset-x-0 top-2 z-50 mx-auto flex w-fit max-w-[92vw] items-center gap-2 rounded-full bg-zinc-900 px-3 py-1.5 text-xs text-white shadow-lg print:hidden">
-                    <CloudOff className="size-3.5 shrink-0" />
-                    Offline. Sales, rentals and new items are saved as drafts.
-                </div>
-            )}
+            {!online && <OfflineNote />}
 
             {drafts.length > 0 && (
                 <button
@@ -349,6 +344,86 @@ function BarcodeConflict({ draft, online }: { draft: Draft; online: boolean }) {
             {problem && (
                 <p className="text-red-600 dark:text-red-400">{problem}</p>
             )}
+        </div>
+    );
+}
+
+/**
+ * "You're offline" note. Swipe it to the right (or tap ×) and it tucks into a small cloud
+ * tab on the right edge, below the top bar, so the menu button and header stay usable.
+ * Tap the tab and it slides back in.
+ */
+function OfflineNote() {
+    const [tucked, setTucked] = useState(false);
+    const [dragX, setDragX] = useState(0);
+    const [leaving, setLeaving] = useState(false);
+    const start = useRef<number | null>(null);
+
+    const tuck = () => {
+        setLeaving(true);
+        // Let it slide off, then show the tab.
+        window.setTimeout(() => {
+            setTucked(true);
+            setLeaving(false);
+            setDragX(0);
+        }, 220);
+    };
+
+    if (tucked) {
+        return (
+            <button
+                type="button"
+                aria-label="You’re offline: show details"
+                onClick={() => setTucked(false)}
+                className="offline-tab-in fixed top-20 right-0 z-50 flex items-center rounded-l-full bg-zinc-900 py-2 pr-2 pl-3 text-white shadow-lg print:hidden"
+            >
+                <CloudOff className="size-4" />
+            </button>
+        );
+    }
+
+    return (
+        <div
+            role="status"
+            onTouchStart={(e) => {
+                start.current = e.touches[0].clientX;
+            }}
+            onTouchMove={(e) => {
+                if (start.current !== null) {
+                    setDragX(Math.max(0, e.touches[0].clientX - start.current));
+                }
+            }}
+            onTouchEnd={() => {
+                start.current = null;
+
+                if (dragX > 60) {
+                    tuck();
+                } else {
+                    setDragX(0);
+                }
+            }}
+            style={{
+                transform: `translateX(${leaving ? '110vw' : `${dragX}px`})`,
+                opacity: leaving ? 0 : Math.max(0.3, 1 - dragX / 250),
+                transition:
+                    start.current === null
+                        ? 'transform 220ms ease-out, opacity 220ms ease-out'
+                        : 'none',
+            }}
+            className="offline-note-in fixed top-20 right-2 z-50 flex max-w-[calc(100vw-1rem)] touch-pan-y items-center gap-2 rounded-full bg-zinc-900 py-1.5 pr-1.5 pl-3 text-xs text-white shadow-lg select-none print:hidden"
+        >
+            <CloudOff className="size-3.5 shrink-0" />
+            <span>
+                Offline. Sales, rentals and new items are saved as drafts.
+            </span>
+            <button
+                type="button"
+                aria-label="Hide"
+                onClick={tuck}
+                className="flex size-6 shrink-0 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
+            >
+                ×
+            </button>
         </div>
     );
 }
