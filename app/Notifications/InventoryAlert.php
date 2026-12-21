@@ -99,7 +99,8 @@ class InventoryAlert extends Notification
         }
 
         return $mail->action('Open alerts', url('/alerts'))
-            ->line('Change which alerts you get by email in Settings → Notifications.');
+            ->line('Change which alerts you get by email in Settings → Notifications.')
+            ->salutation('— Remmo Inventory');
     }
 
     /** @return array<string, mixed> */

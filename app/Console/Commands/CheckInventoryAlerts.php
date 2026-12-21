@@ -87,18 +87,7 @@ class CheckInventoryAlerts extends Command
                 continue;
             }
 
-            $days = $tracker->days_left;
-            $when = $days < 0
-                ? 'overdue by '.abs($days).' '.str('day')->plural(abs($days))." (due {$tracker->battery_due_at})"
-                : "due in {$days} ".str('day')->plural($days)." ({$tracker->battery_due_at})";
-
-            $detail = match ($tracker->battery_source) {
-                'synced' => 'the tag reports its battery is '.str_replace('_', ' ', strtolower($tracker->synced_battery_level))
-                    .' (as of '.$tracker->synced_battery_at->format('M j').") — predicted to run out {$tracker->battery_due_at}",
-                'predicted' => "battery {$when}, predicted from the tag's ".strtolower($tracker->synced_battery_level)
-                    .' reading on '.$tracker->synced_battery_at->format('M j'),
-                default => "battery {$when}",
-            };
+            $detail = self::batteryDetail($tracker);
 
             $lines[] = [
                 'kind' => 'battery',
@@ -152,5 +141,46 @@ class CheckInventoryAlerts extends Command
         $this->info('Sent '.count($lines).' alert line(s) to '.User::count().' user(s).');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Plain-English battery line for the alert email/push, e.g.
+     *   "battery probably ran out around Dec 3 — the tag last reported "low" on Nov 3"
+     *   "battery expected to run out in 5 days (around Dec 26) — the tag reported "low" on Dec 18"
+     * Past dates are never described as a future prediction, and old readings are called out.
+     */
+    public static function batteryDetail(Tracker $tracker): string
+    {
+        $days = (int) $tracker->days_left;
+        $due = $tracker->battery_due_at ? self::day(\Carbon\CarbonImmutable::parse($tracker->battery_due_at)) : null;
+        $source = $tracker->battery_source;
+
+        $when = match (true) {
+            $due === null => 'battery needs checking',
+            $days < 0 && $source !== 'synced' && $source !== 'predicted' => 'battery change overdue by '.abs($days).' '.str('day')->plural(abs($days))." (was due {$due})",
+            $days < 0 => "battery probably ran out around {$due}",
+            $days === 0 => 'battery expected to run out today',
+            default => "battery expected to run out in {$days} ".str('day')->plural($days)." (around {$due})",
+        };
+
+        if (! in_array($source, ['synced', 'predicted'], true) || ! $tracker->synced_battery_at) {
+            return $when;
+        }
+
+        $level = str_replace('_', ' ', strtolower((string) $tracker->synced_battery_level));
+        $readAt = self::day($tracker->synced_battery_at);
+        $stale = $tracker->synced_battery_at->lt(now()->subDays(14));
+
+        return $stale
+            ? "{$when} — the tag last reported “{$level}” on {$readAt} and hasn’t reported since"
+            : "{$when} — the tag reported “{$level}” on {$readAt}";
+    }
+
+    /** "Dec 3", or "Dec 3, 2025" when it's not this year. */
+    private static function day(\DateTimeInterface $date): string
+    {
+        $d = \Carbon\CarbonImmutable::instance($date);
+
+        return $d->year === now()->year ? $d->format('M j') : $d->format('M j, Y');
     }
 }

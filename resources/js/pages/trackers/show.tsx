@@ -223,9 +223,9 @@ export default function TrackerShow({
                     tracker.battery_source === 'predicted') && (
                     <div className="rounded-lg border bg-muted/40 px-4 py-3 text-sm">
                         <p className="font-medium">
-                            Predicted to run out around{' '}
-                            {formatDate(tracker.battery_due_at)} (
-                            {daysText(tracker.days_left).toLowerCase()})
+                            {(tracker.days_left ?? 0) < 0
+                                ? `Probably ran out around ${formatDate(tracker.battery_due_at)}`
+                                : `Predicted to run out around ${formatDate(tracker.battery_due_at)} (${daysText(tracker.days_left).toLowerCase()})`}
                         </p>
                         <p className="text-muted-foreground">
                             From the tag’s{' '}
