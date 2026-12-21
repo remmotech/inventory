@@ -64,7 +64,7 @@ export default function AdminInstalls({
     return (
         <>
             <Head title="App installs" />
-            <PageShell className="max-w-3xl">
+            <PageShell className="mx-0 max-w-none p-0 md:p-0">
                 <PageHeader
                     title="App installs"
                     description={`Phones with the Android app. Each reports in while the app is open and logged in. “Online now” = open on screen in the last 2 minutes; “active” = opened in the last ${activeDays} days.`}
@@ -184,5 +184,8 @@ export default function AdminInstalls({
 }
 
 AdminInstalls.layout = {
-    breadcrumbs: [{ title: 'App installs', href: '/admin/installs' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings/profile' },
+        { title: 'App installs', href: '/admin/installs' },
+    ],
 };

@@ -1,7 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     Bell,
-    BellRing,
     Boxes,
     CalendarClock,
     ChevronLeft,
@@ -11,8 +10,7 @@ import {
     RefreshCw,
     Receipt,
     ScanLine,
-    ShieldCheck,
-    Smartphone,
+    Settings,
     Tags,
     Users,
 } from 'lucide-react';
@@ -42,24 +40,16 @@ const setupNav: NavItem[] = [
 ];
 
 export function AppSidebar() {
-    const { unreadAlerts, overdueRentals, failedCharges, auth } = usePage<{
+    const { unreadAlerts, overdueRentals, failedCharges } = usePage<{
         unreadAlerts: number;
         overdueRentals: number;
         failedCharges: number;
-        auth: { user: { is_admin?: boolean } | null };
     }>().props;
-    const setupLinks: NavItem[] = auth.user?.is_admin
-        ? [
-              ...setupNav,
-              { title: 'Users', href: '/admin/users', icon: ShieldCheck },
-              { title: 'Push', href: '/admin/push', icon: BellRing },
-              {
-                  title: 'App installs',
-                  href: '/admin/installs',
-                  icon: Smartphone,
-              },
-          ]
-        : setupNav;
+    // Users, Push and App installs live in Settings → Admin.
+    const setupLinks: NavItem[] = [
+        ...setupNav,
+        { title: 'Settings', href: '/settings/profile', icon: Settings },
+    ];
 
     const inventoryNav: NavItem[] = [
         { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },

@@ -62,7 +62,7 @@ export default function AdminPush({ configured, kinds, devices }: Props) {
     return (
         <>
             <Head title="Push notifications" />
-            <PageShell className="max-w-3xl">
+            <PageShell className="mx-0 max-w-none p-0 md:p-0">
                 <PageHeader
                     title="Push notifications"
                     description="Alerts sent to phones with the Android app, even when the app is closed."
@@ -258,5 +258,8 @@ export default function AdminPush({ configured, kinds, devices }: Props) {
 }
 
 AdminPush.layout = {
-    breadcrumbs: [{ title: 'Push notifications', href: '/admin/push' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Push notifications', href: '/admin/push' },
+    ],
 };

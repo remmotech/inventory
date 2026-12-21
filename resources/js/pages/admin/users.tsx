@@ -547,7 +547,7 @@ export default function AdminUsers({
     return (
         <>
             <Head title="Users" />
-            <PageShell className="max-w-3xl">
+            <PageShell className="mx-0 max-w-none p-0 md:p-0">
                 <PageHeader
                     title="Users"
                     description="Who can log in to the inventory app."
@@ -703,5 +703,8 @@ export default function AdminUsers({
 }
 
 AdminUsers.layout = {
-    breadcrumbs: [{ title: 'Users', href: '/admin/users' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Users', href: '/admin/users' },
+    ],
 };
