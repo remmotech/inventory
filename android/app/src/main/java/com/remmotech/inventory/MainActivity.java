@@ -15,7 +15,14 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        Updater.appVisible = true;
         // The app is open: the "updated, tap to open" note isn't needed any more.
         UpdateNotifications.clear(this);
+    }
+
+    @Override
+    public void onPause() {
+        Updater.appVisible = false;
+        super.onPause();
     }
 }

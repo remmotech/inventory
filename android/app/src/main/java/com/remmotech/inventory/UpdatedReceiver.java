@@ -17,16 +17,35 @@ public class UpdatedReceiver extends BroadcastReceiver {
             return;
         }
 
-        SharedPreferences prefs = context.getSharedPreferences(AppUpdaterPlugin.PREFS, Context.MODE_PRIVATE);
+        SharedPreferences prefs = context.getSharedPreferences(Updater.PREFS, Context.MODE_PRIVATE);
         boolean reopen = prefs.getBoolean("reopen", false);
-        prefs.edit().putBoolean("reopen", false).remove("readySha256").remove("lastError").apply();
+        boolean fromBackground = prefs.getBoolean("fromBackground", false);
+        String version = prefs.getString("readyVersion", "");
+        prefs.edit().putBoolean("reopen", false).putBoolean("fromBackground", false)
+                .remove("readySha256").remove("lastError").apply();
+
+        // Keep checking in the background on the new version too.
+        try {
+            UpdateCheckWorker.schedule(context);
+        } catch (Exception e) {
+            // ignore
+        }
         new java.io.File(context.getCacheDir(), "update.apk").delete();
 
         // Any "finish updating" note from before is done with.
         UpdateNotifications.clear(context);
 
         if (!reopen) {
-            return; // Updated quietly in the background; it's new the next time it's opened.
+            // Updated quietly; it's new the next time it's opened. If it happened while the app
+            // was closed and the person asked for app-update notifications, say so.
+            if (fromBackground && prefs.getBoolean("notifyUpdated", false)) {
+                Intent open = new Intent(context, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                UpdateNotifications.show(context,
+                        "Remmo Inventory updated" + (version.isEmpty() ? "" : " to " + version),
+                        "Updated in the background. Tap to open.", open);
+            }
+            return;
         }
 
         Intent open = new Intent(context, MainActivity.class)

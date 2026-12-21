@@ -32,9 +32,10 @@ public class UpdateStatusReceiver extends BroadcastReceiver {
 
         if (status != PackageInstaller.STATUS_SUCCESS) {
             String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
-            context.getSharedPreferences(AppUpdaterPlugin.PREFS, Context.MODE_PRIVATE).edit()
+            context.getSharedPreferences(Updater.PREFS, Context.MODE_PRIVATE).edit()
                     .putString("lastError", message != null ? message : "Android didn't install the update (" + status + ").")
                     .putBoolean("reopen", false)
+                    .putBoolean("fromBackground", false)
                     .apply();
         }
     }

@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { Download, Loader2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -37,6 +37,8 @@ type AppUpdater = {
         version: string;
     }): Promise<{ ready: boolean }>;
     installWhenIdle(): Promise<void>;
+    /** 1.2.4+: show "Updated to …" after a quiet update while the app was closed. */
+    setOptions(options: { notifyUpdated: boolean }): Promise<void>;
     installNow(): Promise<void>;
     addListener(
         event: 'downloadProgress',
@@ -254,6 +256,26 @@ export function NativeAppBridge() {
     const [hidden, setHidden] = useState(false);
 
     useRefreshOnReturn();
+
+    // Tell the phone whether this person wants "Updated to …" after a quiet update while the
+    // app was closed (Settings → Notifications → New Android app version).
+    const pushAlerts = (
+        usePage().props as {
+            auth?: { user?: { push_alerts?: string[] | null } };
+        }
+    ).auth?.user?.push_alerts;
+    const notifyUpdated =
+        Array.isArray(pushAlerts) && pushAlerts.includes('app_update');
+
+    useEffect(() => {
+        if (!isNativeApp()) {
+            return;
+        }
+
+        void appUpdater()
+            .then((u) => u?.api.setOptions({ notifyUpdated }))
+            .catch(() => undefined); // older app versions don't have it
+    }, [notifyUpdated]);
 
     // Opened on a new version: say so once.
     useEffect(() => {

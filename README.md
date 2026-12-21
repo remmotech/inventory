@@ -234,7 +234,7 @@ Older versions (1.0.x–1.1.x) still download in the browser, once, to get to 1.
 
 The icon is made by `resources/icon/make-icons.py` (Remmo coral #F07569, outlined R).
 
-**From 1.2.2 updates happen in the background.** The app downloads a new version while you keep
+**From 1.2.2 updates happen in the background.** From 1.2.4 the app also checks every few hours while it is closed (Android WorkManager) and updates itself quietly; ticking "New Android app version" adds a small "Updated" notification. The app downloads a new version while you keep
 working (a small progress bar you can hide), then installs it once the app has been in the
 background for a minute, so you never see it close. Or tap **Restart now**: a full-screen
 "Updating…" screen, then the app reopens by itself (if Android doesn't allow that, tap the
