@@ -78,9 +78,13 @@ class ItemController extends Controller
             }
         }
 
+        // Came from scanning on the Sell or Rent page: preset the type and go back there after saving.
+        $for = in_array($request->query('for'), ['sale', 'rental'], true) ? $request->query('for') : null;
+
         return Inertia::render('items/form', $this->formOptions() + [
             'item' => null,
             'prefill' => $prefill,
+            'returnTo' => $for,
         ]);
     }
 
@@ -92,7 +96,12 @@ class ItemController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "“{$item->name}” added."]);
 
-        return to_route('items.show', $item);
+        // Added while selling / renting out: go back to that form with the new item picked.
+        return match ($request->input('return_to')) {
+            'sale' => redirect()->to('/sales/create?item='.$item->id),
+            'rental' => redirect()->to('/rentals/create?item='.$item->id),
+            default => to_route('items.show', $item),
+        };
     }
 
     public function show(Item $item, ItemDuplicates $duplicates): Response

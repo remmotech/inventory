@@ -24,7 +24,13 @@ class ScanController extends Controller
             'code' => ['required', 'string', 'max:2000'],
             'fresh' => ['nullable', 'boolean'],
             'item' => ['nullable', 'integer'],
+            'local' => ['nullable', 'boolean'],
         ]);
+
+        // Sell / Rent pages: is it in our inventory? (no online lookup until they choose to add it)
+        if ($request->boolean('local')) {
+            return response()->json($lookup->inInventory($data['code']));
+        }
 
         return response()->json($lookup->lookup(
             $data['code'],

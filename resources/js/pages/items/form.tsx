@@ -49,6 +49,8 @@ type Props = {
     locations: Option[];
     statuses: string[];
     prefill?: Prefill;
+    /** Added from scanning on the Sell / Rent page: preset the type and go back there after saving. */
+    returnTo?: 'sale' | 'rental' | null;
 };
 
 export default function ItemForm({
@@ -57,6 +59,7 @@ export default function ItemForm({
     locations,
     statuses,
     prefill = null,
+    returnTo = null,
 }: Props) {
     const editing = item !== null;
     const p = prefill?.product ?? null;
@@ -112,7 +115,12 @@ export default function ItemForm({
         min_quantity:
             item?.min_quantity != null ? String(item.min_quantity) : '',
         status: item?.status ?? 'available',
-        type: (item?.type ?? 'internal') as ItemType,
+        type: (item?.type ??
+            (returnTo === 'sale'
+                ? 'sellable'
+                : returnTo === 'rental'
+                  ? 'rentable'
+                  : 'internal')) as ItemType,
         bought_tax_exempt: item?.bought_tax_exempt ?? true,
         serial_number: item?.serial_number ?? '',
         purchase_date: item?.purchase_date ?? '',
@@ -135,7 +143,11 @@ export default function ItemForm({
             form.transform((data) => ({ ...data, ...payload, _method: 'put' }));
             form.post(`/items/${item.id}`, { forceFormData: true });
         } else {
-            form.transform((data) => ({ ...data, ...payload }));
+            form.transform((data) => ({
+                ...data,
+                ...payload,
+                ...(returnTo ? { return_to: returnTo } : {}),
+            }));
             form.post('/items', { forceFormData: true });
         }
     };
@@ -359,7 +371,9 @@ export default function ItemForm({
                     description={
                         editing
                             ? item.name
-                            : 'Scan the product to fill this in, or type it.'
+                            : returnTo
+                              ? `Check the details, then save — you’ll go straight back to ${returnTo === 'sale' ? 'selling' : 'renting out'} this item.`
+                              : 'Scan the product to fill this in, or type it.'
                     }
                 />
 

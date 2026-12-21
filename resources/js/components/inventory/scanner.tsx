@@ -149,9 +149,14 @@ function getDecoder(): Promise<Decoder> {
 
 export async function lookupCode(
     code: string,
-    options: { fresh?: boolean; itemId?: number } = {},
+    options: { fresh?: boolean; itemId?: number; local?: boolean } = {},
 ): Promise<LookupResult> {
     const params = new URLSearchParams({ code });
+
+    // Only check our own inventory (no online lookup).
+    if (options.local) {
+        params.set('local', '1');
+    }
 
     if (options.fresh) {
         params.set('fresh', '1');

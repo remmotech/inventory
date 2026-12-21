@@ -148,6 +148,18 @@ class ProductLookup
     }
 
     /**
+     * Only check this inventory (no online lookup) — used when scanning on the Sell and Rent pages.
+     *
+     * @return array{code: string, type: string, existing: array<string, mixed>|null}
+     */
+    public function inInventory(string $code): array
+    {
+        $code = $this->normalize($code);
+
+        return ['code' => $code, 'type' => $this->typeOf($code), 'existing' => $this->findExisting($code)];
+    }
+
+    /**
      * @return array{id: int, name: string, type: string, quantity: int, url: string}|null
      */
     private function findExisting(string $code): ?array

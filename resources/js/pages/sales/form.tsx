@@ -12,6 +12,7 @@ import { CustomerPicker } from '@/components/inventory/customer-picker';
 import type { CustomerChoice } from '@/components/inventory/customer-picker';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { ScanItemButton } from '@/components/inventory/scan-item-button';
 import { salePrice } from '@/components/inventory/pricing';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,6 +53,7 @@ export default function SaleForm({
         name: presetCustomer?.name ?? '',
     });
     const [target, setTarget] = useState<TargetValue>(emptyTarget);
+    const [scanNote, setScanNote] = useState<React.ReactNode | null>(null);
 
     const form = useForm({
         item_id: preset ? String(preset.id) : '',
@@ -126,41 +128,57 @@ export default function SaleForm({
                                     error={errors.item_id}
                                     className="col-span-3"
                                     hint={
-                                        item
+                                        scanNote ??
+                                        (item
                                             ? `${item.quantity} in stock`
                                             : items.length === 0
-                                              ? 'No items are marked Sellable yet — set Type = Sellable on an item.'
-                                              : undefined
+                                              ? 'No items are marked Sellable yet — scan one to add it, or set Type = Sellable on an item.'
+                                              : undefined)
                                     }
                                 >
-                                    <NativeSelect
-                                        id="item_id"
-                                        value={form.data.item_id}
-                                        onChange={(e) =>
-                                            chooseItem(e.target.value)
-                                        }
-                                        className="h-11"
-                                        required
-                                    >
-                                        <option value="">
-                                            Choose an item…
-                                        </option>
-                                        {items.map((i) => (
-                                            <option
-                                                key={i.id}
-                                                value={i.id}
-                                                disabled={i.quantity <= 0}
-                                            >
-                                                {i.name}
-                                                {i.sku
-                                                    ? ` (${i.sku})`
-                                                    : ''} —{' '}
-                                                {i.quantity <= 0
-                                                    ? 'out of stock'
-                                                    : `${i.quantity} in stock`}
+                                    <div className="flex gap-2">
+                                        <NativeSelect
+                                            id="item_id"
+                                            value={form.data.item_id}
+                                            onChange={(e) =>
+                                                chooseItem(e.target.value)
+                                            }
+                                            className="h-11"
+                                            required
+                                        >
+                                            <option value="">
+                                                Choose an item…
                                             </option>
-                                        ))}
-                                    </NativeSelect>
+                                            {items.map((i) => (
+                                                <option
+                                                    key={i.id}
+                                                    value={i.id}
+                                                    disabled={i.quantity <= 0}
+                                                >
+                                                    {i.name}
+                                                    {i.sku
+                                                        ? ` (${i.sku})`
+                                                        : ''}{' '}
+                                                    —{' '}
+                                                    {i.quantity <= 0
+                                                        ? 'out of stock'
+                                                        : `${i.quantity} in stock`}
+                                                </option>
+                                            ))}
+                                        </NativeSelect>
+                                        <ScanItemButton
+                                            purpose="sale"
+                                            choices={items.map((i) => ({
+                                                id: i.id,
+                                                name: i.name,
+                                                available: i.quantity,
+                                            }))}
+                                            onPick={(id) =>
+                                                chooseItem(String(id))
+                                            }
+                                            onMessage={setScanNote}
+                                        />
+                                    </div>
                                 </Field>
                                 <Field
                                     label="How many"

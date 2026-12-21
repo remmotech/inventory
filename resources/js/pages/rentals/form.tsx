@@ -1,20 +1,13 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { CustomerPicker } from '@/components/inventory/customer-picker';
 import type { CustomerChoice } from '@/components/inventory/customer-picker';
-import { Bell, Loader2, ScanLine, Trash2 } from 'lucide-react';
+import { Bell, Loader2, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatDate, todayISO } from '@/components/inventory/battery';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
-import { lookupCode, Scanner } from '@/components/inventory/scanner';
+import { ScanItemButton } from '@/components/inventory/scan-item-button';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import type { CustomerOption, RentableItem, Rental } from '@/types';
 
@@ -52,9 +45,7 @@ export default function RentalForm({
     warnDays,
 }: Props) {
     const editing = rental !== null;
-    const [scanOpen, setScanOpen] = useState(false);
-    const [scanBusy, setScanBusy] = useState(false);
-    const [scanNote, setScanNote] = useState<string | null>(null);
+    const [scanNote, setScanNote] = useState<React.ReactNode | null>(null);
 
     const start = rental?.rented_at ?? todayISO();
     const presetCustomer = customers.find(
@@ -123,29 +114,6 @@ export default function RentalForm({
             form.put(`/rentals/${rental.id}`);
         } else {
             form.post('/rentals');
-        }
-    };
-
-    /** Scan the item's barcode / QR label to pick it. */
-    const onScanned = async (code: string) => {
-        setScanOpen(false);
-        setScanBusy(true);
-        setScanNote(null);
-
-        try {
-            const r = await lookupCode(code);
-
-            if (r.existing) {
-                form.setData('item_id', String(r.existing.id));
-            } else {
-                setScanNote(
-                    'That code isn’t in your inventory yet. Add the item first, then rent it out.',
-                );
-            }
-        } catch (e) {
-            setScanNote(e instanceof Error ? e.message : 'Lookup failed.');
-        } finally {
-            setScanBusy(false);
         }
     };
 
@@ -229,19 +197,23 @@ export default function RentalForm({
                                             );
                                         })}
                                     </NativeSelect>
-                                    <Button
-                                        type="button"
-                                        className="h-11 shrink-0"
-                                        onClick={() => setScanOpen(true)}
-                                        disabled={scanBusy}
-                                    >
-                                        {scanBusy ? (
-                                            <Loader2 className="animate-spin" />
-                                        ) : (
-                                            <ScanLine />
-                                        )}
-                                        Scan
-                                    </Button>
+                                    <ScanItemButton
+                                        purpose="rental"
+                                        choices={items.map((i) => ({
+                                            id: i.id,
+                                            name: i.name,
+                                            available:
+                                                i.quantity -
+                                                i.out +
+                                                (rental?.item_id === i.id
+                                                    ? rental.quantity
+                                                    : 0),
+                                        }))}
+                                        onPick={(id) =>
+                                            form.setData('item_id', String(id))
+                                        }
+                                        onMessage={setScanNote}
+                                    />
                                 </div>
                             </Field>
                             <Field
@@ -477,18 +449,6 @@ export default function RentalForm({
                     </div>
                 </form>
             </PageShell>
-
-            <Dialog open={scanOpen} onOpenChange={setScanOpen}>
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>Scan the item</DialogTitle>
-                        <DialogDescription>
-                            Its barcode or the QR label you printed.
-                        </DialogDescription>
-                    </DialogHeader>
-                    {scanOpen && <Scanner onCode={onScanned} />}
-                </DialogContent>
-            </Dialog>
         </>
     );
 }
