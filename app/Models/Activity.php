@@ -13,6 +13,9 @@ use Illuminate\Support\Facades\Auth;
  * Recorded automatically for people's own changes (see Concerns\RecordsActivity), plus a few
  * named actions (archived, merged, stock added…). Kept for a year.
  *
+ * The "changes" column is read with getAttribute(): inside a model, $this->changes is
+ * Eloquent's own (unrelated) property.
+ *
  * @property array<string, array{0: mixed, 1: mixed}>|null $changes
  */
 class Activity extends Model
@@ -132,7 +135,7 @@ class Activity extends Model
             'action' => $this->action,
             'type' => $this->subject_type,
             'label' => $this->subject_label,
-            'changes' => collect($this->changes ?? [])->map(fn (array $c, string $field) => [
+            'changes' => collect($this->getAttribute('changes') ?? [])->map(fn (array $c, string $field) => [
                 'field' => self::fieldLabel($field),
                 'from' => $c[0],
                 'to' => $c[1],

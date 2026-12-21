@@ -34,6 +34,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('scan/lookup', [ScanController::class, 'lookup'])->middleware('throttle:60,1')->name('scan.lookup');
 
     Route::get('items/similar', [ItemController::class, 'similar'])->middleware('throttle:60,1')->name('items.similar');
+    Route::get('items/labels', [ItemController::class, 'labels'])->name('items.labels');
     Route::resource('items', ItemController::class);
     Route::post('items/{item}/add-stock', [ItemController::class, 'addStock'])->name('items.add-stock');
     Route::post('items/{item}/merge', [ItemController::class, 'merge'])->name('items.merge');

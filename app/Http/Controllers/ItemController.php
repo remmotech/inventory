@@ -276,6 +276,27 @@ class ItemController extends Controller
         return back();
     }
 
+    /** Print QR labels for one or many items, in label-printer or sheet sizes. */
+    public function labels(Request $request): Response
+    {
+        $ids = collect(explode(',', (string) $request->query('ids', '')))
+            ->map(fn ($id) => (int) $id)->filter()->values();
+
+        return Inertia::render('items/labels', [
+            'items' => Item::active()->with(['category:id,name', 'location:id,name'])
+                ->orderBy('name')
+                ->get(['id', 'name', 'sku', 'barcode', 'category_id', 'location_id'])
+                ->map(fn (Item $i) => [
+                    'id' => $i->id,
+                    'name' => $i->name,
+                    'code' => $i->sku ?: $i->barcode,
+                    'category' => $i->category?->name,
+                    'location' => $i->location?->name,
+                ]),
+            'selected' => $ids,
+        ]);
+    }
+
     /** @return array<string, mixed> */
     private function formOptions(): array
     {

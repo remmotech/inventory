@@ -160,6 +160,36 @@
     }
 }
 
+/* Print labels page: only the labels print (see pages/items/labels.tsx). */
+#label-sheet {
+    display: none;
+}
+
+@media print {
+    body.printing-labels > *:not(#label-sheet) {
+        display: none !important;
+    }
+
+    body.printing-labels #label-sheet,
+    body.printing-labels #label-sheet * {
+        visibility: visible;
+    }
+
+    body.printing-labels #label-sheet {
+        display: block;
+    }
+
+    body.printing-labels .label-page {
+        break-after: page;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    body.printing-labels .label-page:last-child {
+        break-after: auto;
+    }
+}
+
 /*
  * Page transitions
  * ----------------
