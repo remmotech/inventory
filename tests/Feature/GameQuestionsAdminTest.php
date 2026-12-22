@@ -130,7 +130,8 @@ class GameQuestionsAdminTest extends TestCase
         $this->actingAs($this->admin)->get('/admin/games/export')->assertOk()->assertDownload('game-questions-template.csv');
         $all = $this->actingAs($this->admin)->get('/admin/games/export?all=1')->assertOk()->streamedContent();
         $this->assertSame(63, count(array_filter(explode("\n", $all))));
-        $this->assertStringContainsString('Road trips,"pack snacks, drinks and napkins?"', $all);
+        $rows = array_map(fn ($l) => str_getcsv($l, ',', '"', ''), array_filter(explode("\n", $all)));
+        $this->assertContains(['Road trips', 'pack snacks, drinks and napkins?'], $rows);
     }
 
     private function chat(): Conversation
