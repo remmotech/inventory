@@ -31,6 +31,7 @@ class Activity extends Model
         'item' => 'Items',
         'sale' => 'Sales',
         'rental' => 'Rentals',
+        'reservation' => 'Reservations',
         'tracker' => 'Trackers',
         'customer' => 'Customers',
         'category' => 'Categories',
@@ -115,6 +116,7 @@ class Activity extends Model
         return match ($this->subject_type) {
             'item' => "/items/{$this->subject_id}",
             'rental' => "/rentals/{$this->subject_id}/edit",
+            'reservation' => "/reservations/{$this->subject_id}/edit",
             'tracker' => "/trackers/{$this->subject_id}",
             'customer' => "/customers/{$this->subject_id}",
             'sale' => '/sales',

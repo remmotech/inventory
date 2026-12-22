@@ -17,6 +17,7 @@ const NOUN: Record<string, string> = {
     item: 'item',
     sale: 'sale',
     rental: 'rental',
+    reservation: 'reservation',
     tracker: 'tracker',
     customer: 'customer',
     category: 'category',

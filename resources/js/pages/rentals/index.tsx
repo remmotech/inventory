@@ -1,5 +1,11 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { CalendarClock, Plus, Search } from 'lucide-react';
+import {
+    CalendarClock,
+    CalendarDays,
+    CalendarPlus,
+    Plus,
+    Search,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
     EmptyState,
@@ -88,11 +94,23 @@ export default function RentalsIndex({
                     title="Rentals"
                     description={`What's out, and when it has to come back. You get an alert ${warnDays} day${warnDays === 1 ? '' : 's'} before, and every day it's late.`}
                     actions={
-                        <Button asChild>
-                            <Link href="/rentals/create">
-                                <Plus /> New rental
-                            </Link>
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                            <Button asChild>
+                                <Link href="/rentals/create">
+                                    <Plus /> New rental
+                                </Link>
+                            </Button>
+                            <Button variant="outline" asChild>
+                                <Link href="/rentals/calendar">
+                                    <CalendarDays /> Calendar
+                                </Link>
+                            </Button>
+                            <Button variant="outline" asChild>
+                                <Link href="/reservations/create">
+                                    <CalendarPlus /> Reserve
+                                </Link>
+                            </Button>
+                        </div>
                     }
                 />
 

@@ -89,7 +89,13 @@ class RentalController extends Controller
         });
         Rental::syncItemStatus($rental->item);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => "Rented to {$rental->customer_name}, due back {$rental->due_at->format('M j')}."]);
+        // Out over dates someone reserved it for: say so (it's still rented: they're here now).
+        $reserved = \App\Services\Bookings::clashes($rental->item, $rental->rented_at->toDateString(), $rental->due_at->toDateString(), $rental->quantity, exceptRental: $rental->id)
+            ->where('type', 'reservation');
+
+        Inertia::flash('toast', $reserved->isEmpty()
+            ? ['type' => 'success', 'message' => "Rented to {$rental->customer_name}, due back {$rental->due_at->format('M j')}."]
+            : ['type' => 'warning', 'message' => "Rented to {$rental->customer_name}. Heads up: it’s also {$this->reservedText($reserved)}, and there won’t be enough for both."]);
 
         return to_route('rentals.index');
     }
@@ -306,5 +312,10 @@ class RentalController extends Controller
     {
         Item::whereKey($itemId)->lockForUpdate()->first(['id']);
         DB::table('items')->where('id', $itemId)->update(['updated_at' => DB::raw('updated_at')]);
+    }
+
+    private function reservedText(\Illuminate\Support\Collection $reserved): string
+    {
+        return \App\Services\Bookings::describe($reserved);
     }
 }
