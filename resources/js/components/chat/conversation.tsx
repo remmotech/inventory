@@ -388,7 +388,13 @@ export function Conversation({
     const [codeOpen, setCodeOpen] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
     const [clearOpen, setClearOpen] = useState(false);
-    const [recorder, setRecorder] = useState<Recorder | null>(null);
+    const [recorder, setRecorderState] = useState<Recorder | null>(null);
+    // The live one, for throwing it away when leaving the chat mid-recording.
+    const recorderRef = useRef<Recorder | null>(null);
+    const setRecorder = (r: Recorder | null) => {
+        recorderRef.current = r;
+        setRecorderState(r);
+    };
     const [, setRecTick] = useState(0);
     const filePicker = useRef<HTMLInputElement>(null);
     const [withoutHistory, setWithoutHistory] = useState<number[]>(
@@ -1024,8 +1030,9 @@ export function Conversation({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recorder]);
 
-    // Leaving the chat mid-recording: throw it away.
-    useEffect(() => () => recorder?.cancel(), [recorder]);
+    // Leaving the chat mid-recording: throw it away. (Only on leaving: sending also clears
+    // the recorder, and must not throw the recording away.)
+    useEffect(() => () => recorderRef.current?.cancel(), []);
 
     const send = () => {
         const body = text.trim();

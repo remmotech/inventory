@@ -432,7 +432,9 @@ class Chat
      */
     public function rewrap(User $me, string $myDeviceId, array $entries): int
     {
-        abort_unless(\App\Models\ChatDeviceKey::where('user_id', $me->id)->where('device_id', $myDeviceId)->where('kind', 'device')->exists(), 403);
+        // A retired key (once shared by two accounts on one browser) may still pass on the
+        // older messages it locked, within this account's own chats; nothing new uses it.
+        abort_unless(\App\Models\ChatDeviceKey::where('user_id', $me->id)->where('device_id', $myDeviceId)->whereIn('kind', ['device', 'retired'])->exists(), 403);
         $added = 0;
         $changed = [];
 

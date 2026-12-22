@@ -149,12 +149,9 @@ export function myDevice(): Promise<Mine> {
             const registered = await myRegisteredKeys();
 
             if (registered) {
-                if (
-                    old &&
-                    registered.some(
-                        (k) => k.id === legacy && k.kind === 'device',
-                    )
-                ) {
+                const was = registered.find((k) => k.id === legacy);
+
+                if (old && was?.kind === 'device') {
                     if (id && pair) {
                         addExtra(who, id);
                     }
@@ -162,6 +159,10 @@ export function myDevice(): Promise<Mine> {
                     id = legacy;
                     pair = old;
                     localStorage.setItem(idKey, legacy);
+                } else if (old && was?.kind === 'retired') {
+                    // Two accounts once shared it: kept only to read (and pass on) the older
+                    // messages of this account's own chats. Nothing new is locked for it.
+                    addExtra(who, legacy);
                 }
 
                 localStorage.setItem(checked, '1');
