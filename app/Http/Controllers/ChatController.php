@@ -313,7 +313,7 @@ class ChatController extends Controller
             'game' => ['required', \Illuminate\Validation\Rule::in(\App\Services\Chat\Games::TYPES)],
             // "Who's most likely to…": which topics (none = all).
             'topics' => ['nullable', 'array'],
-            'topics.*' => [\Illuminate\Validation\Rule::in(array_keys(\App\Services\Chat\Likely::TOPICS))],
+            'topics.*' => ['string', \Illuminate\Validation\Rule::exists('likely_topics', 'key')],
         ]);
 
         return response()->json(['message' => $this->chat->startGame($request->user(), $conversation, $data['game'], array_values($data['topics'] ?? []))->present()], 201);

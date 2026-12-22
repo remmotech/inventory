@@ -114,6 +114,17 @@ Route::middleware(['auth'])->group(function () {
 
         Route::get('activity', [\App\Http\Controllers\ActivityController::class, 'index'])->name('activity.index');
 
+        // Game questions ("Who's most likely to…").
+        Route::get('games', [\App\Http\Controllers\GameQuestionController::class, 'index'])->name('games.index');
+        Route::get('games/export', [\App\Http\Controllers\GameQuestionController::class, 'export'])->name('games.export');
+        Route::post('games/import', [\App\Http\Controllers\GameQuestionController::class, 'import'])->middleware('throttle:20,1,games.import')->name('games.import');
+        Route::post('games/topics', [\App\Http\Controllers\GameQuestionController::class, 'storeTopic'])->name('games.topics.store');
+        Route::put('games/topics/{topic}', [\App\Http\Controllers\GameQuestionController::class, 'updateTopic'])->name('games.topics.update');
+        Route::delete('games/topics/{topic}', [\App\Http\Controllers\GameQuestionController::class, 'destroyTopic'])->name('games.topics.destroy');
+        Route::post('games/questions', [\App\Http\Controllers\GameQuestionController::class, 'store'])->name('games.questions.store');
+        Route::put('games/questions/{question}', [\App\Http\Controllers\GameQuestionController::class, 'update'])->name('games.questions.update');
+        Route::delete('games/questions/{question}', [\App\Http\Controllers\GameQuestionController::class, 'destroy'])->name('games.questions.destroy');
+
         Route::get('installs', [AppInstallController::class, 'index'])->name('installs.index');
         Route::delete('installs/{install}', [AppInstallController::class, 'destroy'])->name('installs.destroy');
 
