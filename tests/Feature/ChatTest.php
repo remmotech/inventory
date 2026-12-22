@@ -91,9 +91,12 @@ class ChatTest extends TestCase
         $this->send($this->shiya, $team->id, 'Stocktake at 9')->assertCreated()
             // The server only ever has the encrypted form.
             ->assertJsonPath('message.body', '')
+            ->assertJsonPath('message.kind', 'text')
             ->assertJsonPath('message.cipher.ct', base64_encode('Stocktake at 9'))
             ->assertJsonPath('message.user_name', 'Shiya');
 
+        // The live copy says what it is (a normal message), like the one loaded later.
+        Event::assertDispatched(ChatMessageSent::class, fn (ChatMessageSent $e) => $e->broadcastWith()['message']['kind'] === 'text');
         Event::assertDispatched(ChatMessageSent::class, fn (ChatMessageSent $e) => collect($e->broadcastOn())->map->name->sort()->values()->all()
             === collect(["private-chat.user.{$this->shiya->id}", "private-chat.user.{$this->dovid->id}"])->sort()->values()->all());
 
