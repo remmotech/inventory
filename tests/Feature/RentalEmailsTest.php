@@ -26,7 +26,7 @@ class RentalEmailsTest extends TestCase
         $this->withoutVite();
         config(['mail.default' => 'smtp', 'inventory.alerts.mail' => true]);
         Carbon::setTestNow('2026-06-10 09:00:00');
-        $this->item = Item::create(['name' => 'Projector', 'type' => 'rentable', 'quantity' => 3, 'status' => 'available']);
+        $this->item = Item::create(['name' => 'Projector', 'type' => 'rentable', 'quantity' => 10, 'status' => 'available']);
         Notification::fake();
     }
 
@@ -95,7 +95,7 @@ class RentalEmailsTest extends TestCase
 
         // A new due date starts over.
         $admin = User::factory()->create();
-        $this->actingAs($admin)->put("/rentals/{$late->id}", ['item_id' => $this->item->id, 'quantity' => 1, 'customer_name' => 'Acme', 'rented_at' => '2026-06-01', 'due_at' => '2026-06-30']);
+        $this->actingAs($admin)->put("/rentals/{$late->id}", ['item_id' => $this->item->id, 'quantity' => 1, 'customer_name' => 'Acme', 'rented_at' => '2026-06-01', 'due_at' => '2026-06-30'])->assertSessionHasNoErrors();
         $this->assertNull($late->fresh()->customer_notice);
     }
 
