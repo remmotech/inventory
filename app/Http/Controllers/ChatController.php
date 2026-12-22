@@ -309,9 +309,24 @@ class ChatController extends Controller
     /** Start a game (Connect 4, Tic-tac-toe). */
     public function startGame(Request $request, Conversation $conversation): JsonResponse
     {
-        $data = $request->validate(['game' => ['required', \Illuminate\Validation\Rule::in(\App\Services\Chat\Games::TYPES)]]);
+        $data = $request->validate([
+            'game' => ['required', \Illuminate\Validation\Rule::in(\App\Services\Chat\Games::TYPES)],
+            // "Who's most likely to…": which topics (none = all).
+            'topics' => ['nullable', 'array'],
+            'topics.*' => [\Illuminate\Validation\Rule::in(array_keys(\App\Services\Chat\Likely::TOPICS))],
+        ]);
 
-        return response()->json(['message' => $this->chat->startGame($request->user(), $conversation, $data['game'])->present()], 201);
+        return response()->json(['message' => $this->chat->startGame($request->user(), $conversation, $data['game'], array_values($data['topics'] ?? []))->present()], 201);
+    }
+
+    public function likely(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $data = $request->validate([
+            'action' => ['required', 'in:vote,reveal,next,end'],
+            'choice' => ['nullable', 'integer', 'required_if:action,vote'],
+        ]);
+
+        return response()->json(['message' => $this->chat->likely($request->user(), $conversation, $message, $data['action'], $data['choice'] ?? null)->present()]);
     }
 
     public function playMove(Request $request, Conversation $conversation, Message $message): JsonResponse

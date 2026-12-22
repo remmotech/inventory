@@ -105,4 +105,50 @@ class ChatGamesTest extends TestCase
         $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/messages", ['cipher' => ChatTest::enc('x'), 'kind' => 'game'])->assertStatus(422);
         $this->assertSame(1, Message::where('kind', 'location')->count());
     }
+
+    private function likely(User $u, Conversation $c, int $id, string $action, ?int $choice = null)
+    {
+        return $this->actingAs($u)->postJson("/chat/{$c->id}/games/{$id}/likely", array_filter(['action' => $action, 'choice' => $choice], fn ($v) => $v !== null));
+    }
+
+    public function test_whos_most_likely_votes_are_anonymous_and_questions_dont_repeat()
+    {
+        $c = $this->dm();
+        $r = $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/games", ['game' => 'likely', 'topics' => ['team']])->assertCreated();
+        $id = $r->json('message.id');
+        $this->assertStringStartsWith('Who’s most likely to ', $r->json('message.meta.question'));
+        $this->assertEqualsCanonicalizing([$this->shiya->id, $this->dovid->id], $r->json('message.meta.candidates'));
+
+        // Vote for yourself is fine; nobody else learns who you picked, and no totals yet.
+        $v = $this->likely($this->shiya, $c, $id, 'vote', $this->shiya->id)->assertOk();
+        $this->assertSame([$this->shiya->id], $v->json('message.meta.voted'));
+        $this->assertSame([], $v->json('message.meta.counts'));
+        $this->assertArrayNotHasKey('votes', $v->json('message.meta'));
+        $this->likely($this->shiya, $c, $id, 'vote', 999)->assertStatus(422); // not in the chat
+        $this->likely(User::factory()->create(), $c, $id, 'vote', $this->shiya->id)->assertForbidden();
+
+        // Everyone voted: totals show, still without who voted for whom.
+        $done = $this->likely($this->dovid, $c, $id, 'vote', $this->shiya->id)->assertOk();
+        $this->assertTrue($done->json('message.meta.revealed'));
+        $this->assertSame([(string) $this->shiya->id => 2], $done->json('message.meta.counts'));
+        $this->assertStringNotContainsString('"votes"', json_encode(Message::find($id)->present()));
+        $this->likely($this->dovid, $c, $id, 'vote', $this->dovid->id)->assertStatus(422); // in already
+
+        // The team topic has 5 questions: 5 rounds, no repeats.
+        $seen = [$done->json('message.meta.question')];
+        for ($i = 0; $i < 4; $i++) {
+            $seen[] = $this->likely($this->dovid, $c, $id, 'next')->json('message.meta.question');
+            $this->likely($this->shiya, $c, $id, 'vote', $this->dovid->id);
+            $this->likely($this->shiya, $c, $id, 'reveal')->assertOk();
+        }
+        $this->assertCount(5, array_unique($seen));
+
+        $this->likely($this->shiya, $c, $id, 'end')->assertOk()->assertJsonPath('message.meta.ended', true);
+        $this->likely($this->dovid, $c, $id, 'next')->assertStatus(422);
+        $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/games/{$id}", ['at' => 0])->assertNotFound(); // not a board game
+
+        // A new game in this chat: those 5 were all asked, so it starts over.
+        $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/games", ['game' => 'likely', 'topics' => ['team']])->assertCreated();
+        $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/games", ['game' => 'likely', 'topics' => ['nope']])->assertStatus(422);
+    }
 }

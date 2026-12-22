@@ -170,9 +170,14 @@ async function post<T>(url: string, body: unknown): Promise<T> {
     return (await res.json()) as T;
 }
 
-export function startGame(conversationId: number, game: GameState['game']) {
+export function startGame(
+    conversationId: number,
+    game: GameState['game'] | 'likely',
+    topics: string[] = [],
+) {
     return post<{ message: unknown }>(`/chat/${conversationId}/games`, {
         game,
+        topics,
     });
 }
 
@@ -339,6 +344,222 @@ export function GameCard({
                     </button>
                 )}
             </div>
+        </div>
+    );
+}
+
+/** "Who's most likely to…" as everyone sees it (votes are anonymous: totals only). */
+export type LikelyState = {
+    game: 'likely';
+    topics: string[];
+    started_by: number;
+    candidates: number[];
+    round: number;
+    question: string;
+    voted: number[];
+    counts: Record<string, number>;
+    revealed: boolean;
+    ended: boolean;
+};
+
+/**
+ * Who's most likely to…: everyone in the chat votes for a person (yourself too). Results
+ * show once everyone has voted, or someone taps Show results; then Next question, until
+ * someone taps End game.
+ */
+export function LikelyCard({
+    state,
+    conversationId,
+    messageId,
+    meId,
+    names,
+    onUpdate,
+}: {
+    state: LikelyState;
+    conversationId: number;
+    messageId: number;
+    meId: number;
+    names: Record<number, string>;
+    onUpdate: (message: unknown) => void;
+}) {
+    const [busy, setBusy] = useState(false);
+    // My own pick (only this device knows it: votes are anonymous).
+    const pickKey = `likely:${messageId}:${state.round}`;
+    const [mine, setMine] = useState<number | null>(() => {
+        try {
+            const v = localStorage.getItem(pickKey);
+
+            return v ? Number(v) : null;
+        } catch {
+            return null;
+        }
+    });
+    const voted = state.voted.includes(meId);
+    const name = (id: number) =>
+        id === meId ? 'You' : (names[id] ?? 'Someone');
+    const most = Math.max(0, ...Object.values(state.counts));
+
+    const act = async (
+        action: 'vote' | 'reveal' | 'next' | 'end',
+        choice?: number,
+    ) => {
+        if (busy) {
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            const r = await post<{ message: unknown }>(
+                `/chat/${conversationId}/games/${messageId}/likely`,
+                {
+                    action,
+                    choice,
+                },
+            );
+
+            if (action === 'vote' && choice !== undefined) {
+                setMine(choice);
+
+                try {
+                    localStorage.setItem(pickKey, String(choice));
+                } catch {
+                    // fine
+                }
+            }
+
+            onUpdate(r.message);
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : 'That didn’t work.');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="w-[17rem] max-w-full rounded-lg bg-background/90 p-3 text-foreground">
+            <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>🎮 Who’s most likely to…</span>
+                <span>
+                    {state.ended ? 'Game over' : `Question ${state.round}`}
+                </span>
+            </div>
+            <p className="mb-3 text-sm leading-snug font-semibold">
+                {state.question}
+            </p>
+
+            {state.ended && !Object.keys(state.counts).length ? (
+                <p className="text-xs text-muted-foreground">
+                    Thanks for playing! {state.round} question
+                    {state.round === 1 ? '' : 's'}.
+                </p>
+            ) : state.revealed ? (
+                <ul className="space-y-1.5">
+                    {[...state.candidates]
+                        .sort(
+                            (a, b) =>
+                                (state.counts[b] ?? 0) - (state.counts[a] ?? 0),
+                        )
+                        .map((id) => {
+                            const n = state.counts[String(id)] ?? 0;
+                            const total = Math.max(1, state.voted.length);
+
+                            return (
+                                <li key={id} className="text-xs">
+                                    <div className="mb-0.5 flex justify-between">
+                                        <span
+                                            className={cn(
+                                                n === most &&
+                                                    n > 0 &&
+                                                    'font-semibold',
+                                            )}
+                                        >
+                                            {n === most && n > 0 ? '👑 ' : ''}
+                                            {name(id)}
+                                        </span>
+                                        <span className="tabular-nums">
+                                            {n} vote{n === 1 ? '' : 's'}
+                                        </span>
+                                    </div>
+                                    <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                                        <div
+                                            className="h-full rounded-full bg-[#F07569]"
+                                            style={{
+                                                width: `${(n / total) * 100}%`,
+                                            }}
+                                        />
+                                    </div>
+                                </li>
+                            );
+                        })}
+                </ul>
+            ) : (
+                <div className="grid grid-cols-2 gap-1.5">
+                    {state.candidates.map((id) => (
+                        <button
+                            key={id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void act('vote', id)}
+                            className={cn(
+                                'truncate rounded-full border px-2.5 py-1.5 text-xs font-medium transition',
+                                voted && mine === id
+                                    ? 'border-[#F07569] bg-[#F07569] text-white'
+                                    : 'hover:border-[#F07569]',
+                            )}
+                        >
+                            {name(id)}
+                        </button>
+                    ))}
+                </div>
+            )}
+
+            {!state.ended && (
+                <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-muted-foreground">
+                        {state.revealed
+                            ? 'Anonymous votes'
+                            : `${state.voted.length} of ${state.candidates.length} voted${voted ? ' · you can change yours' : ''}`}
+                    </span>
+                    <span className="flex gap-1.5">
+                        {!state.revealed && state.voted.length > 0 && (
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void act('reveal')}
+                                className="rounded-full border px-2.5 py-1 font-medium"
+                            >
+                                Show results
+                            </button>
+                        )}
+                        {state.revealed && (
+                            <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void act('next')}
+                                className="rounded-full bg-[#F07569] px-2.5 py-1 font-medium text-white"
+                            >
+                                Next question
+                            </button>
+                        )}
+                    </span>
+                </div>
+            )}
+
+            {!state.ended && (
+                <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                        if (window.confirm('End the game for everyone?')) {
+                            void act('end');
+                        }
+                    }}
+                    className="mt-2 w-full text-center text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                >
+                    End game
+                </button>
+            )}
         </div>
     );
 }

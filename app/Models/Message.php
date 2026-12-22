@@ -127,8 +127,11 @@ class Message extends Model
             'user_id' => $this->user_id,
             'user_name' => $this->user?->name ?? ($this->kind === 'text' ? 'Former member' : ''),
             'kind' => $this->kind,
-            // Call notes: which call, voice/video, how it went, how long.
-            'meta' => $this->meta,
+            // Call notes: which call, voice/video, how it went, how long. Games: the board
+            // ("Who's most likely to…": totals only, never who voted for whom).
+            'meta' => $this->kind === 'game' && ($this->meta['game'] ?? null) === 'likely'
+                ? \App\Services\Chat\Likely::present($this->meta)
+                : $this->meta,
             'body' => $deleted || $this->cipher ? '' : (string) $this->body,
             'cipher' => $deleted ? null : $this->cipher,
             'client_id' => $this->client_id,

@@ -10,7 +10,7 @@ use Illuminate\Validation\ValidationException;
  */
 class Games
 {
-    public const TYPES = ['connect4', 'tictactoe'];
+    public const TYPES = ['connect4', 'tictactoe', 'likely'];
 
     /** @return array<string, mixed> */
     public static function start(string $game, int $first, ?int $second): array
@@ -30,7 +30,11 @@ class Games
 
     public static function title(string $game): string
     {
-        return $game === 'connect4' ? 'Connect 4' : 'Tic-tac-toe';
+        return match ($game) {
+            'connect4' => 'Connect 4',
+            'likely' => 'Who’s most likely to…',
+            default => 'Tic-tac-toe',
+        };
     }
 
     /**

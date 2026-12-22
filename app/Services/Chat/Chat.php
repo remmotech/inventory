@@ -375,20 +375,40 @@ class Chat
     }
 
     /** Start a game in a chat (not in My notes). In a team chat, the first to play joins. */
-    public function startGame(User $me, Conversation $conversation, string $game): Message
+    /** @param  list<string>  $topics  ("Who's most likely to…": empty = every topic) */
+    public function startGame(User $me, Conversation $conversation, string $game, array $topics = []): Message
     {
         abort_unless($this->isMember($me, $conversation), 403);
         abort_if($conversation->isNotes(), 422, 'Games need someone to play with.');
+
+        if ($game === 'likely') {
+            return $this->send($me, $conversation, null, null, null, ['game' => true], 'game', Likely::start($conversation, $me, $topics));
+        }
+
         $other = $conversation->isTeam() ? null : $conversation->members()->where('users.id', '!=', $me->id)->value('users.id');
 
         return $this->send($me, $conversation, null, null, null, ['game' => true], 'game', Games::start($game, $me->id, $other));
+    }
+
+    /** "Who's most likely to…": vote, reveal, next question, end. */
+    public function likely(User $me, Conversation $conversation, Message $message, string $action, ?int $choice): Message
+    {
+        abort_unless($this->isMember($me, $conversation) && $message->conversation_id === $conversation->id, 403);
+        abort_unless($message->kind === 'game' && ($message->meta['game'] ?? null) === 'likely' && $message->deleted_at === null, 404);
+
+        DB::transaction(function () use ($me, $conversation, $message, $action, $choice) {
+            $fresh = Message::lockForUpdate()->findOrFail($message->id);
+            $fresh->forceFill(['meta' => Likely::act($fresh->meta, $conversation, $me, $action, $choice)])->save();
+        });
+
+        return $this->updated($message->refresh());
     }
 
     /** A move (checked here: whose turn it is, and that the move is allowed). */
     public function playMove(User $me, Conversation $conversation, Message $message, int $at): Message
     {
         abort_unless($this->isMember($me, $conversation) && $message->conversation_id === $conversation->id, 403);
-        abort_unless($message->kind === 'game' && $message->deleted_at === null, 404);
+        abort_unless($message->kind === 'game' && $message->deleted_at === null && ($message->meta['game'] ?? null) !== 'likely', 404);
 
         DB::transaction(function () use ($me, $message, $at) {
             $fresh = Message::lockForUpdate()->findOrFail($message->id);
@@ -558,7 +578,9 @@ class Chat
             $what = match ($message->kind) {
                 'voice' => '🎤 Voice message',
                 'location' => '📍 Location',
-                'game' => '🎮 '.Games::title($message->meta['game'] ?? '').': your move!',
+                'game' => ($message->meta['game'] ?? null) === 'likely'
+                    ? '🎮 Who’s most likely to…? Come vote!'
+                    : '🎮 '.Games::title($message->meta['game'] ?? '').': your move!',
                 default => '📎 File',
             };
 

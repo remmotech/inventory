@@ -67,11 +67,12 @@ import { AttachmentView } from '@/components/chat/attachment-view';
 import {
     currentLocation,
     GameCard,
+    LikelyCard,
     LocationCard,
     parseLocation,
     startGame,
 } from '@/components/chat/extras';
-import type { GameState } from '@/components/chat/extras';
+import type { GameState, LikelyState } from '@/components/chat/extras';
 import {
     attachmentLabel,
     encryptFile,
@@ -1071,7 +1072,7 @@ export function Conversation({
         }
     };
 
-    const newGame = async (game: GameState['game']) => {
+    const newGame = async (game: GameState['game'] | 'likely') => {
         try {
             const r = await startGame(open.id, game);
             add([r.message as ChatMessage]);
@@ -1899,6 +1900,35 @@ export function Conversation({
                                                         ? 'Not unlocked on this device yet. It arrives once one of your other devices (or theirs) is online.'
                                                         : 'Decrypting…'}
                                                 </p>
+                                            ) : m.kind === 'game' &&
+                                              m.meta &&
+                                              (m.meta as { game?: string })
+                                                  .game === 'likely' ? (
+                                                <LikelyCard
+                                                    state={
+                                                        m.meta as unknown as LikelyState
+                                                    }
+                                                    conversationId={open.id}
+                                                    messageId={m.id}
+                                                    meId={me.id}
+                                                    names={names}
+                                                    onUpdate={(x) => {
+                                                        const msg =
+                                                            x as ChatMessage;
+
+                                                        if (
+                                                            messages.some(
+                                                                (y) =>
+                                                                    y.id ===
+                                                                    msg.id,
+                                                            )
+                                                        ) {
+                                                            replace(msg);
+                                                        } else {
+                                                            add([msg]);
+                                                        }
+                                                    }}
+                                                />
                                             ) : m.kind === 'game' && m.meta ? (
                                                 <GameCard
                                                     state={
@@ -2345,6 +2375,14 @@ export function Conversation({
                                                 }
                                             >
                                                 <Gamepad2 /> Tic-tac-toe
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
+                                                onSelect={() =>
+                                                    void newGame('likely')
+                                                }
+                                            >
+                                                <Gamepad2 /> Who’s most likely
+                                                to…
                                             </DropdownMenuItem>
                                         </>
                                     )}
