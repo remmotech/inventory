@@ -22,6 +22,13 @@ class Message extends Model
 
     protected $guarded = ['id'];
 
+    /**
+     * A new message is a normal one unless it says otherwise. (The database fills this in too,
+     * but only when read back: without it, the copy sent live had no kind and the apps showed
+     * a blank note until a refresh.)
+     */
+    protected $attributes = ['kind' => 'text'];
+
     protected function casts(): array
     {
         return [

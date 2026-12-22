@@ -1273,7 +1273,7 @@ export function Conversation({
                         );
                     }
 
-                    if (m.kind !== 'text') {
+                    if (m.kind && m.kind !== 'text') {
                         return (
                             <div key={m.id} id={`msg-${m.id}`}>
                                 {newDay && (
