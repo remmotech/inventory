@@ -24,9 +24,8 @@ const TOOLS: Tool[] = [
     {
         title: 'Remmo Clock',
         description: 'Staff time tracker: clock in and out.',
-        href: 'https://clock.remmotech.com/clock',
+        href: '/tools/clock',
         icon: Clock,
-        external: true,
     },
 ];
 

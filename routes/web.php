@@ -37,6 +37,7 @@ Route::middleware(['auth'])->group(function () {
     // Tools (profile menu): handy extras, like the Remmo Calculator.
     Route::inertia('tools', 'tools/index')->name('tools.index');
     Route::inertia('tools/calculator', 'tools/calculator')->name('tools.calculator');
+    Route::inertia('tools/clock', 'tools/clock')->name('tools.clock');
 
     // Team chat and direct messages.
     // Voice and video calls (set up here; the call itself goes phone to phone).

@@ -17,6 +17,7 @@ class ToolsTest extends TestCase
 
         $this->get('/tools')->assertOk()->assertInertia(fn ($page) => $page->component('tools/index'));
         $this->get('/tools/calculator')->assertOk()->assertInertia(fn ($page) => $page->component('tools/calculator'));
+        $this->get('/tools/clock')->assertOk()->assertInertia(fn ($page) => $page->component('tools/clock'));
     }
 
     public function test_tools_need_signing_in()

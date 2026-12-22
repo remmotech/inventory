@@ -23,6 +23,8 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // A friendly page when the website doesn't load (instead of a dead end).
         getBridge().setWebViewClient(new ShellWebViewClient(getBridge()));
+        // Tools shown inside the app (Remmo Clock) stay signed in: allow their cookies.
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(getBridge().getWebView(), true);
         handleCall(getIntent());
     }
 
