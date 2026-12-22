@@ -30,6 +30,8 @@ class GameQuestionsAdminTest extends TestCase
         $this->assertSame(55, LikelyQuestion::count());
         $this->assertSame(['work', 'tech', 'everyday', 'fun', 'team'], LikelyTopic::orderBy('position')->pluck('key')->all());
         $this->assertSame('remember to say thank you for the little things?', LikelyQuestion::find(55)->text);
+        $this->assertSame('have their sukkah up first?', LikelyQuestion::find(44)->text);
+        $this->assertFalse(LikelyQuestion::where('text', 'like', '%pets%')->exists());
 
         $this->actingAs(User::factory()->create())->get('/admin/games')->assertForbidden();
         $this->actingAs(User::factory()->create())->post('/admin/games/import', ['text' => 'x, y?'])->assertForbidden();
