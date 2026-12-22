@@ -127,6 +127,7 @@ class CallsTest extends TestCase
 
     public function test_answered_once_then_hang_up_leaves_a_call_note_with_the_length()
     {
+        $this->freezeSecond(); // the length is measured to the second
         $c = $this->dm();
         $call = Call::find($this->ring($this->shiya, $c)->json('call.id'));
 
