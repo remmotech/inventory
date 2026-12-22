@@ -87,6 +87,9 @@ class Message extends Model
     /** Voice notes and files: an encrypted file kept on the server (meta.file). */
     public const ATTACHMENT_KINDS = ['voice', 'file'];
 
+    /** Messages people send (count as unread, can get reactions, can be deleted for everyone). */
+    public const SENT_KINDS = ['text', 'voice', 'file', 'location', 'game'];
+
     /** Where an attachment's encrypted file is kept (private disk). */
     public function attachmentPath(): ?string
     {
@@ -107,7 +110,7 @@ class Message extends Model
     public function canChange(User $user): bool
     {
         return $this->user_id === $user->id
-            && in_array($this->kind, ['text', ...self::ATTACHMENT_KINDS], true)
+            && in_array($this->kind, self::SENT_KINDS, true)
             && $this->deleted_at === null
             && $this->created_at?->gt(now()->subMinutes(self::CHANGE_MINUTES));
     }

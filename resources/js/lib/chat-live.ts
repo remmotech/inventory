@@ -16,7 +16,9 @@ export type ChatMessage = {
         | 'call'
         | 'missed_call'
         | 'voice'
-        | 'file';
+        | 'file'
+        | 'location'
+        | 'game';
     /** Call notes: which call, voice/video, how it went, how long (seconds). */
     meta?: {
         call_id?: number;

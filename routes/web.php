@@ -61,6 +61,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'send'])->middleware('throttle:60,1,chat.send')->name('chat.send');
     Route::post('chat/{conversation}/attachments', [\App\Http\Controllers\ChatController::class, 'attachment'])->middleware('throttle:30,1,chat.attachment')->name('chat.attachment');
     Route::get('chat/{conversation}/attachments/{message}', [\App\Http\Controllers\ChatController::class, 'attachmentFile'])->middleware('throttle:300,1,chat.attachment-file')->name('chat.attachment-file');
+    Route::post('chat/{conversation}/games', [\App\Http\Controllers\ChatController::class, 'startGame'])->middleware('throttle:20,1,chat.game')->name('chat.game');
+    Route::post('chat/{conversation}/games/{message}', [\App\Http\Controllers\ChatController::class, 'playMove'])->middleware('throttle:120,1,chat.game-move')->name('chat.game-move');
     Route::post('chat/{conversation}/clear', [\App\Http\Controllers\ChatController::class, 'clear'])->middleware('throttle:30,1,chat.clear')->name('chat.clear');
     Route::post('chat/{conversation}/read', [\App\Http\Controllers\ChatController::class, 'read'])->middleware('throttle:120,1,chat.read')->name('chat.read');
     Route::patch('chat/{conversation}/messages/{message}', [\App\Http\Controllers\ChatController::class, 'edit'])->middleware('throttle:60,1,chat.edit')->name('chat.edit');

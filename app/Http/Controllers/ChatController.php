@@ -92,6 +92,8 @@ class ChatController extends Controller
             'cipher' => ['nullable', 'array'],
             'client_id' => ['nullable', 'uuid'],
             'reply_to_id' => ['nullable', 'integer'],
+            // A one-time location is an encrypted message too (the kind says what it is).
+            'kind' => ['nullable', 'in:text,location'],
         ]);
 
         $message = $this->chat->send(
@@ -101,6 +103,7 @@ class ChatController extends Controller
             $data['client_id'] ?? null,
             $data['reply_to_id'] ?? null,
             $data['cipher'] ?? null,
+            $data['kind'] ?? 'text',
         );
 
         return response()->json(['message' => $message->present()], 201);
@@ -303,6 +306,21 @@ class ChatController extends Controller
     }
 
     /** Read up to now; sent every so often while the chat is open (then no push for it). */
+    /** Start a game (Connect 4, Tic-tac-toe). */
+    public function startGame(Request $request, Conversation $conversation): JsonResponse
+    {
+        $data = $request->validate(['game' => ['required', \Illuminate\Validation\Rule::in(\App\Services\Chat\Games::TYPES)]]);
+
+        return response()->json(['message' => $this->chat->startGame($request->user(), $conversation, $data['game'])->present()], 201);
+    }
+
+    public function playMove(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $data = $request->validate(['at' => ['required', 'integer', 'min:0', 'max:41']]);
+
+        return response()->json(['message' => $this->chat->playMove($request->user(), $conversation, $message, $data['at'])->present()]);
+    }
+
     /** My registered keys (a device checks whether its older key is still its own). */
     public function myKeys(Request $request): JsonResponse
     {
@@ -367,7 +385,7 @@ class ChatController extends Controller
             ->join('conversation_user', 'conversation_user.conversation_id', '=', 'messages.conversation_id')
             ->where('conversation_user.user_id', $me->id)
             ->where(fn ($q) => $q->whereNull('messages.user_id')->orWhere('messages.user_id', '!=', $me->id))
-            ->whereIn('messages.kind', ['text', 'missed_call', ...Message::ATTACHMENT_KINDS])
+            ->whereIn('messages.kind', ['missed_call', ...Message::SENT_KINDS])
             ->whereNull('messages.deleted_at')
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
@@ -445,13 +463,15 @@ class ChatController extends Controller
                     $last->deleted_at !== null => 'Message deleted',
                     $last->kind === 'voice' => '🎤 Voice message',
                     $last->kind === 'file' => '📎 File',
+                    $last->kind === 'location' => '📍 Location',
+                    $last->kind === 'game' => '🎮 '.\App\Services\Chat\Games::title($last->meta['game'] ?? ''),
                     $last->cipher !== null => '🔒 Message',
                     default => Str::limit((string) $last->body, 80),
                 },
                 'user_name' => $last->user?->name ?? 'Former member',
                 'user_id' => $last->user_id,
                 // End-to-end: the device reads the preview itself.
-                'cipher' => $last->deleted_at || in_array($last->kind, Message::ATTACHMENT_KINDS, true) ? null : $last->cipher,
+                'cipher' => $last->deleted_at || in_array($last->kind, [...Message::ATTACHMENT_KINDS, 'location', 'game'], true) ? null : $last->cipher,
                 'mine' => $last->user_id === $me->id && $last->kind === 'text',
                 'at' => $last->created_at?->toIso8601String(),
             ] : null,

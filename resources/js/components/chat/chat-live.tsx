@@ -83,7 +83,9 @@ export function ChatLive() {
                         e.message.kind !== 'text' &&
                         e.message.kind !== 'missed_call' &&
                         e.message.kind !== 'voice' &&
-                        e.message.kind !== 'file')
+                        e.message.kind !== 'file' &&
+                        e.message.kind !== 'location' &&
+                        e.message.kind !== 'game')
                 ) {
                     return;
                 }
@@ -119,14 +121,19 @@ export function ChatLive() {
 
                         if (
                             e.message.kind === 'voice' ||
-                            e.message.kind === 'file'
+                            e.message.kind === 'file' ||
+                            e.message.kind === 'location' ||
+                            e.message.kind === 'game'
                         ) {
                             show(
                                 e.type === 'secure'
                                     ? '🔒 Secure message'
-                                    : e.message.kind === 'voice'
-                                      ? '🎤 Voice message'
-                                      : '📎 File',
+                                    : ({
+                                          voice: '🎤 Voice message',
+                                          file: '📎 File',
+                                          location: '📍 Location',
+                                          game: '🎮 Let’s play a game!',
+                                      }[e.message.kind] ?? 'New message'),
                             );
                         } else if (!e.message.cipher) {
                             show(e.message.body);

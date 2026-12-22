@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { startCall } from '@/lib/calls';
 import { toast } from 'sonner';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -103,6 +103,14 @@ function shortTime(iso: string | null): string {
 
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
+
+/** Shown in the list instead of decrypting (the details stay encrypted). */
+const KIND_LABELS: Partial<Record<string, string>> = {
+    voice: '🎤 Voice message',
+    file: '📎 File',
+    location: '📍 Location',
+    game: '🎮 Game',
+};
 
 function callLength(s: number) {
     return s >= 3600
@@ -324,18 +332,11 @@ export default function ChatPage({
                                   ...c,
                                   last: {
                                       body:
-                                          m.kind === 'voice'
-                                              ? '🎤 Voice message'
-                                              : m.kind === 'file'
-                                                ? '📎 File'
-                                                : m.cipher
-                                                  ? '🔒 Message'
-                                                  : m.body,
-                                      cipher:
-                                          m.kind === 'voice' ||
-                                          m.kind === 'file'
-                                              ? null
-                                              : m.cipher,
+                                          KIND_LABELS[m.kind] ??
+                                          (m.cipher ? '🔒 Message' : m.body),
+                                      cipher: KIND_LABELS[m.kind]
+                                          ? null
+                                          : m.cipher,
                                       user_id: m.user_id,
                                       user_name: m.user_name,
                                       mine: m.user_id === me.id,
@@ -442,78 +443,96 @@ export default function ChatPage({
                             tab !== 'chats' && 'hidden',
                         )}
                     >
-                        {list.map((c) => {
+                        {[
+                            ...list.filter((c) => c.type !== 'secure'),
+                            ...list.filter((c) => c.type === 'secure'),
+                        ].map((c, i, all) => {
+                            // Secure chats: their own section at the bottom.
+                            const header =
+                                c.type === 'secure' &&
+                                (i === 0 || all[i - 1].type !== 'secure');
                             const isOnline = c.other
                                 ? online.has(c.other.id)
                                 : false;
 
                             return (
-                                <li key={c.id}>
-                                    <Link
-                                        href={`/chat/${c.id}`}
-                                        preserveScroll
-                                        onClick={() => opened(c.id)}
-                                        className={cn(
-                                            'flex items-center gap-3 px-3 py-3 hover:bg-muted/60',
-                                            open?.id === c.id && 'bg-muted',
-                                        )}
-                                    >
-                                        <ChatAvatar
-                                            name={c.title}
-                                            type={c.type}
-                                            online={isOnline}
-                                        />
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex items-baseline justify-between gap-2">
-                                                <p
-                                                    className={cn(
-                                                        'truncate text-sm',
-                                                        c.unread > 0
-                                                            ? 'font-semibold'
-                                                            : 'font-medium',
-                                                    )}
-                                                >
-                                                    {c.title}
-                                                </p>
-                                                <span className="shrink-0 text-xs text-muted-foreground">
-                                                    {shortTime(
-                                                        c.last?.at ?? null,
-                                                    )}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center justify-between gap-2">
-                                                <p className="truncate text-xs text-muted-foreground">
-                                                    {c.last
-                                                        ? `${c.last.mine ? 'You' : c.type === 'team' ? c.last.user_name : ''}${c.last.mine || c.type === 'team' ? ': ' : ''}${
-                                                              c.last.cipher
-                                                                  ? c.type ===
-                                                                    'secure'
-                                                                      ? '🔒 Encrypted message'
-                                                                      : (previews[
-                                                                            `${c.id}:${c.last.at ?? ''}`
-                                                                        ] ??
-                                                                        '🔒 Message')
-                                                                  : c.last.body
-                                                          }`
-                                                        : c.type === 'team'
-                                                          ? `Everyone · ${c.members} people`
-                                                          : c.type === 'secure'
-                                                            ? '🔒 Secure chat'
-                                                            : c.type === 'notes'
-                                                              ? 'Only you can see these'
-                                                              : 'No messages yet'}
-                                                </p>
-                                                {c.unread > 0 && (
-                                                    <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#F07569] px-1.5 text-[11px] font-semibold text-white">
-                                                        {c.unread > 99
-                                                            ? '99+'
-                                                            : c.unread}
+                                <Fragment key={c.id}>
+                                    {header && (
+                                        <li className="flex items-center gap-1.5 bg-muted/50 px-3 py-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                            <Lock className="size-3" /> Secure
+                                            chats
+                                        </li>
+                                    )}
+                                    <li>
+                                        <Link
+                                            href={`/chat/${c.id}`}
+                                            preserveScroll
+                                            onClick={() => opened(c.id)}
+                                            className={cn(
+                                                'flex items-center gap-3 px-3 py-3 hover:bg-muted/60',
+                                                open?.id === c.id && 'bg-muted',
+                                            )}
+                                        >
+                                            <ChatAvatar
+                                                name={c.title}
+                                                type={c.type}
+                                                online={isOnline}
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-baseline justify-between gap-2">
+                                                    <p
+                                                        className={cn(
+                                                            'truncate text-sm',
+                                                            c.unread > 0
+                                                                ? 'font-semibold'
+                                                                : 'font-medium',
+                                                        )}
+                                                    >
+                                                        {c.title}
+                                                    </p>
+                                                    <span className="shrink-0 text-xs text-muted-foreground">
+                                                        {shortTime(
+                                                            c.last?.at ?? null,
+                                                        )}
                                                     </span>
-                                                )}
+                                                </div>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <p className="truncate text-xs text-muted-foreground">
+                                                        {c.last
+                                                            ? `${c.last.mine ? 'You' : c.type === 'team' ? c.last.user_name : ''}${c.last.mine || c.type === 'team' ? ': ' : ''}${
+                                                                  c.last.cipher
+                                                                      ? c.type ===
+                                                                        'secure'
+                                                                          ? '🔒 Encrypted message'
+                                                                          : (previews[
+                                                                                `${c.id}:${c.last.at ?? ''}`
+                                                                            ] ??
+                                                                            '🔒 Message')
+                                                                      : c.last
+                                                                            .body
+                                                              }`
+                                                            : c.type === 'team'
+                                                              ? `Everyone · ${c.members} people`
+                                                              : c.type ===
+                                                                  'secure'
+                                                                ? '🔒 Secure chat'
+                                                                : c.type ===
+                                                                    'notes'
+                                                                  ? 'Only you can see these'
+                                                                  : 'No messages yet'}
+                                                    </p>
+                                                    {c.unread > 0 && (
+                                                        <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#F07569] px-1.5 text-[11px] font-semibold text-white">
+                                                            {c.unread > 99
+                                                                ? '99+'
+                                                                : c.unread}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
-                                        </div>
-                                    </Link>
-                                </li>
+                                        </Link>
+                                    </li>
+                                </Fragment>
                             );
                         })}
                     </ul>

@@ -198,7 +198,7 @@ class Chat
     public function react(User $user, Message $message, ?string $emoji): Message
     {
         // Text, voice notes, photos, videos and files (not call or system notes).
-        if ($message->deleted_at || ! in_array($message->kind, ['text', ...Message::ATTACHMENT_KINDS], true)) {
+        if ($message->deleted_at || ! in_array($message->kind, Message::SENT_KINDS, true)) {
             throw ValidationException::withMessages(['emoji' => 'This message can’t get reactions.']);
         }
 
@@ -285,7 +285,7 @@ class Chat
             ->join('conversation_user', 'conversation_user.conversation_id', '=', 'messages.conversation_id')
             ->where('conversation_user.user_id', $user->id)
             ->where(fn ($q) => $q->whereNull('messages.user_id')->orWhere('messages.user_id', '!=', $user->id))
-            ->whereIn('messages.kind', ['text', 'missed_call', ...Message::ATTACHMENT_KINDS])
+            ->whereIn('messages.kind', ['missed_call', ...Message::SENT_KINDS])
             ->whereNull('messages.deleted_at')
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
@@ -302,6 +302,11 @@ class Chat
      */
     private function content(Conversation $conversation, ?string $body, ?array $cipher): array
     {
+        // Games: no text at all (the board is in meta, kept and checked by the server).
+        if ($cipher === ['game' => true]) {
+            return ['', null];
+        }
+
         // Every chat is end-to-end encrypted: the server only ever gets the encrypted form.
         if (! $cipher || ! isset($cipher['ct'], $cipher['iv'], $cipher['keys'], $cipher['from']) || ! is_array($cipher['keys'])) {
             throw ValidationException::withMessages(['cipher' => 'Messages must be encrypted on the device.']);
@@ -367,6 +372,40 @@ class Chat
             'cleared_until' => $last,
             'last_read_message_id' => $last ?: null,
         ]);
+    }
+
+    /** Start a game in a chat (not in My notes). In a team chat, the first to play joins. */
+    public function startGame(User $me, Conversation $conversation, string $game): Message
+    {
+        abort_unless($this->isMember($me, $conversation), 403);
+        abort_if($conversation->isNotes(), 422, 'Games need someone to play with.');
+        $other = $conversation->isTeam() ? null : $conversation->members()->where('users.id', '!=', $me->id)->value('users.id');
+
+        return $this->send($me, $conversation, null, null, null, ['game' => true], 'game', Games::start($game, $me->id, $other));
+    }
+
+    /** A move (checked here: whose turn it is, and that the move is allowed). */
+    public function playMove(User $me, Conversation $conversation, Message $message, int $at): Message
+    {
+        abort_unless($this->isMember($me, $conversation) && $message->conversation_id === $conversation->id, 403);
+        abort_unless($message->kind === 'game' && $message->deleted_at === null, 404);
+
+        DB::transaction(function () use ($me, $message, $at) {
+            $fresh = Message::lockForUpdate()->findOrFail($message->id);
+            $state = $fresh->meta;
+            $seat = array_search($me->id, $state['players'], true);
+
+            // A team game: the first other person to play takes the second seat.
+            if ($seat === false && $state['players'][1] === null && $state['players'][0] !== $me->id) {
+                $state['players'][1] = $me->id;
+                $seat = 1;
+            }
+
+            abort_if($seat === false, 403, 'You’re not in this game.');
+            $fresh->forceFill(['meta' => Games::move($state, (int) $seat, $at)])->save();
+        });
+
+        return $this->updated($message->refresh());
     }
 
     public function rewrapWork(User $me, string $deviceId): array
@@ -514,9 +553,14 @@ class Chat
             default => $sender,
         };
 
-        // Voice notes and files: say what it is (the details are encrypted).
-        if (in_array($message->kind, Message::ATTACHMENT_KINDS, true)) {
-            $what = $message->kind === 'voice' ? '🎤 Voice message' : '📎 File';
+        // Voice notes, files, locations, games: say what it is (the details are encrypted).
+        if (in_array($message->kind, [...Message::ATTACHMENT_KINDS, 'location', 'game'], true)) {
+            $what = match ($message->kind) {
+                'voice' => '🎤 Voice message',
+                'location' => '📍 Location',
+                'game' => '🎮 '.Games::title($message->meta['game'] ?? '').': your move!',
+                default => '📎 File',
+            };
 
             try {
                 $this->pusher->send($people, $title, $conversation->isSecure() ? 'Open the app to read it.' : $what, "/chat/{$conversation->id}");

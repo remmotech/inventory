@@ -6,9 +6,12 @@ import {
     CheckCheck,
     Copy,
     CornerUpLeft,
+    Gamepad2,
     History,
+    Image as ImageIcon,
     Loader2,
     Lock,
+    MapPin,
     Mic,
     MoreHorizontal,
     MoreVertical,
@@ -61,6 +64,14 @@ import {
     shareMissingKeys,
 } from '@/lib/e2e';
 import { AttachmentView } from '@/components/chat/attachment-view';
+import {
+    currentLocation,
+    GameCard,
+    LocationCard,
+    parseLocation,
+    startGame,
+} from '@/components/chat/extras';
+import type { GameState } from '@/components/chat/extras';
 import {
     attachmentLabel,
     encryptFile,
@@ -992,6 +1003,87 @@ export function Conversation({
         }
     };
 
+    /** Share where I am, once (end-to-end encrypted like a message). */
+    const sendLocation = async () => {
+        let payload;
+
+        try {
+            payload = await currentLocation();
+        } catch (e) {
+            toast.error(
+                e instanceof Error ? e.message : 'Couldn’t find your location.',
+            );
+
+            return;
+        }
+
+        const json = JSON.stringify(payload);
+        const clientId = crypto.randomUUID();
+        const replyId = replyTo?.id ?? null;
+        setReplyTo(null);
+        setPlain((p) => ({ ...p, [clientId]: json }));
+        setMessages((prev) => [
+            ...prev,
+            {
+                id: Number.MAX_SAFE_INTEGER,
+                conversation_id: open.id,
+                user_id: me.id,
+                user_name: me.name,
+                kind: 'location',
+                body: '',
+                cipher: null,
+                client_id: clientId,
+                reply_to_id: replyId,
+                reply_to: null,
+                edited: false,
+                deleted: false,
+                expires_at: ttl
+                    ? new Date(Date.now() + ttl * 1000).toISOString()
+                    : null,
+                reactions: [],
+                at: new Date().toISOString(),
+                state: 'sending',
+            },
+        ]);
+        nearBottom.current = true;
+        scrollToBottom(true);
+
+        try {
+            const cipher = await encryptFor(open.id, json, {
+                myUserId: me.id,
+                notifications: false,
+            });
+            const r = await api<{ message: ChatMessage }>(
+                `/chat/${open.id}/messages`,
+                'POST',
+                {
+                    cipher,
+                    client_id: clientId,
+                    reply_to_id: replyId,
+                    kind: 'location',
+                },
+            );
+            setPlain((p) => ({ ...p, [`id:${r.message.id}`]: json }));
+            add([r.message]);
+        } catch (e) {
+            setMessages((prev) => prev.filter((x) => x.client_id !== clientId));
+            toast.error(e instanceof Error ? e.message : 'Not sent.');
+        }
+    };
+
+    const newGame = async (game: GameState['game']) => {
+        try {
+            const r = await startGame(open.id, game);
+            add([r.message as ChatMessage]);
+            nearBottom.current = true;
+            scrollToBottom(true);
+        } catch (e) {
+            toast.error(
+                e instanceof Error ? e.message : 'Couldn’t start the game.',
+            );
+        }
+    };
+
     const startVoice = async () => {
         try {
             setRecorder(await startRecording());
@@ -1242,20 +1334,24 @@ export function Conversation({
                         : (names[original.user_id ?? 0] ?? original.user_name),
                 text: original.deleted
                     ? 'Message deleted'
-                    : original.kind === 'voice' || original.kind === 'file'
-                      ? (() => {
-                            const p = parsePayload(textOf(original));
+                    : original.kind === 'location'
+                      ? '📍 Location'
+                      : original.kind === 'game'
+                        ? '🎮 Game'
+                        : original.kind === 'voice' || original.kind === 'file'
+                          ? (() => {
+                                const p = parsePayload(textOf(original));
 
-                            return p
-                                ? attachmentLabel(p)
-                                : original.kind === 'voice'
-                                  ? '🎤 Voice message'
-                                  : '📎 File';
-                        })()
-                      : (textOf(original) ??
-                        (original.cipher
-                            ? '🔒 Encrypted message'
-                            : original.body)),
+                                return p
+                                    ? attachmentLabel(p)
+                                    : original.kind === 'voice'
+                                      ? '🎤 Voice message'
+                                      : '📎 File';
+                            })()
+                          : (textOf(original) ??
+                            (original.cipher
+                                ? '🔒 Encrypted message'
+                                : original.body)),
             };
         }
 
@@ -1541,7 +1637,9 @@ export function Conversation({
                         m.kind &&
                         m.kind !== 'text' &&
                         m.kind !== 'voice' &&
-                        m.kind !== 'file'
+                        m.kind !== 'file' &&
+                        m.kind !== 'location' &&
+                        m.kind !== 'game'
                     ) {
                         return (
                             <div key={m.id} id={`msg-${m.id}`}>
@@ -1801,6 +1899,48 @@ export function Conversation({
                                                         ? 'Not unlocked on this device yet. It arrives once one of your other devices (or theirs) is online.'
                                                         : 'Decrypting…'}
                                                 </p>
+                                            ) : m.kind === 'game' && m.meta ? (
+                                                <GameCard
+                                                    state={
+                                                        m.meta as unknown as GameState
+                                                    }
+                                                    conversationId={open.id}
+                                                    messageId={m.id}
+                                                    meId={me.id}
+                                                    names={names}
+                                                    onUpdate={(x) => {
+                                                        const msg =
+                                                            x as ChatMessage;
+
+                                                        if (
+                                                            messages.some(
+                                                                (y) =>
+                                                                    y.id ===
+                                                                    msg.id,
+                                                            )
+                                                        ) {
+                                                            replace(msg);
+                                                        } else {
+                                                            add([msg]);
+                                                        }
+                                                    }}
+                                                />
+                                            ) : m.kind === 'location' ? (
+                                                (() => {
+                                                    const loc =
+                                                        parseLocation(body);
+
+                                                    return loc ? (
+                                                        <LocationCard
+                                                            payload={loc}
+                                                            mine={mine}
+                                                        />
+                                                    ) : (
+                                                        <p className="italic opacity-80">
+                                                            📍 Location
+                                                        </p>
+                                                    );
+                                                })()
                                             ) : m.kind === 'voice' ||
                                               m.kind === 'file' ? (
                                                 (() => {
@@ -2164,16 +2304,52 @@ export function Conversation({
                                     e.target.value = '';
                                 }}
                             />
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="size-10 shrink-0 rounded-full"
-                                aria-label="Attach a file or photo"
-                                onClick={() => filePicker.current?.click()}
-                            >
-                                <Paperclip />
-                            </Button>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        className="size-10 shrink-0 rounded-full"
+                                        aria-label="Attach"
+                                    >
+                                        <Paperclip />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" side="top">
+                                    <DropdownMenuItem
+                                        onSelect={() =>
+                                            filePicker.current?.click()
+                                        }
+                                    >
+                                        <ImageIcon /> Photo, video or file
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        onSelect={() => void sendLocation()}
+                                    >
+                                        <MapPin /> Location
+                                    </DropdownMenuItem>
+                                    {!notes && (
+                                        <>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                                onSelect={() =>
+                                                    void newGame('connect4')
+                                                }
+                                            >
+                                                <Gamepad2 /> Connect 4
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
+                                                onSelect={() =>
+                                                    void newGame('tictactoe')
+                                                }
+                                            >
+                                                <Gamepad2 /> Tic-tac-toe
+                                            </DropdownMenuItem>
+                                        </>
+                                    )}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                         </>
                     )}
                     <textarea
