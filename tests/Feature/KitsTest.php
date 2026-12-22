@@ -41,7 +41,7 @@ class KitsTest extends TestCase
         $this->actingAs($u)->post("/kits/{$kit->id}/rent", $rent)->assertRedirect('/rentals')->assertSessionHasNoErrors();
         $rentals = Rental::orderBy('id')->get();
         $this->assertCount(2, $rentals);
-        $this->assertSame([1, 2], $rentals->pluck('quantity')->all());
+        $this->assertSame([2, 1], $rentals->pluck('quantity')->all()); // by name: cable, projector
         $this->assertSame(['90.00', null], $rentals->pluck('price')->all());
         $this->assertSame(1, $rentals->pluck('batch')->unique()->count());
         $this->assertSame('rented', $projector->fresh()->status);
