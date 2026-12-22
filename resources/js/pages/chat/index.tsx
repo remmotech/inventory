@@ -396,8 +396,15 @@ export default function ChatPage({
                 >
                     <div className="flex items-center justify-between gap-2 border-b p-3">
                         <h1 className="text-lg font-semibold">Chat</h1>
-                        <Button size="sm" onClick={() => setPicking(true)}>
-                            <MessageSquarePlus /> New message
+                        <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-10 rounded-full text-[#F07569] hover:text-[#D45F54]"
+                            onClick={() => setPicking(true)}
+                            aria-label="New chat"
+                            title="New chat"
+                        >
+                            <MessageSquarePlus className="size-5" />
                         </Button>
                     </div>
                     <FullScreenCallsTip />

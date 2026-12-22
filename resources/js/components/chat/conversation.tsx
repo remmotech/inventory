@@ -71,6 +71,8 @@ import {
     rememberLocal,
     safeName,
     SAFE_IMAGES,
+    SAFE_VIDEOS,
+    makeVideoThumb,
     uploadAttachment,
 } from '@/lib/attachments';
 import type { AttachmentPayload } from '@/lib/attachments';
@@ -960,7 +962,7 @@ export function Conversation({
             }
 
             if (file.size > MAX_FILE_BYTES) {
-                toast.error(`“${name}” is too big (25 MB at most).`);
+                toast.error(`“${name}” is too big (48 MB at most).`);
                 continue;
             }
 
@@ -968,18 +970,24 @@ export function Conversation({
                 continue;
             }
 
-            const photo = SAFE_IMAGES.includes(file.type)
+            // Photos and videos: a preview made here (they keep their type only if it worked,
+            // i.e. they really are one).
+            const preview = SAFE_IMAGES.includes(file.type)
                 ? await makeThumb(file)
-                : null;
+                : SAFE_VIDEOS.includes(file.type)
+                  ? await makeVideoThumb(file)
+                  : null;
+            const media =
+                SAFE_IMAGES.includes(file.type) ||
+                SAFE_VIDEOS.includes(file.type);
             await sendAttachment('file', file, {
                 name,
-                // Photos keep their type only if they really are one (their preview worked).
-                mime: photo
+                mime: preview
                     ? file.type
-                    : SAFE_IMAGES.includes(file.type)
+                    : media
                       ? 'application/octet-stream'
                       : file.type || 'application/octet-stream',
-                ...photo,
+                ...preview,
             });
         }
     };
@@ -1182,9 +1190,13 @@ export function Conversation({
         }
     };
 
+    // Delete for everyone: text, voice notes and files (editing is text only, below).
     const canChange = (m: Shown) =>
         m.user_id === me.id &&
-        m.kind === 'text' &&
+        (!m.kind ||
+            m.kind === 'text' ||
+            m.kind === 'voice' ||
+            m.kind === 'file') &&
         !m.deleted &&
         !m.state &&
         Date.now() - new Date(m.at).getTime() < changeMinutes * 60_000;

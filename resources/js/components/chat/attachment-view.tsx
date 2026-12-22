@@ -17,6 +17,7 @@ import {
     saveBlob,
     sizeLabel,
     SAFE_IMAGES,
+    SAFE_VIDEOS,
 } from '@/lib/attachments';
 import type { AttachmentPayload } from '@/lib/attachments';
 import { cn } from '@/lib/utils';
@@ -300,6 +301,124 @@ function PhotoCard({ payload, conversationId, messageId, localKey }: Props) {
     );
 }
 
+/**
+ * A video: its preview and length right away; tap to play it here (fetched and decrypted on
+ * this device, played in the app, no download needed).
+ */
+function VideoCard({ payload, conversationId, messageId, localKey }: Props) {
+    const [open, setOpen] = useState(false);
+    const [src, setSrc] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!open || src) {
+            return;
+        }
+
+        void openAttachment(conversationId, messageId, payload, localKey)
+            .then((blob) => setSrc(URL.createObjectURL(blob)))
+            .catch((e: unknown) => {
+                toast.error(
+                    e instanceof Error ? e.message : 'Couldn’t play it.',
+                );
+                setOpen(false);
+            });
+    }, [open, src, conversationId, messageId, payload, localKey]);
+
+    useEffect(
+        () => () => {
+            if (src) {
+                URL.revokeObjectURL(src);
+            }
+        },
+        [src],
+    );
+
+    const download = () =>
+        void openAttachment(conversationId, messageId, payload, localKey)
+            .then((blob) => saveBlob(blob, payload.name ?? 'video'))
+            .catch((e: unknown) =>
+                toast.error(
+                    e instanceof Error ? e.message : 'Couldn’t download it.',
+                ),
+            );
+
+    return (
+        <>
+            <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="relative block overflow-hidden rounded-lg"
+            >
+                <img
+                    src={payload.thumb}
+                    alt={safeName(payload.name)}
+                    className="max-h-64 w-auto max-w-[16rem] object-cover"
+                    style={
+                        payload.w && payload.h
+                            ? { aspectRatio: `${payload.w} / ${payload.h}` }
+                            : undefined
+                    }
+                />
+                <span className="absolute inset-0 flex items-center justify-center">
+                    <span className="flex size-12 items-center justify-center rounded-full bg-black/55 text-white">
+                        <Play className="size-6 translate-x-0.5" />
+                    </span>
+                </span>
+                {payload.seconds ? (
+                    <span className="absolute right-1.5 bottom-1.5 rounded bg-black/60 px-1.5 text-[11px] text-white tabular-nums">
+                        {clock(payload.seconds)}
+                    </span>
+                ) : null}
+            </button>
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent className="max-w-[min(96vw,64rem)] border-0 bg-black p-0 [&>button]:hidden">
+                    <DialogTitle className="sr-only">
+                        {safeName(payload.name)}
+                    </DialogTitle>
+                    <div className="relative flex max-h-[90dvh] min-h-48 items-center justify-center">
+                        {src ? (
+                            <video
+                                src={src}
+                                controls
+                                autoPlay
+                                playsInline
+                                className="max-h-[90dvh] w-full"
+                            />
+                        ) : (
+                            <>
+                                <img
+                                    src={payload.thumb}
+                                    alt=""
+                                    className="max-h-[90dvh] w-auto object-contain opacity-60"
+                                />
+                                <Loader2 className="absolute size-8 animate-spin text-white" />
+                            </>
+                        )}
+                        <div className="absolute top-2 right-2 flex gap-2">
+                            <button
+                                type="button"
+                                onClick={download}
+                                aria-label="Download"
+                                className="flex size-9 items-center justify-center rounded-full bg-black/60 text-white"
+                            >
+                                <Download className="size-4" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setOpen(false)}
+                                aria-label="Close"
+                                className="flex size-9 items-center justify-center rounded-full bg-black/60 text-white"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </div>
+                    </div>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
 /** Any other file: name, size, download. Programs and scripts come with a warning. */
 function FileCard({
     payload,
@@ -397,12 +516,14 @@ export function AttachmentView(props: Props) {
         return <VoicePlayer {...props} />;
     }
 
-    if (
-        props.payload.thumb &&
-        SAFE_IMAGES.includes(props.payload.mime) &&
-        props.payload.thumb.startsWith('data:image/jpeg;base64,')
-    ) {
+    const preview = props.payload.thumb?.startsWith('data:image/jpeg;base64,');
+
+    if (preview && SAFE_IMAGES.includes(props.payload.mime)) {
         return <PhotoCard {...props} />;
+    }
+
+    if (preview && SAFE_VIDEOS.includes(props.payload.mime)) {
+        return <VideoCard {...props} />;
     }
 
     return <FileCard {...props} />;

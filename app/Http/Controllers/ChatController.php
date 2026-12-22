@@ -116,7 +116,7 @@ class ChatController extends Controller
         abort_unless($this->chat->isMember($me, $conversation), 403);
         $data = $request->validate([
             'kind' => ['required', 'in:voice,file'],
-            'blob' => ['required', 'file', 'max:'.(25 * 1024)],
+            'blob' => ['required', 'file', 'max:'.(48 * 1024)],
             'cipher' => ['required', 'string', 'max:65000'],
             'client_id' => ['nullable', 'uuid'],
             'reply_to_id' => ['nullable', 'integer'],

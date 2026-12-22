@@ -29,7 +29,7 @@ export type AttachmentPayload = {
     h?: number;
 };
 
-export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_FILE_BYTES = 48 * 1024 * 1024;
 
 /** Photo types shown in the chat. (Not SVG: it can carry scripts.) */
 export const SAFE_IMAGES = [
@@ -38,6 +38,9 @@ export const SAFE_IMAGES = [
     'image/webp',
     'image/gif',
 ];
+
+/** Video types played in the chat (in the app's own player, never downloaded). */
+export const SAFE_VIDEOS = ['video/mp4', 'video/webm', 'video/quicktime'];
 
 /** Programs and scripts: they could harm a colleague's computer or phone. */
 const RISKY = new Set([
@@ -214,7 +217,19 @@ export function parsePayload(
 
 /** What it is, in words (reply previews, copy…). */
 export function attachmentLabel(p: AttachmentPayload): string {
-    return p.att === 'voice' ? '🎤 Voice message' : `📎 ${safeName(p.name)}`;
+    if (p.att === 'voice') {
+        return '🎤 Voice message';
+    }
+
+    if (p.thumb && SAFE_VIDEOS.includes(p.mime)) {
+        return '🎬 Video';
+    }
+
+    if (p.thumb && SAFE_IMAGES.includes(p.mime)) {
+        return '📷 Photo';
+    }
+
+    return `📎 ${safeName(p.name)}`;
 }
 
 /** The type a decrypted file is given here: only safe types keep theirs. */
@@ -225,7 +240,9 @@ function safeType(p: AttachmentPayload): string {
             : 'audio/webm';
     }
 
-    return SAFE_IMAGES.includes(p.mime) ? p.mime : 'application/octet-stream';
+    return SAFE_IMAGES.includes(p.mime) || SAFE_VIDEOS.includes(p.mime)
+        ? p.mime
+        : 'application/octet-stream';
 }
 
 const cache = new Map<string, Promise<Blob>>();
@@ -338,6 +355,76 @@ export async function makeThumb(
     }
 }
 
+/**
+ * A video's preview: one frame and its length, taken on this device (a plain JPEG). Null if
+ * this device can't play it (then it's sent as a plain file).
+ */
+export function makeVideoThumb(
+    file: File,
+): Promise<{ thumb: string; w: number; h: number; seconds: number } | null> {
+    if (!SAFE_VIDEOS.includes(file.type)) {
+        return Promise.resolve(null);
+    }
+
+    return new Promise((resolve) => {
+        const url = URL.createObjectURL(file);
+        const v = document.createElement('video');
+        let done = false;
+        let timer = 0;
+        const finish = (
+            out: {
+                thumb: string;
+                w: number;
+                h: number;
+                seconds: number;
+            } | null,
+        ) => {
+            if (done) {
+                return;
+            }
+
+            done = true;
+            window.clearTimeout(timer);
+            v.removeAttribute('src');
+            v.load();
+            URL.revokeObjectURL(url);
+            resolve(out);
+        };
+        timer = window.setTimeout(() => finish(null), 10_000);
+
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'auto';
+        v.onerror = () => finish(null);
+        v.onloadedmetadata = () => {
+            v.currentTime = Math.min(1, (v.duration || 0) / 4);
+        };
+        v.onseeked = () => {
+            try {
+                const scale = Math.min(
+                    1,
+                    360 / Math.max(v.videoWidth, v.videoHeight, 1),
+                );
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(v.videoWidth * scale));
+                canvas.height = Math.max(1, Math.round(v.videoHeight * scale));
+                canvas
+                    .getContext('2d')
+                    ?.drawImage(v, 0, 0, canvas.width, canvas.height);
+                finish({
+                    thumb: canvas.toDataURL('image/jpeg', 0.72),
+                    w: v.videoWidth,
+                    h: v.videoHeight,
+                    seconds: Math.round(v.duration || 0),
+                });
+            } catch {
+                finish(null);
+            }
+        };
+        v.src = url;
+    });
+}
+
 /** Upload the encrypted file with its encrypted message. */
 export async function uploadAttachment(
     conversationId: number,
@@ -386,7 +473,7 @@ export async function uploadAttachment(
 
         throw new Error(
             res.status === 413
-                ? 'That file is too big (25 MB at most).'
+                ? 'That file is too big (48 MB at most).'
                 : message,
         );
     }

@@ -96,7 +96,7 @@ class ChatAttachmentsTest extends TestCase
 
         // Only voice notes and files, encrypted details, 25 MB at most, sent once.
         $this->upload($this->shiya, $c, 'image')->assertStatus(422);
-        $this->upload($this->shiya, $c, 'file', 26 * 1024)->assertStatus(422);
+        $this->upload($this->shiya, $c, 'file', 49 * 1024)->assertStatus(422);
         $this->actingAs($this->shiya)->post("/chat/{$c->id}/attachments", [
             'kind' => 'file', 'blob' => UploadedFile::fake()->create('x.bin', 1), 'cipher' => json_encode(['plain' => 'hello']),
         ], ['Accept' => 'application/json'])->assertStatus(422);
