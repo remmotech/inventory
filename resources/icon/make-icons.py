@@ -1,6 +1,7 @@
 """
 Remmo Inventory icon: an outlined "R" in Remmo's coral, in the style of the Remmo logo.
-Generates every icon the app uses from one drawing. Run from the project root:
+Generates the website icons, start-up screen, notification icon and in-app logo (the
+Android launcher icon comes from make-app-icon.py; skip its launcher part if you re-run this). Run from the project root:
 
     pip install cairosvg shapely pillow
     python3 resources/icon/make-icons.py
