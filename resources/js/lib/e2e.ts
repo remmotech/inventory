@@ -132,12 +132,41 @@ export function myDevice(): Promise<Mine> {
     }
 
     const idKey = `${ID_KEY}:${owner}`;
+    const who = owner;
 
     mine ??= (async () => {
         let id = localStorage.getItem(idKey);
-        let pair = id
-            ? await idbGet<CryptoKeyPair>(`pair:${id}`).catch(() => undefined)
-            : undefined;
+        let pair = id ? await loadPair(id) : undefined;
+
+        // The key this device had before keys were per account: take it back if the server
+        // says it's only this account's (not a retired shared one). Older messages are
+        // locked for it. A key made since then stays as an extra, for messages sent to it.
+        const legacy = localStorage.getItem(ID_KEY);
+        const checked = `chat.legacy-checked:${who}`;
+
+        if (legacy && legacy !== id && !localStorage.getItem(checked)) {
+            const old = await loadPair(legacy);
+            const registered = await myRegisteredKeys();
+
+            if (registered) {
+                if (
+                    old &&
+                    registered.some(
+                        (k) => k.id === legacy && k.kind === 'device',
+                    )
+                ) {
+                    if (id && pair) {
+                        addExtra(who, id);
+                    }
+
+                    id = legacy;
+                    pair = old;
+                    localStorage.setItem(idKey, legacy);
+                }
+
+                localStorage.setItem(checked, '1');
+            }
+        }
 
         if (!id || !pair) {
             id = crypto.randomUUID();
@@ -165,6 +194,92 @@ export function myDevice(): Promise<Mine> {
     })();
 
     return mine;
+}
+
+async function loadPair(id: string): Promise<CryptoKeyPair | undefined> {
+    return idbGet<CryptoKeyPair>(`pair:${id}`).catch(() => undefined);
+}
+
+async function toMine(id: string, pair: CryptoKeyPair): Promise<Mine> {
+    const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+
+    return {
+        id,
+        pair,
+        publicJwk: JSON.stringify({
+            kty: jwk.kty,
+            crv: jwk.crv,
+            x: jwk.x,
+            y: jwk.y,
+        }),
+    };
+}
+
+/** The keys the server has for this account (null if it couldn't be asked). */
+async function myRegisteredKeys(): Promise<
+    { id: string; kind: string }[] | null
+> {
+    try {
+        const res = await fetch('/chat-keys', {
+            credentials: 'same-origin',
+            headers: { Accept: 'application/json' },
+        });
+
+        return res.ok
+            ? ((await res.json()) as { keys: { id: string; kind: string }[] })
+                  .keys
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+const extrasKey = (who: number) => `chat.device-extra:${who}`;
+
+function addExtra(who: number, id: string) {
+    try {
+        const list = JSON.parse(
+            localStorage.getItem(extrasKey(who)) ?? '[]',
+        ) as string[];
+
+        if (!list.includes(id)) {
+            localStorage.setItem(
+                extrasKey(who),
+                JSON.stringify([...list, id].slice(-5)),
+            );
+        }
+    } catch {
+        localStorage.setItem(extrasKey(who), JSON.stringify([id]));
+    }
+}
+
+/** This device's other keys for this account (messages sent to them can still be read). */
+async function myExtraDevices(): Promise<Mine[]> {
+    if (owner === null) {
+        return [];
+    }
+
+    let ids: string[] = [];
+
+    try {
+        ids = JSON.parse(
+            localStorage.getItem(extrasKey(owner)) ?? '[]',
+        ) as string[];
+    } catch {
+        ids = [];
+    }
+
+    const out: Mine[] = [];
+
+    for (const id of ids) {
+        const pair = await loadPair(id);
+
+        if (pair) {
+            out.push(await toMine(id, pair));
+        }
+    }
+
+    return out;
 }
 
 export function xsrf(): string {
@@ -401,8 +516,9 @@ async function messageKeyRaw(
     entry: { iv: string; k: string },
     lockedBy: string,
     expectUserId: number | null,
+    device?: Mine,
 ): Promise<ArrayBuffer> {
-    const me = await myDevice();
+    const me = device ?? (await myDevice());
     let keys = await chatKeys(conversationId);
     // The device AND its account (a device id must belong to the expected person).
     const find = (list: DeviceKey[]) =>
@@ -449,8 +565,19 @@ export async function decrypt(
     senderId: number | null,
     cipher: Cipher,
 ): Promise<string> {
-    const me = await myDevice();
-    const mine = cipher.keys?.[me.id];
+    let me = await myDevice();
+    let mine = cipher.keys?.[me.id];
+
+    // Or one of this device's other keys.
+    if (!mine) {
+        for (const extra of await myExtraDevices()) {
+            if (cipher.keys?.[extra.id]) {
+                me = extra;
+                mine = cipher.keys[extra.id];
+                break;
+            }
+        }
+    }
 
     if (!mine) {
         throw new Error('not-for-this-device');
@@ -462,6 +589,7 @@ export async function decrypt(
         mine,
         mine.by ?? cipher.from,
         mine.by ? null : senderId,
+        me,
     );
     const messageKey = await crypto.subtle.importKey(
         'raw',
@@ -503,80 +631,82 @@ export async function shareMissingKeys(): Promise<number> {
     let total = 0;
 
     try {
-        const me = await myDevice();
+        // Every key this device has can unlock some messages for other devices.
+        for (const me of [await myDevice(), ...(await myExtraDevices())])
+            for (let round = 0; round < 5; round++) {
+                const res = await fetch(`/chat-rewrap?device_id=${me.id}`, {
+                    credentials: 'same-origin',
+                    headers: { Accept: 'application/json' },
+                });
 
-        for (let round = 0; round < 5; round++) {
-            const res = await fetch(`/chat-rewrap?device_id=${me.id}`, {
-                credentials: 'same-origin',
-                headers: { Accept: 'application/json' },
-            });
+                if (!res.ok) {
+                    break;
+                }
 
-            if (!res.ok) {
-                break;
-            }
+                const work = ((await res.json()) as { work: Work[] }).work;
 
-            const work = ((await res.json()) as { work: Work[] }).work;
+                if (!work.length) {
+                    break;
+                }
 
-            if (!work.length) {
-                break;
-            }
+                const entries: {
+                    message_id: number;
+                    device_id: string;
+                    iv: string;
+                    k: string;
+                }[] = [];
 
-            const entries: {
-                message_id: number;
-                device_id: string;
-                iv: string;
-                k: string;
-            }[] = [];
+                for (const w of work) {
+                    try {
+                        const raw = await messageKeyRaw(
+                            w.conversation_id,
+                            w.mine,
+                            w.locked_by,
+                            w.mine.by ? null : w.user_id,
+                            me,
+                        );
+                        const locked = await lockFor(me, w.missing, raw);
 
-            for (const w of work) {
-                try {
-                    const raw = await messageKeyRaw(
-                        w.conversation_id,
-                        w.mine,
-                        w.locked_by,
-                        w.mine.by ? null : w.user_id,
-                    );
-                    const locked = await lockFor(me, w.missing, raw);
-
-                    for (const [device, entry] of Object.entries(locked)) {
-                        entries.push({
-                            message_id: w.id,
-                            device_id: device,
-                            ...entry,
-                        });
+                        for (const [device, entry] of Object.entries(locked)) {
+                            entries.push({
+                                message_id: w.id,
+                                device_id: device,
+                                ...entry,
+                            });
+                        }
+                    } catch {
+                        // Can't unlock this one here: another device may.
                     }
-                } catch {
-                    // Can't unlock this one here: another device may.
+                }
+
+                if (!entries.length) {
+                    break;
+                }
+
+                const posted = await fetch('/chat-rewrap', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-XSRF-TOKEN': xsrf(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify({ device_id: me.id, entries }),
+                });
+
+                if (!posted.ok) {
+                    break;
+                }
+
+                const added = ((await posted.json()) as { added: number })
+                    .added;
+                total += added;
+
+                if (!added) {
+                    break;
                 }
             }
-
-            if (!entries.length) {
-                break;
-            }
-
-            const posted = await fetch('/chat-rewrap', {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Accept: 'application/json',
-                    'X-XSRF-TOKEN': xsrf(),
-                    'X-Requested-With': 'XMLHttpRequest',
-                },
-                body: JSON.stringify({ device_id: me.id, entries }),
-            });
-
-            if (!posted.ok) {
-                break;
-            }
-
-            const added = ((await posted.json()) as { added: number }).added;
-            total += added;
-
-            if (!added) {
-                break;
-            }
-        }
     } finally {
         sharing = false;
     }

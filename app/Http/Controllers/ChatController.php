@@ -303,6 +303,13 @@ class ChatController extends Controller
     }
 
     /** Read up to now; sent every so often while the chat is open (then no push for it). */
+    /** My registered keys (a device checks whether its older key is still its own). */
+    public function myKeys(Request $request): JsonResponse
+    {
+        return response()->json(['keys' => \App\Models\ChatDeviceKey::where('user_id', $request->user()->id)
+            ->get(['device_id', 'kind'])->map(fn ($k) => ['id' => $k->device_id, 'kind' => $k->kind])->values()]);
+    }
+
     /** Delete a chat for me only. */
     public function clear(Request $request, Conversation $conversation): RedirectResponse
     {

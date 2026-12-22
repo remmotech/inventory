@@ -68,6 +68,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('chat/{conversation}/messages/{message}/react', [\App\Http\Controllers\ChatController::class, 'react'])->middleware('throttle:120,1,chat.react')->name('chat.react');
     Route::post('chat/{conversation}/timer', [\App\Http\Controllers\ChatController::class, 'timer'])->middleware('throttle:30,1,chat.timer')->name('chat.timer');
     Route::get('chat/{conversation}/keys', [\App\Http\Controllers\ChatController::class, 'keys'])->middleware('throttle:600,1,chat.keys')->name('chat.keys');
+    Route::get('chat-keys', [\App\Http\Controllers\ChatController::class, 'myKeys'])->middleware('throttle:60,1,chat.my-keys')->name('chat.my-keys');
     Route::post('chat-keys', [\App\Http\Controllers\ChatController::class, 'registerKey'])->middleware('throttle:30,1,chat.register-key')->name('chat.register-key');
     Route::get('chat-rewrap', [\App\Http\Controllers\ChatController::class, 'rewrapWork'])->middleware('throttle:30,1,chat.rewrap-work')->name('chat.rewrap-work');
     Route::post('chat-rewrap', [\App\Http\Controllers\ChatController::class, 'rewrap'])->middleware('throttle:30,1,chat.rewrap')->name('chat.rewrap');

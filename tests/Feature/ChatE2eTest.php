@@ -237,4 +237,18 @@ class ChatE2eTest extends TestCase
             'public_key' => json_encode(['kty' => 'EC', 'crv' => 'P-256', 'x' => 'a', 'y' => 'b']),
         ])->assertStatus(422);
     }
+
+    public function test_a_device_can_check_which_keys_are_its_accounts()
+    {
+        $this->key($this->shiya, self::SHIYA_LAPTOP);
+        $this->key($this->dovid, self::DOVID_PHONE);
+        \App\Models\ChatDeviceKey::where('device_id', self::SHIYA_LAPTOP)->update(['kind' => 'retired']);
+        $this->key($this->shiya, self::ZEV_PHONE);
+
+        $this->actingAs($this->shiya)->getJson('/chat-keys')
+            ->assertJsonCount(2, 'keys')
+            ->assertJsonFragment(['id' => self::SHIYA_LAPTOP, 'kind' => 'retired'])
+            ->assertJsonFragment(['id' => self::ZEV_PHONE, 'kind' => 'device'])
+            ->assertJsonMissing(['id' => self::DOVID_PHONE]);
+    }
 }
