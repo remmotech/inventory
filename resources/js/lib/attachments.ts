@@ -308,7 +308,73 @@ export function openAttachment(
 }
 
 /** Save a file (never opened here: downloaded as plain bytes under its own name). */
-export function saveBlob(blob: Blob, name: string) {
+type FileSaverApi = {
+    save(o: {
+        name: string;
+        mime: string;
+        data: string;
+    }): Promise<{ uri: string; name: string }>;
+    open(o: { uri: string; mime: string }): Promise<void>;
+};
+
+/** The Android app (1.3.2+) saves files to Downloads itself; the WebView can't save blob: links. */
+async function nativeSaver(): Promise<{ api: FileSaverApi } | null> {
+    try {
+        const { Capacitor, registerPlugin } = await import('@capacitor/core');
+
+        return Capacitor.isNativePlatform() &&
+            Capacitor.isPluginAvailable('FileSaver')
+            ? { api: registerPlugin<FileSaverApi>('FileSaver') }
+            : null;
+    } catch {
+        return null;
+    }
+}
+
+function toBase64(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () =>
+            resolve(
+                typeof r.result === 'string'
+                    ? (r.result.split(',')[1] ?? '')
+                    : '',
+            );
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(blob);
+    });
+}
+
+/**
+ * Save a decrypted file. In the Android app: into Downloads/Remmo, then offer to open it.
+ * In a browser: a normal download.
+ */
+export async function saveBlob(blob: Blob, name: string, mime?: string) {
+    const native = await nativeSaver();
+
+    if (native) {
+        const type = mime || blob.type || 'application/octet-stream';
+        const saved = await native.api.save({
+            name: safeName(name),
+            mime: type,
+            data: await toBase64(blob),
+        });
+        const { toast } = await import('sonner');
+        toast.success(`Saved to Downloads: ${saved.name}`, {
+            action: {
+                label: 'Open',
+                onClick: () =>
+                    void native.api
+                        .open({ uri: saved.uri, mime: type })
+                        .catch(() =>
+                            toast.error('No app on this phone can open it.'),
+                        ),
+            },
+        });
+
+        return;
+    }
+
     const url = URL.createObjectURL(
         new Blob([blob], { type: 'application/octet-stream' }),
     );

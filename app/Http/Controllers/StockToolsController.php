@@ -226,6 +226,7 @@ class StockToolsController extends Controller
     {
         abort_unless($count->status === 'open', 422, 'This count is finished.');
         $apply = $request->validate(['apply' => ['required', 'boolean'], 'uncounted_zero' => ['nullable', 'boolean']]);
+        abort_if($apply['apply'] && $request->user()->isLimited(), 403, 'Only staff and admins can apply a count. Close it and ask one of them.');
         $changed = 0;
 
         DB::transaction(function () use ($count, $apply, &$changed) {

@@ -42,7 +42,7 @@ export function AppSidebar() {
         unreadAlerts: number;
         overdueRentals: number;
         failedCharges: number;
-        auth: { user: { is_admin?: boolean } | null };
+        auth: { user: { is_admin?: boolean; role?: string } | null };
     }>();
     const { unreadAlerts, overdueRentals, failedCharges, auth } = page.props;
     // Unread chat messages, kept live (see components/chat/chat-live.tsx).
@@ -68,8 +68,17 @@ export function AppSidebar() {
             badge: failedCharges,
         },
         { title: 'Sales', href: '/sales', icon: Receipt },
-        { title: 'Reports', href: '/reports', icon: ChartNoAxesCombined },
         { title: 'Trackers', href: '/trackers', icon: Radar },
+        // The Limited role doesn't see the money.
+        ...(auth.user?.role === 'limited' && !auth.user?.is_admin
+            ? []
+            : [
+                  {
+                      title: 'Reports',
+                      href: '/reports',
+                      icon: ChartNoAxesCombined,
+                  },
+              ]),
     ];
     const { isCurrentOrParentUrl } = useCurrentUrl();
     const { isMobile, openMobile, setOpenMobile, setOpen } = useSidebar();

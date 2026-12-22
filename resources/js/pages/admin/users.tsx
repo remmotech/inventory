@@ -35,6 +35,7 @@ type AdminUser = {
     invite_expires_at: string | null;
     invite_expired: boolean;
     is_admin: boolean;
+    role?: 'admin' | 'staff' | 'limited';
     two_factor: boolean;
     created_at: string | null;
     is_me: boolean;
@@ -294,11 +295,17 @@ function EditUserDialog({
         name: user.name,
         email: user.email,
         is_admin: user.is_admin,
+        access: user.is_admin ? 'admin' : (user.role ?? 'staff'),
     });
     const errors = form.errors as Record<string, string>;
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
+        form.transform(({ access, ...d }) => ({
+            ...d,
+            is_admin: access === 'admin',
+            role: access === 'admin' ? 'staff' : access,
+        }));
         form.put(`/admin/users/${user.id}`, {
             preserveScroll: true,
             onSuccess: onClose,
@@ -339,10 +346,54 @@ function EditUserDialog({
                             required
                         />
                     </Field>
-                    <AdminCheckbox
-                        checked={form.data.is_admin}
-                        onChange={(v) => form.setData('is_admin', v)}
-                    />
+                    <fieldset className="space-y-2">
+                        <legend className="mb-1 text-sm font-medium">
+                            Access
+                        </legend>
+                        {(
+                            [
+                                [
+                                    'admin',
+                                    'Admin',
+                                    'Everything, plus users, settings for everyone and the admin pages.',
+                                ],
+                                [
+                                    'staff',
+                                    'Staff',
+                                    'Everything except the admin pages.',
+                                ],
+                                [
+                                    'limited',
+                                    'Limited',
+                                    'Scan, rent out, take back, sell and count. Can’t delete things, change prices, apply counts or see Reports.',
+                                ],
+                            ] as const
+                        ).map(([value, label, hint]) => (
+                            <label
+                                key={value}
+                                className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 has-checked:border-[#F07569] has-checked:bg-[#F07569]/5"
+                            >
+                                <input
+                                    type="radio"
+                                    name="access"
+                                    value={value}
+                                    checked={form.data.access === value}
+                                    onChange={() =>
+                                        form.setData('access', value)
+                                    }
+                                    className="mt-1 accent-[#F07569]"
+                                />
+                                <span>
+                                    <span className="block text-sm font-medium">
+                                        {label}
+                                    </span>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {hint}
+                                    </span>
+                                </span>
+                            </label>
+                        ))}
+                    </fieldset>
                     {errors.is_admin && (
                         <p className="text-sm text-red-600">
                             {errors.is_admin}
@@ -606,6 +657,11 @@ export default function AdminUsers({
                                     {u.is_admin && (
                                         <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">
                                             Admin
+                                        </span>
+                                    )}
+                                    {u.role === 'limited' && (
+                                        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                                            Limited
                                         </span>
                                     )}
                                     {u.two_factor && (

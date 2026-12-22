@@ -232,7 +232,9 @@ function PhotoCard({ payload, conversationId, messageId, localKey }: Props) {
 
     const download = () =>
         void openAttachment(conversationId, messageId, payload, localKey)
-            .then((blob) => saveBlob(blob, payload.name ?? 'photo'))
+            .then((blob) =>
+                saveBlob(blob, payload.name ?? 'photo', payload.mime),
+            )
             .catch((e: unknown) =>
                 toast.error(
                     e instanceof Error ? e.message : 'Couldn’t download it.',
@@ -335,7 +337,9 @@ function VideoCard({ payload, conversationId, messageId, localKey }: Props) {
 
     const download = () =>
         void openAttachment(conversationId, messageId, payload, localKey)
-            .then((blob) => saveBlob(blob, payload.name ?? 'video'))
+            .then((blob) =>
+                saveBlob(blob, payload.name ?? 'video', payload.mime),
+            )
             .catch((e: unknown) =>
                 toast.error(
                     e instanceof Error ? e.message : 'Couldn’t download it.',
@@ -444,7 +448,7 @@ function FileCard({
         setBusy(true);
 
         try {
-            saveBlob(
+            await saveBlob(
                 await openAttachment(
                     conversationId,
                     messageId,
@@ -452,6 +456,7 @@ function FileCard({
                     localKey,
                 ),
                 name,
+                payload.mime,
             );
         } catch (e) {
             toast.error(

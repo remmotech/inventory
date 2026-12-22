@@ -27,7 +27,7 @@ Route::redirect('/', '/dashboard')->name('home');
 Route::get('app/android/latest', [AndroidAppController::class, 'latest'])->middleware('throttle:60,1,android.latest')->name('android.latest');
 Route::get('app/android/download', [AndroidAppController::class, 'download'])->middleware('throttle:20,1,android.download')->name('android.download');
 
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('scan', [ScanController::class, 'index'])->name('scan');
@@ -137,6 +137,11 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('users/{user}', [UserAdminController::class, 'destroy'])->name('users.destroy');
 
         Route::get('activity', [\App\Http\Controllers\ActivityController::class, 'index'])->name('activity.index');
+
+        Route::get('storage', [\App\Http\Controllers\StorageController::class, 'index'])->name('storage.index');
+        Route::post('storage/orphans', [\App\Http\Controllers\StorageController::class, 'cleanOrphans'])->name('storage.orphans');
+        Route::post('storage/old-chat-files', [\App\Http\Controllers\StorageController::class, 'cleanOldChatFiles'])->name('storage.old-chat-files');
+        Route::post('storage/logs', [\App\Http\Controllers\StorageController::class, 'clearLogs'])->name('storage.logs');
 
         // Game questions ("Who's most likely to…").
         Route::get('games', [\App\Http\Controllers\GameQuestionController::class, 'index'])->name('games.index');

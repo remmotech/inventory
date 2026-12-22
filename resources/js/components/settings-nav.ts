@@ -1,5 +1,6 @@
 import {
     Gamepad2,
+    HardDrive,
     Archive,
     Bell,
     BellRing,
@@ -72,6 +73,7 @@ export function settingsNavGroups(isAdmin: boolean): SettingsNavGroup[] {
             items: [
                 { title: 'Users', href: '/admin/users', icon: Users },
                 { title: 'Activity', href: '/admin/activity', icon: History },
+                { title: 'Storage', href: '/admin/storage', icon: HardDrive },
                 {
                     title: 'Game questions',
                     href: '/admin/games',

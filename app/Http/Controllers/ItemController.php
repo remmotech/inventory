@@ -234,6 +234,11 @@ class ItemController extends Controller
     {
         $data = $this->validated($request, $item);
 
+        // The Limited role can't change what things cost.
+        if ($request->user()->isLimited()) {
+            unset($data['purchase_price'], $data['bought_tax_exempt']);
+        }
+
         $item->update($data);
         $photos->sync($item, $request);
 

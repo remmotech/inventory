@@ -20,7 +20,12 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ChatPushKeyPlugin.class);
         // Voice and video calls.
         registerPlugin(CallNativePlugin.class);
+        // Saving files (chat attachments) to Downloads.
+        registerPlugin(FileSaverPlugin.class);
         super.onCreate(savedInstanceState);
+        // Normal downloads (CSV reports, statements…): hand them to Android's download manager,
+        // signed in with the app's cookies, into Downloads.
+        getBridge().getWebView().setDownloadListener((url, userAgent, disposition, mime, length) -> download(url, userAgent, disposition, mime));
         // A friendly page when the website doesn't load (instead of a dead end).
         getBridge().setWebViewClient(new ShellWebViewClient(getBridge()));
         // Tools shown inside the app (Remmo Clock) stay signed in: allow their cookies.
@@ -96,5 +101,32 @@ public class MainActivity extends BridgeActivity {
     public void onPause() {
         Updater.appVisible = false;
         super.onPause();
+    }
+
+    private void download(String url, String userAgent, String disposition, String mime) {
+        if (url == null || url.startsWith("blob:") || url.startsWith("data:")) {
+            return; // made in the page: the web app saves those through FileSaver
+        }
+
+        try {
+            String name = android.webkit.URLUtil.guessFileName(url, disposition, mime);
+            android.app.DownloadManager.Request request = new android.app.DownloadManager.Request(android.net.Uri.parse(url));
+            request.addRequestHeader("Cookie", android.webkit.CookieManager.getInstance().getCookie(url));
+            request.addRequestHeader("User-Agent", userAgent);
+            request.setTitle(name);
+            request.setMimeType(mime);
+            request.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "Remmo/" + name);
+            } else {
+                request.setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, name);
+            }
+
+            ((android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(request);
+            android.widget.Toast.makeText(this, "Downloading " + name + "…", android.widget.Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            android.widget.Toast.makeText(this, "Couldn't download: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 }

@@ -103,4 +103,12 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             ? array_values(array_diff($all, \App\Support\PushSettings::OPT_IN))
             : array_values(array_intersect($all, $this->push_alerts));
     }
+
+    public const ROLES = ['staff', 'limited'];
+
+    /** Limited role (never an admin): no deleting, no price changes, no Reports. */
+    public function isLimited(): bool
+    {
+        return ! $this->is_admin && $this->role === 'limited';
+    }
 }

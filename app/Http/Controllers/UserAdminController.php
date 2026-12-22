@@ -27,7 +27,7 @@ class UserAdminController extends Controller
     {
         return Inertia::render('admin/users', [
             'users' => User::orderByDesc('is_admin')->orderBy('name')
-                ->get(['id', 'name', 'username', 'email', 'is_admin', 'setup_required', 'invite_expires_at', 'email_verified_at', 'two_factor_confirmed_at', 'created_at'])
+                ->get(['id', 'name', 'username', 'email', 'is_admin', 'role', 'setup_required', 'invite_expires_at', 'email_verified_at', 'two_factor_confirmed_at', 'created_at'])
                 ->map(fn (User $u) => [
                     'id' => $u->id,
                     'name' => $u->name,
@@ -38,6 +38,7 @@ class UserAdminController extends Controller
                     'invite_expires_at' => $u->setup_required ? $u->invite_expires_at?->toIso8601String() : null,
                     'invite_expired' => $u->setup_required && (bool) $u->invite_expires_at?->isPast(),
                     'is_admin' => $u->is_admin,
+                    'role' => $u->is_admin ? 'admin' : ($u->role ?: 'staff'),
                     'two_factor' => $u->two_factor_confirmed_at !== null,
                     'created_at' => $u->created_at?->toIso8601String(),
                     'is_me' => $u->id === $request->user()->id,
@@ -180,6 +181,7 @@ class UserAdminController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)->ignore($user->id)],
             'is_admin' => ['boolean'],
+            'role' => ['nullable', Rule::in(User::ROLES)],
         ]);
 
         $makeAdmin = (bool) ($data['is_admin'] ?? false);
@@ -189,6 +191,7 @@ class UserAdminController extends Controller
             'name' => $data['name'],
             'email' => strtolower($data['email']),
             'is_admin' => $makeAdmin,
+            'role' => $data['role'] ?? $user->role ?? 'staff',
         ])->save();
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Saved {$user->name}."]);
