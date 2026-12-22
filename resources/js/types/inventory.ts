@@ -166,6 +166,8 @@ export type LookupResult = {
         url: string;
         archived?: boolean;
     } | null;
+    /** One of this app's kit labels. */
+    kit?: { id: number; name: string; items: number; url: string } | null;
     found: boolean;
     source: string | null;
     product: LookupProduct;
@@ -211,6 +213,9 @@ export type Rental = {
     deposit: string | null;
     notes: string | null;
     out_condition?: string | null;
+    kit_id?: number | null;
+    kit?: { id: number; name: string } | null;
+    batch?: string | null;
     in_condition?: string | null;
     photos?: { id: number; stage: 'out' | 'in'; url: string }[];
     status: RentalStatus;

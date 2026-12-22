@@ -56,7 +56,9 @@ export function MarkReturnedButton({
     size = 'sm',
     className,
 }: {
-    rental: Pick<Rental, 'id' | 'status'> & { item?: { name: string } | null };
+    rental: Pick<Rental, 'id' | 'status' | 'kit' | 'batch'> & {
+        item?: { name: string } | null;
+    };
     size?: 'sm' | 'default';
     className?: string;
 }) {

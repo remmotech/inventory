@@ -13,6 +13,8 @@ type LabelItem = {
     id: number;
     name: string;
     code: string | null;
+    /** Kits: the page their QR opens (items: /items/{id}). */
+    url?: string | null;
     category: string | null;
     location: string | null;
 };
@@ -104,7 +106,7 @@ function Label({
             style={{ width: layout.w, height: layout.h }}
         >
             <QRCodeSVG
-                value={`${origin}/items/${item.id}`}
+                value={`${origin}${item.url ?? `/items/${item.id}`}`}
                 level="M"
                 className="h-full w-auto shrink-0"
                 style={{ aspectRatio: '1 / 1' }}

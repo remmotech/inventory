@@ -3,6 +3,7 @@ import { Camera, CheckCircle2, Loader2, Trash2, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Textarea } from '@/components/inventory/fields';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -247,13 +248,19 @@ export function ReturnDialog({
     open,
     onOpenChange,
 }: {
-    rental: { id: number; item?: { name: string } | null };
+    rental: {
+        id: number;
+        item?: { name: string } | null;
+        kit?: { name: string } | null;
+        batch?: string | null;
+    };
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
     const [note, setNote] = useState('');
     const [files, setFiles] = useState<File[]>([]);
     const [busy, setBusy] = useState(false);
+    const [wholeKit, setWholeKit] = useState(true);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -278,6 +285,16 @@ export function ReturnDialog({
                     onChange={setFiles}
                     room={MAX_PHOTOS}
                 />
+                {rental.batch && (
+                    <label className="flex cursor-pointer items-center gap-2 text-sm">
+                        <Checkbox
+                            checked={wholeKit}
+                            onCheckedChange={(v) => setWholeKit(v === true)}
+                        />
+                        Return the whole kit
+                        {rental.kit ? ` “${rental.kit.name}”` : ''}
+                    </label>
+                )}
                 <DialogFooter>
                     <Button
                         variant="outline"
@@ -291,7 +308,11 @@ export function ReturnDialog({
                         onClick={() =>
                             router.post(
                                 `/rentals/${rental.id}/return`,
-                                { in_condition: note || null, photos: files },
+                                {
+                                    in_condition: note || null,
+                                    photos: files,
+                                    whole_kit: !!rental.batch && wholeKit,
+                                },
                                 {
                                     forceFormData: files.length > 0,
                                     preserveScroll: true,

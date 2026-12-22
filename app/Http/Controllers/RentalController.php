@@ -26,7 +26,7 @@ class RentalController extends Controller
         $tab = in_array($request->query('tab'), self::TABS, true) ? $request->query('tab') : 'active';
         $search = trim((string) $request->query('search', ''));
 
-        $query = Rental::with(['item:id,name,photo_path,sku', 'customer:id,name,source'])
+        $query = Rental::with(['item:id,name,photo_path,sku', 'customer:id,name,source', 'kit:id,name'])
             ->when($search !== '', function (Builder $q) use ($search) {
                 $q->where(function (Builder $q) use ($search) {
                     $q->where('customer_name', 'like', "%{$search}%")
@@ -157,12 +157,27 @@ class RentalController extends Controller
             'in_condition' => ['nullable', 'string', 'max:2000'],
             'photos' => ['nullable', 'array', 'max:'.RentalPhoto::MAX_PER_STAGE],
             'photos.*' => self::PHOTO_RULES,
+            'whole_kit' => ['nullable', 'boolean'],
         ]);
 
         if (! $rental->returned_at) {
-            $rental->forceFill(['returned_at' => now(), 'in_condition' => $data['in_condition'] ?? $rental->in_condition])->save();
-            Rental::syncItemStatus($rental->item);
+            // Part of a kit: the rest of the kit can come back with it.
+            $together = $request->boolean('whole_kit') && $rental->batch
+                ? Rental::active()->where('batch', $rental->batch)->get()
+                : collect([$rental]);
+
+            foreach ($together as $r) {
+                $r->forceFill(['returned_at' => now(), 'in_condition' => $data['in_condition'] ?? $r->in_condition])->save();
+                Rental::syncItemStatus($r->item);
+            }
+
             $this->storePhotos($request, $rental, 'in');
+
+            if ($together->count() > 1) {
+                Inertia::flash('toast', ['type' => 'success', 'message' => "Marked returned: the whole kit ({$together->count()} items)."]);
+
+                return back();
+            }
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Marked returned: {$rental->item?->name}."]);

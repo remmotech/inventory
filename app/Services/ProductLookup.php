@@ -54,6 +54,12 @@ class ProductLookup
             Cache::forget($this->cacheKey($code));
         }
 
+        // One of this app's kit labels.
+        if ($kit = $this->findKit($code)) {
+            return ['code' => $code, 'type' => $type, 'existing' => null, 'kit' => $kit, 'found' => false, 'source' => null,
+                'product' => $this->emptyProduct(), 'message' => null, 'limits' => []];
+        }
+
         $existing = $this->findExisting($code);
 
         if ($existing && $existing['id'] === $ignoreItemId) {
@@ -156,7 +162,23 @@ class ProductLookup
     {
         $code = $this->normalize($code);
 
-        return ['code' => $code, 'type' => $this->typeOf($code), 'existing' => $this->findExisting($code)];
+        return ['code' => $code, 'type' => $this->typeOf($code), 'existing' => $this->findExisting($code), 'kit' => $this->findKit($code)];
+    }
+
+    /**
+     * A kit label: ".../kits/{id}" (its QR) or "KIT-{id}" (printed under it).
+     *
+     * @return array{id: int, name: string, items: int, url: string}|null
+     */
+    private function findKit(string $code): ?array
+    {
+        if (! preg_match('#(?:/kits/|^KIT-)(\d+)/?$#i', trim($code), $m)) {
+            return null;
+        }
+
+        $kit = \App\Models\Kit::withCount('items')->find((int) $m[1]);
+
+        return $kit ? ['id' => $kit->id, 'name' => $kit->name, 'items' => $kit->items_count, 'url' => "/kits/{$kit->id}"] : null;
     }
 
     /**

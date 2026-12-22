@@ -236,6 +236,35 @@ function ResultCard({
 }) {
     const createHref = `/items/create?barcode=${encodeURIComponent(result.code)}`;
 
+    // A kit label.
+    if (result.kit) {
+        const k = result.kit;
+
+        return (
+            <Panel>
+                <div className="space-y-4 p-4">
+                    <div>
+                        <Pill color="blue">Kit</Pill>
+                        <p className="mt-2 text-lg font-semibold">{k.name}</p>
+                        <p className="text-sm text-muted-foreground">
+                            {k.items} item{k.items === 1 ? '' : 's'}
+                        </p>
+                    </div>
+                    <Button className="h-11 w-full" asChild>
+                        <Link href={k.url}>Open kit to rent it out</Link>
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        className="h-11 w-full"
+                        onClick={onAgain}
+                    >
+                        <RotateCcw /> Scan something else
+                    </Button>
+                </div>
+            </Panel>
+        );
+    }
+
     // Already in inventory.
     if (result.existing) {
         const e = result.existing;

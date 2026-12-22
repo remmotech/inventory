@@ -57,6 +57,13 @@ export function ScanItemButton({
             const r = await lookupCode(code, { local: true });
             const found = r.existing;
 
+            // A kit label: rent the whole kit from its page.
+            if (r.kit) {
+                router.visit(r.kit.url);
+
+                return;
+            }
+
             if (!found) {
                 setMissing(r.code || code);
 

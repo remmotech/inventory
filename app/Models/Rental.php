@@ -70,6 +70,12 @@ class Rental extends Model
         return $this->hasMany(Charge::class);
     }
 
+    /** @return BelongsTo<Kit, $this> */
+    public function kit(): BelongsTo
+    {
+        return $this->belongsTo(Kit::class);
+    }
+
     /** @return \Illuminate\Database\Eloquent\Relations\HasMany<RentalPhoto, $this> */
     public function photos(): \Illuminate\Database\Eloquent\Relations\HasMany
     {

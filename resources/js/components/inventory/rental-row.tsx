@@ -62,6 +62,14 @@ export function RentalRow({
                                 )}
                             </span>
                         </Link>
+                        {r.kit && (
+                            <Link
+                                href={`/kits/${r.kit.id}`}
+                                className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs hover:underline"
+                            >
+                                Kit: {r.kit.name}
+                            </Link>
+                        )}
                         <RentalStatusBadge status={r.status} />
                     </div>
                     <p className="truncate text-sm">

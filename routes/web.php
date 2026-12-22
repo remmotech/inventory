@@ -93,6 +93,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('reports', [\App\Http\Controllers\ReportController::class, 'index'])->name('reports.index');
     Route::get('reports/export/{report}', [\App\Http\Controllers\ReportController::class, 'export'])->middleware('throttle:30,1,reports.export')->name('reports.export');
 
+    Route::resource('kits', \App\Http\Controllers\KitController::class);
+    Route::post('kits/{kit}/rent', [\App\Http\Controllers\KitController::class, 'rent'])->name('kits.rent');
     Route::get('rentals/calendar', [\App\Http\Controllers\ReservationController::class, 'calendar'])->name('rentals.calendar');
     Route::resource('reservations', \App\Http\Controllers\ReservationController::class)->only(['create', 'store', 'edit', 'update']);
     Route::post('reservations/{reservation}/cancel', [\App\Http\Controllers\ReservationController::class, 'cancel'])->name('reservations.cancel');

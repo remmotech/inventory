@@ -280,7 +280,10 @@ class ItemController extends Controller
     public function labels(Request $request): Response
     {
         $ids = collect(explode(',', (string) $request->query('ids', '')))
-            ->map(fn ($id) => (int) $id)->filter()->values();
+            ->map(fn ($id) => (int) $id)->filter()
+            // Kits are listed with negative ids (?kits=3 picks kit 3).
+            ->merge(collect(explode(',', (string) $request->query('kits', '')))->map(fn ($id) => -(int) $id)->filter())
+            ->values();
 
         return Inertia::render('items/labels', [
             'items' => Item::active()->with(['category:id,name', 'location:id,name'])
@@ -292,7 +295,16 @@ class ItemController extends Controller
                     'code' => $i->sku ?: $i->barcode,
                     'category' => $i->category?->name,
                     'location' => $i->location?->name,
-                ]),
+                    'url' => null,
+                ])
+                ->concat(\App\Models\Kit::orderBy('name')->get()->map(fn (\App\Models\Kit $k) => [
+                    'id' => -$k->id,
+                    'name' => "Kit: {$k->name}",
+                    'code' => $k->code(),
+                    'category' => 'Kit',
+                    'location' => null,
+                    'url' => "/kits/{$k->id}",
+                ]))->values(),
             'selected' => $ids,
         ]);
     }
