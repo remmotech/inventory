@@ -248,4 +248,42 @@ class ChatExtrasTest extends TestCase
         $this->actingAs($this->dovid)->get('/chat/notes');
         $this->assertSame(2, Conversation::where('type', 'notes')->count());
     }
+
+    public function test_delete_chat_for_me_only()
+    {
+        $c = $this->dm();
+        $this->say($this->shiya, $c, ['body' => 'old one']);
+        $this->say($this->dovid, $c, ['body' => 'old two']);
+
+        $this->actingAs($this->dovid)->post("/chat/{$c->id}/clear")->assertRedirect('/chat');
+
+        // Gone for Dovid (and out of his list), still there for Shiya.
+        $this->actingAs($this->dovid)->get('/chat')->assertInertia(fn ($page) => $page->has('conversations', 1)); // team chat only
+        $this->actingAs($this->dovid)->get("/chat/{$c->id}")->assertInertia(fn ($page) => $page->has('open.messages', 0));
+        $this->actingAs($this->shiya)->get("/chat/{$c->id}")->assertInertia(fn ($page) => $page->has('open.messages', 2));
+
+        // Someone writes again: it's back, with only the new message.
+        $this->say($this->shiya, $c, ['body' => 'new']);
+        $this->actingAs($this->dovid)->get('/chat')->assertInertia(fn ($page) => $page->has('conversations', 2));
+        $this->actingAs($this->dovid)->get("/chat/{$c->id}")->assertInertia(fn ($page) => $page->has('open.messages', 1));
+        $this->actingAs($this->dovid)->get('/dashboard')->assertInertia(fn ($page) => $page->where('chatUnread', 1));
+
+        // Not someone else's chat.
+        $this->actingAs(User::factory()->create())->post("/chat/{$c->id}/clear")->assertForbidden();
+    }
+
+    public function test_the_calls_tab_lists_my_calls()
+    {
+        $c = $this->dm();
+        $call = \App\Models\Call::create([
+            'conversation_id' => $c->id, 'caller_id' => $this->shiya->id, 'callee_id' => $this->dovid->id,
+            'media' => 'video', 'status' => 'missed', 'caller_device' => 'x', 'ended_at' => now(),
+        ]);
+
+        $this->actingAs($this->dovid)->get('/chat')->assertInertia(fn ($page) => $page
+            ->where('calls.0.id', $call->id)->where('calls.0.outgoing', false)->where('calls.0.outcome', 'missed')
+            ->where('calls.0.other.name', $this->shiya->name)->where('calls.0.media', 'video'));
+        $this->actingAs($this->shiya)->get('/chat')->assertInertia(fn ($page) => $page->where('calls.0.outgoing', true));
+        $this->actingAs(User::factory()->create())->get('/chat')->assertInertia(fn ($page) => $page->has('calls', 0));
+    }
 }

@@ -76,7 +76,12 @@ class Message extends Model
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('conversation_user')
                 ->whereColumn('conversation_user.conversation_id', 'messages.conversation_id')
                 ->where('conversation_user.user_id', $user->id)
-                ->whereColumn('conversation_user.history_from_id', '>', 'messages.id'));
+                ->whereColumn('conversation_user.history_from_id', '>', 'messages.id'))
+            // Deleted the chat (for me): nothing up to then.
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('conversation_user')
+                ->whereColumn('conversation_user.conversation_id', 'messages.conversation_id')
+                ->where('conversation_user.user_id', $user->id)
+                ->whereColumn('conversation_user.cleared_until', '>=', 'messages.id'));
     }
 
     public function canChange(User $user): bool

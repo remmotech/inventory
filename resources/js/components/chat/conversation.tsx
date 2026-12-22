@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import {
     AlertCircle,
     ArrowLeft,
@@ -10,6 +10,7 @@ import {
     Loader2,
     Lock,
     MoreHorizontal,
+    MoreVertical,
     NotebookPen,
     Pencil,
     Phone,
@@ -368,6 +369,7 @@ export function Conversation({
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [codeOpen, setCodeOpen] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
+    const [clearOpen, setClearOpen] = useState(false);
     const [withoutHistory, setWithoutHistory] = useState<number[]>(
         open.without_history ?? [],
     );
@@ -1193,7 +1195,61 @@ export function Conversation({
                         </Button>
                     </>
                 )}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" aria-label="More">
+                            <MoreVertical />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                            className="text-red-600 focus:text-red-600"
+                            onSelect={() => setClearOpen(true)}
+                        >
+                            <Trash2 /> Delete chat
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </header>
+
+            <Dialog open={clearOpen} onOpenChange={setClearOpen}>
+                <DialogContent className="max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle>Delete this chat?</DialogTitle>
+                        <DialogDescription>
+                            {open.type === 'team' || open.type === 'notes'
+                                ? 'All messages so far are removed for you. The chat stays in your list.'
+                                : `All messages so far are removed for you only. ${open.title} still has them. The chat comes back if someone writes again.`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="flex justify-end gap-2">
+                        <Button
+                            variant="ghost"
+                            onClick={() => setClearOpen(false)}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            onClick={() => {
+                                setClearOpen(false);
+                                router.post(
+                                    `/chat/${open.id}/clear`,
+                                    {},
+                                    {
+                                        onSuccess: () =>
+                                            toast.success(
+                                                'Chat deleted for you.',
+                                            ),
+                                    },
+                                );
+                            }}
+                        >
+                            <Trash2 /> Delete for me
+                        </Button>
+                    </div>
+                </DialogContent>
+            </Dialog>
 
             {secure && (
                 <p className="flex items-center justify-center gap-1.5 border-b bg-emerald-50 px-3 py-1.5 text-center text-xs text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">

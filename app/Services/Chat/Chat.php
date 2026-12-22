@@ -280,6 +280,7 @@ class Chat
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
             ->whereRaw('messages.id >= COALESCE(conversation_user.history_from_id, 0)')
+            ->whereRaw('messages.id > COALESCE(conversation_user.cleared_until, 0)')
             ->count();
     }
 
@@ -343,6 +344,21 @@ class Chat
      *
      * @return list<array<string, mixed>>
      */
+    /**
+     * Delete a chat for me: everything so far is gone for me only (others keep theirs). A
+     * direct or secure chat leaves my list until someone writes again.
+     */
+    public function clearFor(User $me, Conversation $conversation): void
+    {
+        abort_unless($this->isMember($me, $conversation), 403);
+        $last = (int) $conversation->messages()->max('id');
+
+        $conversation->members()->updateExistingPivot($me->id, [
+            'cleared_until' => $last,
+            'last_read_message_id' => $last ?: null,
+        ]);
+    }
+
     public function rewrapWork(User $me, string $deviceId): array
     {
         $conversations = Conversation::whereHas('members', fn ($q) => $q->whereKey($me->id))->with('members:id')->get()->keyBy('id');

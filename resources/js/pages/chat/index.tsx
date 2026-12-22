@@ -3,9 +3,16 @@ import {
     Lock,
     MessageSquarePlus,
     MessagesSquare,
+    Phone,
+    PhoneIncoming,
+    PhoneMissed,
+    PhoneOutgoing,
     Search,
     Users,
+    Video,
 } from 'lucide-react';
+import { startCall } from '@/lib/calls';
+import { toast } from 'sonner';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -50,9 +57,21 @@ type Summary = {
 
 type Open = OpenChat;
 
+type CallRow = {
+    id: number;
+    conversation_id: number;
+    other: { id: number | null; name: string };
+    media: 'audio' | 'video';
+    outgoing: boolean;
+    outcome: 'ended' | 'missed' | 'declined' | 'busy';
+    seconds: number;
+    at: string | null;
+};
+
 type Props = {
     me: { id: number; name: string };
     conversations: Summary[];
+    calls: CallRow[];
     people: Person[];
     teamId: number;
     timers: number[];
@@ -85,9 +104,131 @@ function shortTime(iso: string | null): string {
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+function callLength(s: number) {
+    return s >= 3600
+        ? `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+        : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Calls tab: recent calls, with call back (voice or video). */
+function CallsList({ calls }: { calls: CallRow[] }) {
+    if (!calls.length) {
+        return (
+            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
+                <Phone className="size-8 opacity-40" />
+                No calls yet. Call someone from their chat.
+            </div>
+        );
+    }
+
+    const callBack = (c: CallRow, media: 'audio' | 'video') => {
+        if (!c.other.id) {
+            return;
+        }
+
+        void startCall(
+            c.conversation_id,
+            { id: c.other.id, name: c.other.name },
+            media,
+        ).catch((e: unknown) =>
+            toast.error(
+                e instanceof Error ? e.message : 'The call didn’t start.',
+            ),
+        );
+    };
+
+    return (
+        <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
+            {calls.map((c) => {
+                const missed =
+                    !c.outgoing &&
+                    (c.outcome === 'missed' || c.outcome === 'busy');
+                const Icon = missed
+                    ? PhoneMissed
+                    : c.outgoing
+                      ? PhoneOutgoing
+                      : PhoneIncoming;
+                const what = c.outgoing
+                    ? c.outcome === 'ended'
+                        ? 'Outgoing'
+                        : c.outcome === 'declined'
+                          ? 'Declined'
+                          : 'No answer'
+                    : c.outcome === 'ended'
+                      ? 'Incoming'
+                      : c.outcome === 'declined'
+                        ? 'You declined'
+                        : 'Missed';
+
+                return (
+                    <li
+                        key={c.id}
+                        className="flex items-center gap-3 px-3 py-2.5"
+                    >
+                        <Link
+                            href={`/chat/${c.conversation_id}`}
+                            className="flex min-w-0 flex-1 items-center gap-3"
+                        >
+                            <ChatAvatar name={c.other.name} type="direct" />
+                            <div className="min-w-0 flex-1">
+                                <p
+                                    className={cn(
+                                        'truncate text-sm font-medium',
+                                        missed && 'text-red-600',
+                                    )}
+                                >
+                                    {c.other.name}
+                                </p>
+                                <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                                    <Icon
+                                        className={cn(
+                                            'size-3.5',
+                                            missed && 'text-red-600',
+                                        )}
+                                    />
+                                    {c.media === 'video' && (
+                                        <Video className="size-3.5" />
+                                    )}
+                                    {what}
+                                    {c.outcome === 'ended' &&
+                                        c.seconds > 0 &&
+                                        ` · ${callLength(c.seconds)}`}
+                                    {' · '}
+                                    {shortTime(c.at)}
+                                </p>
+                            </div>
+                        </Link>
+                        {c.other.id && (
+                            <>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="Voice call"
+                                    onClick={() => callBack(c, 'audio')}
+                                >
+                                    <Phone />
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="Video call"
+                                    onClick={() => callBack(c, 'video')}
+                                >
+                                    <Video />
+                                </Button>
+                            </>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
 export default function ChatPage({
     me,
     conversations,
+    calls,
     people,
     teamId,
     timers,
@@ -96,6 +237,31 @@ export default function ChatPage({
     open,
 }: Props) {
     const [list, setList] = useState<Summary[]>(conversations);
+    const [tab, setTab] = useState<'chats' | 'calls'>(() =>
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search).get('tab') === 'calls'
+            ? 'calls'
+            : 'chats',
+    );
+    const missedCalls = calls.filter(
+        (c) =>
+            !c.outgoing &&
+            (c.outcome === 'missed' || c.outcome === 'busy') &&
+            c.at &&
+            Date.now() - new Date(c.at).getTime() < 86_400_000,
+    ).length;
+
+    // A call just ended (a call note arrived): refresh the Calls tab.
+    useChatEvents(
+        useCallback((e: ChatEvent) => {
+            if (
+                e.kind === 'message' &&
+                (e.message.kind === 'call' || e.message.kind === 'missed_call')
+            ) {
+                router.reload({ only: ['calls'] });
+            }
+        }, []),
+    );
     // Previews of end-to-end messages, read on this device (secure chats: never).
     const [previews, setPreviews] = useState<Record<string, string>>({});
 
@@ -224,7 +390,40 @@ export default function ChatPage({
                         </Button>
                     </div>
                     <FullScreenCallsTip />
-                    <ul className="min-h-0 flex-1 divide-y overflow-y-auto">
+                    <div className="grid grid-cols-2 border-b p-1.5 text-sm">
+                        {(['chats', 'calls'] as const).map((t) => (
+                            <button
+                                key={t}
+                                type="button"
+                                onClick={() => setTab(t)}
+                                className={cn(
+                                    'flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition',
+                                    tab === t
+                                        ? 'bg-muted text-foreground'
+                                        : 'text-muted-foreground hover:text-foreground',
+                                )}
+                            >
+                                {t === 'chats' ? (
+                                    <MessagesSquare className="size-4" />
+                                ) : (
+                                    <Phone className="size-4" />
+                                )}
+                                {t === 'chats' ? 'Chats' : 'Calls'}
+                                {t === 'calls' && missedCalls > 0 && (
+                                    <span className="rounded-full bg-red-600 px-1.5 text-[11px] leading-4 text-white">
+                                        {missedCalls}
+                                    </span>
+                                )}
+                            </button>
+                        ))}
+                    </div>
+                    {tab === 'calls' && <CallsList calls={calls} />}
+                    <ul
+                        className={cn(
+                            'min-h-0 flex-1 divide-y overflow-y-auto',
+                            tab !== 'chats' && 'hidden',
+                        )}
+                    >
                         {list.map((c) => {
                             const isOnline = c.other
                                 ? online.has(c.other.id)

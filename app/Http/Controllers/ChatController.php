@@ -231,6 +231,14 @@ class ChatController extends Controller
     }
 
     /** Read up to now; sent every so often while the chat is open (then no push for it). */
+    /** Delete a chat for me only. */
+    public function clear(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $this->chat->clearFor($request->user(), $conversation);
+
+        return to_route('chat.index');
+    }
+
     public function read(Request $request, Conversation $conversation): JsonResponse
     {
         abort_unless($this->chat->isMember($request->user(), $conversation), 403);
@@ -267,6 +275,9 @@ class ChatController extends Controller
         $mine = Conversation::query()
             ->whereHas('members', fn ($q) => $q->whereKey($me->id))
             ->with(['members:id,name,last_seen_at'])
+            ->addSelect(['pivot_cleared' => DB::table('conversation_user')->select('cleared_until')
+                ->whereColumn('conversation_user.conversation_id', 'conversations.id')
+                ->where('conversation_user.user_id', $me->id)->limit(1)])
             ->get();
 
         $last = Message::with('user:id,name')
@@ -282,11 +293,15 @@ class ChatController extends Controller
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
             ->whereRaw('messages.id >= COALESCE(conversation_user.history_from_id, 0)')
+            ->whereRaw('messages.id > COALESCE(conversation_user.cleared_until, 0)')
             ->selectRaw('messages.conversation_id, COUNT(*) as n')
             ->groupBy('messages.conversation_id')
             ->pluck('n', 'conversation_id');
 
         $conversations = $mine
+            // A chat I deleted stays out of my list until someone writes again (team chat and
+            // notes always stay).
+            ->reject(fn (Conversation $c) => ! $c->isTeam() && ! $c->isNotes() && $c->pivot_cleared !== null && ! $last->has($c->id))
             ->map(fn (Conversation $c) => $this->summary($c, $me, $last->get($c->id), (int) ($unread[$c->id] ?? 0)))
             // Team chat first, then your notes, then the most recent.
             ->sortByDesc(fn (array $c) => [
@@ -295,9 +310,31 @@ class ChatController extends Controller
             ])
             ->values();
 
+        // Calls tab: my recent calls.
+        $calls = \App\Models\Call::with('caller:id,name', 'callee:id,name')
+            ->where(fn ($q) => $q->where('caller_id', $me->id)->orWhere('callee_id', $me->id))
+            ->whereNotIn('status', [\App\Models\Call::RINGING, \App\Models\Call::ACTIVE])
+            ->latest('id')->limit(60)->get()
+            ->map(function (\App\Models\Call $call) use ($me) {
+                $out = $call->caller_id === $me->id;
+                $other = $out ? $call->callee : $call->caller;
+
+                return [
+                    'id' => $call->id,
+                    'conversation_id' => $call->conversation_id,
+                    'other' => ['id' => $other?->id, 'name' => $other?->name ?? 'Former member'],
+                    'media' => $call->media,
+                    'outgoing' => $out,
+                    'outcome' => $call->status,
+                    'seconds' => $call->seconds(),
+                    'at' => $call->created_at?->toIso8601String(),
+                ];
+            });
+
         return Inertia::render('chat/index', [
             'me' => ['id' => $me->id, 'name' => $me->name],
             'conversations' => $conversations,
+            'calls' => $calls,
             'people' => User::whereKeyNot($me->id)->orderBy('name')->get(['id', 'name', 'last_seen_at'])
                 ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'last_seen_at' => $u->last_seen_at?->toIso8601String()]),
             'teamId' => $team->id,
