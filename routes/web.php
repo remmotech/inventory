@@ -79,6 +79,16 @@ Route::middleware(['auth'])->group(function () {
     Route::post('chat/{conversation}/share-history/{user}', [\App\Http\Controllers\ChatController::class, 'shareHistory'])->middleware('throttle:30,1,chat.share-history')->name('chat.share-history');
 
     Route::get('items/labels', [ItemController::class, 'labels'])->name('items.labels');
+    Route::get('items/reorder', [\App\Http\Controllers\StockToolsController::class, 'reorder'])->name('items.reorder');
+    Route::get('items/reorder/export', [\App\Http\Controllers\StockToolsController::class, 'reorderExport'])->name('items.reorder.export');
+    Route::get('items/move', [\App\Http\Controllers\StockToolsController::class, 'move'])->name('items.move');
+    Route::post('items/move', [\App\Http\Controllers\StockToolsController::class, 'moveItem'])->middleware('throttle:120,1,items.move')->name('items.move.store');
+    Route::get('stock-counts', [\App\Http\Controllers\StockToolsController::class, 'counts'])->name('stock-counts.index');
+    Route::post('stock-counts', [\App\Http\Controllers\StockToolsController::class, 'startCount'])->name('stock-counts.store');
+    Route::get('stock-counts/{count}', [\App\Http\Controllers\StockToolsController::class, 'showCount'])->name('stock-counts.show');
+    Route::post('stock-counts/{count}/scan', [\App\Http\Controllers\StockToolsController::class, 'scanCount'])->middleware('throttle:240,1,stock-counts.scan')->name('stock-counts.scan');
+    Route::put('stock-counts/{count}/lines/{line}', [\App\Http\Controllers\StockToolsController::class, 'setCount'])->middleware('throttle:240,1,stock-counts.line')->name('stock-counts.line');
+    Route::post('stock-counts/{count}/finish', [\App\Http\Controllers\StockToolsController::class, 'finishCount'])->name('stock-counts.finish');
     Route::resource('items', ItemController::class);
     Route::post('items/{item}/add-stock', [ItemController::class, 'addStock'])->name('items.add-stock');
     Route::post('items/{item}/merge', [ItemController::class, 'merge'])->name('items.merge');

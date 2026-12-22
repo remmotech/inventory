@@ -14,6 +14,7 @@ class PushSettings
         'battery_overdue' => 'Tracker batteries overdue',
         'battery_due_soon' => 'Tracker batteries due soon',
         'low_stock' => 'Items low on stock',
+        'warranty_expiring' => 'Warranties ending soon',
         'app_update' => 'New Android app version',
         'chat_direct' => 'Chat: direct messages to me',
         'chat_team' => 'Chat: team chat messages',

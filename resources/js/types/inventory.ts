@@ -99,6 +99,7 @@ export type Item = {
     bought_tax_exempt: boolean;
     serial_number: string | null;
     purchase_date: string | null;
+    warranty_until?: string | null;
     purchase_price: string | null;
     photo_url: string | null;
     /** Up to 5; the first is the cover. Loaded on the item page and edit form. */

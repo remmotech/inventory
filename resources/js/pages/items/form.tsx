@@ -142,6 +142,7 @@ export default function ItemForm({
         bought_tax_exempt: item?.bought_tax_exempt ?? true,
         serial_number: item?.serial_number ?? '',
         purchase_date: item?.purchase_date ?? '',
+        warranty_until: item?.warranty_until ?? '',
         purchase_price: item?.purchase_price ?? '',
         notes: item?.notes ?? p?.description ?? '',
     });
@@ -904,6 +905,27 @@ export default function ItemForm({
                                     type="date"
                                     value={form.data.purchase_date}
                                     onChange={set('purchase_date')}
+                                    className="h-11"
+                                />
+                            </Field>
+                            <Field
+                                label="Warranty until"
+                                htmlFor="warranty_until"
+                                error={
+                                    (
+                                        form.errors as Record<
+                                            string,
+                                            string | undefined
+                                        >
+                                    ).warranty_until
+                                }
+                                hint="You get an alert 30 days before it ends."
+                            >
+                                <Input
+                                    id="warranty_until"
+                                    type="date"
+                                    value={form.data.warranty_until}
+                                    onChange={set('warranty_until')}
                                     className="h-11"
                                 />
                             </Field>

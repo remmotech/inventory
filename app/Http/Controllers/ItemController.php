@@ -347,6 +347,7 @@ class ItemController extends Controller
             'bought_tax_exempt' => ['nullable', 'boolean'],
             'serial_number' => ['nullable', 'string', 'max:255'],
             'purchase_date' => ['nullable', 'date'],
+            'warranty_until' => ['nullable', 'date'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:5000'],
             // Photos: see App\Services\ItemPhotos for how photo_order works.

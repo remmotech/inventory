@@ -21,6 +21,9 @@ use Illuminate\Support\Facades\Notification;
  */
 class CheckInventoryAlerts extends Command
 {
+    /** Alert this many days before a warranty ends. */
+    public const WARRANTY_DAYS = 30;
+
     /** @var string */
     protected $signature = 'inventory:check-alerts {--dry-run : List what would be sent without sending}';
 
@@ -111,6 +114,21 @@ class CheckInventoryAlerts extends Command
             ];
         }
 
+        // Warranties ending in the next 30 days (once per date).
+        $warranties = Item::active()->whereNotNull('warranty_until')->whereNull('warranty_alerted_at')
+            ->whereBetween('warranty_until', [today()->toDateString(), today()->addDays(self::WARRANTY_DAYS)->toDateString()])->get();
+
+        foreach ($warranties as $item) {
+            $days = (int) today()->diffInDays($item->warranty_until);
+            $lines[] = [
+                'kind' => 'warranty',
+                'level' => 'expiring',
+                'title' => $item->name.($item->serial_number ? " ({$item->serial_number})" : ''),
+                'detail' => 'warranty ends '.($days === 0 ? 'today' : "in {$days} ".str('day')->plural($days)).', '.$item->warranty_until->format('M j'),
+                'url' => "/items/{$item->id}",
+            ];
+        }
+
         if ($lines === []) {
             $this->info('Nothing needs attention.');
 
@@ -128,6 +146,10 @@ class CheckInventoryAlerts extends Command
         }
 
         Notification::send(User::all(), new InventoryAlert($lines));
+
+        foreach ($warranties as $item) {
+            $item->forceFill(['warranty_alerted_at' => now()])->saveQuietly();
+        }
 
         foreach ($rentalsToMark as [$rental, $level]) {
             $rental->forceFill(['last_alert_level' => $level, 'last_alerted_at' => now()])->save();

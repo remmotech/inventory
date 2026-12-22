@@ -1,12 +1,16 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     Boxes,
+    ClipboardList,
     ImageIcon,
+    MoveRight,
     Plus,
     Printer,
     Radar,
     ScanLine,
     Search,
+    ShoppingCart,
+    Wrench,
     X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -26,6 +30,12 @@ import {
     th,
 } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { ItemTypeBadge, itemTypes } from '@/components/inventory/item-type';
 import type { Category, Item, Option, Paginated } from '@/types';
@@ -94,6 +104,33 @@ export default function ItemsIndex({
                     description={`${items.total} item${items.total === 1 ? '' : 's'}`}
                     actions={
                         <>
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline">
+                                        <Wrench />
+                                        <span className="hidden sm:inline">
+                                            Stock tools
+                                        </span>
+                                    </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                    <DropdownMenuItem asChild>
+                                        <Link href="/stock-counts">
+                                            <ClipboardList /> Count stock
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <Link href="/items/reorder">
+                                            <ShoppingCart /> Reorder list
+                                        </Link>
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem asChild>
+                                        <Link href="/items/move">
+                                            <MoveRight /> Move items
+                                        </Link>
+                                    </DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
                             <Button variant="outline" asChild>
                                 <Link href="/items/labels">
                                     <Printer />

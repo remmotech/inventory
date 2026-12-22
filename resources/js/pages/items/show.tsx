@@ -143,6 +143,12 @@ export default function ItemShow({
         ['Serial number', item.serial_number ?? '—'],
         ['Purchase date', formatDate(item.purchase_date)],
         [
+            'Warranty until',
+            item.warranty_until
+                ? `${formatDate(item.warranty_until)}${item.warranty_until < new Date().toISOString().slice(0, 10) ? ' (ended)' : ''}`
+                : '—',
+        ],
+        [
             'Purchase price',
             item.purchase_price ? Number(item.purchase_price).toFixed(2) : '—',
         ],

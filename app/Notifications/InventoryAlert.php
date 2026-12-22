@@ -127,6 +127,7 @@ class InventoryAlert extends Notification
             $n($count('battery', 'overdue'), 'battery overdue', 'batteries overdue'),
             $n($count('battery', 'due_soon'), 'battery due soon', 'batteries due soon'),
             $n($lines->where('kind', 'stock')->count(), 'item low on stock', 'items low on stock'),
+            $n($lines->where('kind', 'warranty')->count(), 'warranty ending soon', 'warranties ending soon'),
         ]);
 
         return implode(', ', $parts) ?: 'Inventory alerts';

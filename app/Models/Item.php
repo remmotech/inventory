@@ -22,16 +22,28 @@ class Item extends Model
 
     protected $fillable = [
         'name', 'sku', 'barcode', 'brand', 'model_number', 'category_id', 'location_id', 'quantity', 'min_quantity',
-        'status', 'type', 'serial_number', 'purchase_date', 'purchase_price', 'bought_tax_exempt', 'photo_path', 'notes',
+        'status', 'type', 'serial_number', 'purchase_date', 'purchase_price', 'bought_tax_exempt', 'photo_path', 'notes', 'warranty_until',
     ];
 
     protected $appends = ['photo_url', 'is_low_stock'];
+
+    protected static function booted(): void
+    {
+        // A new warranty date gets its own "ending soon" alert.
+        static::saving(function (Item $item) {
+            if ($item->isDirty('warranty_until')) {
+                $item->warranty_alerted_at = null;
+            }
+        });
+    }
 
     protected function casts(): array
     {
         return [
             'archived_at' => 'datetime',
             'purchase_date' => 'date:Y-m-d',
+            'warranty_until' => 'date:Y-m-d',
+            'warranty_alerted_at' => 'datetime',
             'purchase_price' => 'decimal:2',
             'bought_tax_exempt' => 'boolean',
             'quantity' => 'integer',
