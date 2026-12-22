@@ -30,7 +30,8 @@ class InventoryAlert extends Notification
         $channels = ['database'];
 
         // Email: only to people who ticked at least one of today's alert types.
-        if (config('inventory.alerts.mail') && $notifiable instanceof User && $this->linesFor($notifiable->emailAlertKinds()) !== []) {
+        if (config('inventory.alerts.mail') && \App\Http\Controllers\Settings\NotificationController::allowed('emails_daily_alerts')
+            && $notifiable instanceof User && $this->linesFor($notifiable->emailAlertKinds()) !== []) {
             $channels[] = 'mail';
         }
 

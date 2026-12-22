@@ -17,10 +17,14 @@ class PushSettings
         'app_update' => 'New Android app version',
         'chat_direct' => 'Chat: direct messages to me',
         'chat_team' => 'Chat: team chat messages',
+        'weekly_summary' => 'Weekly summary (Monday mornings)',
     ];
 
     /** Types that stay off until the person ticks them (everything else starts on for push). */
     public const OPT_IN = ['app_update', 'chat_team'];
+
+    /** Email only: a summary with tables doesn't fit on a phone notification. */
+    public const EMAIL_ONLY = ['weekly_summary'];
 
     /** Phone only: no email for these (a chat message by email would be too much). */
     public const PUSH_ONLY = ['chat_direct', 'chat_team'];

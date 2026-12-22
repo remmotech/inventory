@@ -114,6 +114,8 @@ class RentalController extends Controller
         if ($rental->isDirty('due_at')) {
             $rental->last_alert_level = null;
             $rental->last_alerted_at = null;
+            $rental->customer_notice = null;
+            $rental->customer_noticed_at = null;
         }
 
         $rental->save();
@@ -168,7 +170,7 @@ class RentalController extends Controller
     /** Undo an accidental "returned". */
     public function reopen(Rental $rental): RedirectResponse
     {
-        $rental->forceFill(['returned_at' => null, 'last_alert_level' => null, 'last_alerted_at' => null])->save();
+        $rental->forceFill(['returned_at' => null, 'last_alert_level' => null, 'last_alerted_at' => null, 'customer_notice' => null, 'customer_noticed_at' => null])->save();
         Rental::syncItemStatus($rental->item);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Rental is open again.']);

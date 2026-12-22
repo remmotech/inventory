@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Models\Setting;
 use App\Services\Push\Pusher;
 use App\Support\PushSettings;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +17,24 @@ use Throwable;
 /** Settings → Notifications: each person picks the alert emails they want. */
 class NotificationController extends Controller
 {
+    public const CUSTOMER_REMINDERS = 'customer_rental_reminders';
+
+    /**
+     * Email switches admins control for everyone: setting key => whether it starts on.
+     * Customer reminders start off; the team's own emails start on.
+     */
+    public const ADMIN_EMAILS = [
+        self::CUSTOMER_REMINDERS => false,
+        'emails_daily_alerts' => true,
+        'emails_weekly_summary' => true,
+    ];
+
+    /** Whether an admin has this email switched on (see ADMIN_EMAILS). */
+    public static function allowed(string $key): bool
+    {
+        return (bool) Setting::get($key, self::ADMIN_EMAILS[$key] ?? true);
+    }
+
     public function edit(Request $request): Response
     {
         $user = $request->user();
@@ -33,8 +52,18 @@ class NotificationController extends Controller
                 'email' => in_array($key, $email, true),
                 'email_allowed' => ! in_array($key, PushSettings::PUSH_ONLY, true),
                 'push' => in_array($key, $push, true),
+                'push_allowed' => ! in_array($key, PushSettings::EMAIL_ONLY, true),
             ])->values(),
             'sentAt' => config('inventory.alerts.daily_at', '08:00'),
+            // Admins: email switches for everyone (customer reminders, daily alerts, weekly summary).
+            'adminEmails' => $user->is_admin
+                ? collect(self::ADMIN_EMAILS)->map(fn ($default, string $key) => self::allowed($key))->all()
+                : null,
+            // So people see when an admin has turned a kind of email off.
+            'emailsOff' => array_keys(array_filter([
+                'daily' => ! self::allowed('emails_daily_alerts'),
+                'weekly_summary' => ! self::allowed('emails_weekly_summary'),
+            ])),
         ]);
     }
 
@@ -45,7 +74,7 @@ class NotificationController extends Controller
             'email' => ['present', 'array'],
             'email.*' => ['string', Rule::in(array_diff($kinds, PushSettings::PUSH_ONLY))],
             'push' => ['present', 'array'],
-            'push.*' => ['string', Rule::in($kinds)],
+            'push.*' => ['string', Rule::in(array_diff($kinds, PushSettings::EMAIL_ONLY))],
         ]);
 
         $request->user()->forceFill([
@@ -80,6 +109,25 @@ class NotificationController extends Controller
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Test email sent to {$user->email}."]);
+
+        return back();
+    }
+
+    /** Admins: switch a kind of email on or off for everyone. */
+    public function adminEmails(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->is_admin, 403);
+        $data = $request->validate([
+            'key' => ['required', Rule::in(array_keys(self::ADMIN_EMAILS))],
+            'on' => ['required', 'boolean'],
+        ]);
+        Setting::put($data['key'], $data['on']);
+        $what = [
+            self::CUSTOMER_REMINDERS => 'Rental reminder emails to customers',
+            'emails_daily_alerts' => 'Daily alert emails',
+            'emails_weekly_summary' => 'Weekly summary emails',
+        ][$data['key']];
+        Inertia::flash('toast', ['type' => 'success', 'message' => "{$what} are ".($data['on'] ? 'on.' : 'off for everyone.')]);
 
         return back();
     }

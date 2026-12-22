@@ -104,7 +104,7 @@ class PushNotificationsTest extends TestCase
     public function test_each_person_chooses_which_alerts_reach_their_phone()
     {
         // Everything until they change it, except the opt-in ones (new app versions).
-        $this->assertSame(array_values(array_diff(array_keys(PushSettings::KINDS), PushSettings::OPT_IN)), $this->admin->pushAlertKinds());
+        $this->assertSame(array_values(array_diff(array_keys(PushSettings::KINDS), PushSettings::OPT_IN, PushSettings::EMAIL_ONLY)), $this->admin->pushAlertKinds());
         $this->assertNotContains('app_update', $this->admin->pushAlertKinds());
 
         $this->actingAs($this->admin)

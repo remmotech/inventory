@@ -29,3 +29,9 @@ Schedule::command('chat:expire')->everyMinute()->withoutOverlapping();
     $this->info(app(\App\Services\Calls\Calls::class)->cleanup().' calls closed.');
 })->purpose('Close calls that rang out or went quiet');
 Schedule::command('calls:cleanup')->everyMinute()->withoutOverlapping();
+
+// Rental reminder emails to customers (only when an admin switches them on: Settings → Notifications).
+Schedule::command('rentals:remind-customers')->dailyAt('09:00')->withoutOverlapping();
+
+// Monday morning summary email to everyone who chose it.
+Schedule::command('reports:weekly-summary')->weeklyOn(1, '07:45')->withoutOverlapping();

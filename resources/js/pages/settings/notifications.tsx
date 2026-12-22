@@ -1,4 +1,4 @@
-import { Head, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { Loader2, Mail, Smartphone } from 'lucide-react';
 import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ type Kind = {
     email: boolean;
     email_allowed?: boolean;
     push: boolean;
+    push_allowed?: boolean;
 };
 
 type Props = {
@@ -19,7 +20,27 @@ type Props = {
     phones: number;
     kinds: Kind[];
     sentAt: string;
+    adminEmails: Record<string, boolean> | null;
+    emailsOff: string[];
 };
+
+const ADMIN_EMAILS: [string, string, string][] = [
+    [
+        'emails_daily_alerts',
+        'Daily alert emails to the team',
+        'Rentals due or overdue, batteries, low stock: for everyone who ticked them above.',
+    ],
+    [
+        'emails_weekly_summary',
+        'Weekly summary emails',
+        'Monday mornings, for everyone who ticked it above.',
+    ],
+    [
+        'customer_rental_reminders',
+        'Rental reminder emails to customers',
+        'Customers with an email address get a reminder the day before their rental is due, when it’s overdue, and once a week after while it’s still out.',
+    ],
+];
 
 type Channel = 'email' | 'push';
 
@@ -30,7 +51,13 @@ export default function NotificationSettings({
     phones,
     kinds,
     sentAt,
+    adminEmails,
+    emailsOff,
 }: Props) {
+    const allowed = (channel: Channel, k: Kind) =>
+        channel === 'push'
+            ? k.push_allowed !== false
+            : k.email_allowed !== false;
     const form = useForm({
         email: kinds.filter((k) => k.email).map((k) => k.key),
         push: kinds.filter((k) => k.push).map((k) => k.key),
@@ -48,19 +75,13 @@ export default function NotificationSettings({
 
     const all = (channel: Channel) =>
         form.data[channel].length ===
-        kinds.filter((k) => channel === 'push' || k.email_allowed !== false)
-            .length;
+        kinds.filter((k) => allowed(channel, k)).length;
     const setAll = (channel: Channel) =>
         form.setData(
             channel,
             all(channel)
                 ? []
-                : kinds
-                      .filter(
-                          (k) =>
-                              channel === 'push' || k.email_allowed !== false,
-                      )
-                      .map((k) => k.key),
+                : kinds.filter((k) => allowed(channel, k)).map((k) => k.key),
         );
 
     return (
@@ -72,6 +93,22 @@ export default function NotificationSettings({
                     title="Alerts"
                     description={`The alert check runs every day at ${sentAt}. Choose what reaches you by email (${email}) and on your phone. Everything always shows on the Alerts page too.`}
                 />
+
+                {emailsOff.length > 0 && (
+                    <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                        An admin has turned off{' '}
+                        {emailsOff
+                            .map((k) =>
+                                k === 'daily'
+                                    ? 'the daily alert emails'
+                                    : 'the weekly summary email',
+                            )
+                            .join(' and ')}{' '}
+                        for everyone, so {emailsOff.length > 1 ? 'they' : 'it'}{' '}
+                        won’t be sent even if ticked. Phone alerts aren’t
+                        affected.
+                    </p>
+                )}
 
                 <form
                     onSubmit={(e) => {
@@ -147,15 +184,30 @@ export default function NotificationSettings({
                                         />
                                     </label>
                                 )}
-                                <label className="flex h-12 cursor-pointer items-center justify-center">
-                                    <Checkbox
-                                        aria-label={`${k.label} on my phone`}
-                                        checked={form.data.push.includes(k.key)}
-                                        onCheckedChange={(v) =>
-                                            toggle('push', k.key, v === true)
-                                        }
-                                    />
-                                </label>
+                                {k.push_allowed === false ? (
+                                    <span
+                                        className="flex h-12 items-center justify-center text-muted-foreground"
+                                        title="Email only"
+                                    >
+                                        —
+                                    </span>
+                                ) : (
+                                    <label className="flex h-12 cursor-pointer items-center justify-center">
+                                        <Checkbox
+                                            aria-label={`${k.label} on my phone`}
+                                            checked={form.data.push.includes(
+                                                k.key,
+                                            )}
+                                            onCheckedChange={(v) =>
+                                                toggle(
+                                                    'push',
+                                                    k.key,
+                                                    v === true,
+                                                )
+                                            }
+                                        />
+                                    </label>
+                                )}
                             </div>
                         ))}
                     </div>
@@ -170,6 +222,48 @@ export default function NotificationSettings({
                         Save
                     </Button>
                 </form>
+
+                {adminEmails && (
+                    <div className="space-y-3 rounded-lg border p-4">
+                        <div>
+                            <p className="text-sm font-medium">
+                                Emails for everyone (admins)
+                            </p>
+                            <p className="text-sm text-muted-foreground">
+                                Switching one off stops it for everybody,
+                                whatever they ticked.
+                                {!emailReady &&
+                                    ' Email isn’t set up on the server yet.'}
+                            </p>
+                        </div>
+                        {ADMIN_EMAILS.map(([key, label, hint]) => (
+                            <label
+                                key={key}
+                                className="flex cursor-pointer items-start gap-3 text-sm"
+                            >
+                                <Checkbox
+                                    className="mt-0.5"
+                                    checked={adminEmails[key] ?? false}
+                                    onCheckedChange={(v) =>
+                                        router.put(
+                                            '/settings/notifications/admin-emails',
+                                            { key, on: v === true },
+                                            { preserveScroll: true },
+                                        )
+                                    }
+                                />
+                                <span>
+                                    <span className="block font-medium">
+                                        {label}
+                                    </span>
+                                    <span className="block text-xs text-muted-foreground">
+                                        {hint}
+                                    </span>
+                                </span>
+                            </label>
+                        ))}
+                    </div>
+                )}
 
                 <div className="space-y-3 rounded-lg border p-4">
                     <p className="text-sm font-medium">Check it works</p>

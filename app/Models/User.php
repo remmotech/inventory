@@ -97,6 +97,8 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         $all = array_keys(\App\Support\PushSettings::KINDS);
 
+        $all = array_diff($all, \App\Support\PushSettings::EMAIL_ONLY);
+
         return $this->push_alerts === null
             ? array_values(array_diff($all, \App\Support\PushSettings::OPT_IN))
             : array_values(array_intersect($all, $this->push_alerts));
