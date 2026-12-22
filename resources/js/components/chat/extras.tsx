@@ -532,7 +532,7 @@ export function LikelyCard({
                                 Show results
                             </button>
                         )}
-                        {state.revealed && (
+                        {(state.revealed || state.started_by === meId) && (
                             <button
                                 type="button"
                                 disabled={busy}

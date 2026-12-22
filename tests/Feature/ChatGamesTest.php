@@ -119,6 +119,11 @@ class ChatGamesTest extends TestCase
         $this->assertStringStartsWith('Who’s most likely to ', $r->json('message.meta.question'));
         $this->assertEqualsCanonicalizing([$this->shiya->id, $this->dovid->id], $r->json('message.meta.candidates'));
 
+        // Before the results: only the one who started it can move on.
+        $this->likely($this->dovid, $c, $id, 'next')->assertStatus(422);
+        $skipped = $this->likely($this->shiya, $c, $id, 'next')->assertOk()->assertJsonPath('message.meta.round', 2);
+        $this->assertNotSame($r->json('message.meta.question'), $skipped->json('message.meta.question'));
+
         // Vote for yourself is fine; nobody else learns who you picked, and no totals yet.
         $v = $this->likely($this->shiya, $c, $id, 'vote', $this->shiya->id)->assertOk();
         $this->assertSame([$this->shiya->id], $v->json('message.meta.voted'));
@@ -135,8 +140,8 @@ class ChatGamesTest extends TestCase
         $this->likely($this->dovid, $c, $id, 'vote', $this->dovid->id)->assertStatus(422); // in already
 
         // The team topic has 5 questions: 5 rounds, no repeats.
-        $seen = [$done->json('message.meta.question')];
-        for ($i = 0; $i < 4; $i++) {
+        $seen = [$r->json('message.meta.question'), $done->json('message.meta.question')];
+        for ($i = 0; $i < 3; $i++) {
             $seen[] = $this->likely($this->dovid, $c, $id, 'next')->json('message.meta.question');
             $this->likely($this->shiya, $c, $id, 'vote', $this->dovid->id);
             $this->likely($this->shiya, $c, $id, 'reveal')->assertOk();

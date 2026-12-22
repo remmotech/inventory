@@ -175,6 +175,12 @@ class Likely
                 $state['revealed'] = true;
                 break;
             case 'next':
+                // The one who started the game can move on any time; everyone else once the
+                // results are showing.
+                if (! $state['revealed'] && $me->id !== $state['started_by']) {
+                    throw ValidationException::withMessages(['game' => 'Wait for the results first.']);
+                }
+
                 $q = self::pick($conversation, $state['topics'] ?? [], $state['asked'], $state['q']);
                 $state['q'] = $q;
                 $state['asked'][] = $q;
