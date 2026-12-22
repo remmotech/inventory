@@ -1,5 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
+    ChartNoAxesCombined,
     ArrowLeft,
     Bell,
     Boxes,
@@ -65,6 +66,7 @@ export function AppSidebar() {
             badge: failedCharges,
         },
         { title: 'Sales', href: '/sales', icon: Receipt },
+        { title: 'Reports', href: '/reports', icon: ChartNoAxesCombined },
         { title: 'Trackers', href: '/trackers', icon: Radar },
     ];
     const { isCurrentOrParentUrl } = useCurrentUrl();

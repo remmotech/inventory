@@ -90,6 +90,9 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('locations', LocationController::class)->only(['index', 'store', 'update', 'destroy']);
     Route::resource('categories', CategoryController::class)->only(['index', 'store', 'update', 'destroy']);
 
+    Route::get('reports', [\App\Http\Controllers\ReportController::class, 'index'])->name('reports.index');
+    Route::get('reports/export/{report}', [\App\Http\Controllers\ReportController::class, 'export'])->middleware('throttle:30,1,reports.export')->name('reports.export');
+
     Route::resource('rentals', RentalController::class)->except(['show']);
     Route::post('rentals/{rental}/return', [RentalController::class, 'markReturned'])->name('rentals.return');
     Route::post('rentals/{rental}/reopen', [RentalController::class, 'reopen'])->name('rentals.reopen');
