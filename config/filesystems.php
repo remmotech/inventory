@@ -33,7 +33,9 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Private files (chat voice notes and files) are never served directly: only
+            // through the app, to the chat's members.
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

@@ -84,10 +84,30 @@ class Message extends Model
                 ->whereColumn('conversation_user.cleared_until', '>=', 'messages.id'));
     }
 
+    /** Voice notes and files: an encrypted file kept on the server (meta.file). */
+    public const ATTACHMENT_KINDS = ['voice', 'file'];
+
+    /** Where an attachment's encrypted file is kept (private disk). */
+    public function attachmentPath(): ?string
+    {
+        $file = $this->meta['file'] ?? null;
+
+        return is_string($file) && preg_match('/^[0-9a-f-]{36}$/', $file) ? "chat-files/{$file}" : null;
+    }
+
+    /** Remove the encrypted file (deleted for everyone, or disappeared). */
+    public function forgetAttachment(): void
+    {
+        if ($path = $this->attachmentPath()) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($path);
+        }
+    }
+
+    /** Edit (text only) or delete for everyone (text, voice notes, files): own, within 15 minutes. */
     public function canChange(User $user): bool
     {
         return $this->user_id === $user->id
-            && $this->kind === 'text'
+            && in_array($this->kind, ['text', ...self::ATTACHMENT_KINDS], true)
             && $this->deleted_at === null
             && $this->created_at?->gt(now()->subMinutes(self::CHANGE_MINUTES));
     }

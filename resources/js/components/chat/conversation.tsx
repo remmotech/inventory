@@ -9,9 +9,11 @@ import {
     History,
     Loader2,
     Lock,
+    Mic,
     MoreHorizontal,
     MoreVertical,
     NotebookPen,
+    Paperclip,
     Pencil,
     Phone,
     PhoneIncoming,
@@ -58,7 +60,23 @@ import {
     securityCode,
     shareMissingKeys,
 } from '@/lib/e2e';
+import { AttachmentView } from '@/components/chat/attachment-view';
+import {
+    attachmentLabel,
+    encryptFile,
+    isRisky,
+    makeThumb,
+    MAX_FILE_BYTES,
+    parsePayload,
+    rememberLocal,
+    safeName,
+    SAFE_IMAGES,
+    uploadAttachment,
+} from '@/lib/attachments';
+import type { AttachmentPayload } from '@/lib/attachments';
 import { startCall } from '@/lib/calls';
+import { MAX_VOICE_SECONDS, startRecording } from '@/lib/voice-recorder';
+import type { Recorder } from '@/lib/voice-recorder';
 import { echo, echoConnected } from '@/lib/echo';
 import { cn } from '@/lib/utils';
 import { lastSeen } from '@/lib/when';
@@ -370,6 +388,9 @@ export function Conversation({
     const [codeOpen, setCodeOpen] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
     const [clearOpen, setClearOpen] = useState(false);
+    const [recorder, setRecorder] = useState<Recorder | null>(null);
+    const [, setRecTick] = useState(0);
+    const filePicker = useRef<HTMLInputElement>(null);
     const [withoutHistory, setWithoutHistory] = useState<number[]>(
         open.without_history ?? [],
     );
@@ -848,6 +869,164 @@ export function Conversation({
         }
     };
 
+    /**
+     * Send a voice note or a file: encrypted here first (the server only keeps scrambled
+     * bytes); its key goes inside the normal end-to-end encrypted message.
+     */
+    const sendAttachment = async (
+        kind: 'voice' | 'file',
+        file: Blob,
+        extra: Partial<AttachmentPayload>,
+    ) => {
+        const clientId = crypto.randomUUID();
+        const replyId = replyTo?.id ?? null;
+        setReplyTo(null);
+
+        try {
+            const enc = await encryptFile(file);
+            const payload: AttachmentPayload = {
+                v: 1,
+                att: kind,
+                key: enc.key,
+                iv: enc.iv,
+                mime: file.type || 'application/octet-stream',
+                size: file.size,
+                ...extra,
+            };
+            const json = JSON.stringify(payload);
+            rememberLocal(clientId, file);
+            setPlain((p) => ({ ...p, [clientId]: json }));
+            setMessages((prev) => [
+                ...prev,
+                {
+                    id: Number.MAX_SAFE_INTEGER,
+                    conversation_id: open.id,
+                    user_id: me.id,
+                    user_name: me.name,
+                    kind,
+                    body: '',
+                    cipher: null,
+                    client_id: clientId,
+                    reply_to_id: replyId,
+                    reply_to: null,
+                    edited: false,
+                    deleted: false,
+                    expires_at: ttl
+                        ? new Date(Date.now() + ttl * 1000).toISOString()
+                        : null,
+                    reactions: [],
+                    at: new Date().toISOString(),
+                    state: 'sending',
+                },
+            ]);
+            nearBottom.current = true;
+            scrollToBottom(true);
+
+            const cipher = await encryptFor(open.id, json, {
+                myUserId: me.id,
+                notifications: false,
+            });
+            const m = (await uploadAttachment(open.id, {
+                kind,
+                blob: enc.blob,
+                cipher,
+                clientId,
+                replyToId: replyId,
+            })) as unknown as ChatMessage;
+            rememberLocal(`${open.id}:${m.id}`, file);
+            setPlain((p) => ({ ...p, [`id:${m.id}`]: json }));
+            add([m]);
+        } catch (e) {
+            setMessages((prev) => prev.filter((x) => x.client_id !== clientId));
+            toast.error(e instanceof Error ? e.message : 'Not sent.');
+        }
+    };
+
+    const pickFiles = async (files: FileList | null) => {
+        for (const file of Array.from(files ?? []).slice(0, 10)) {
+            const name = safeName(file.name);
+
+            if (isRisky(name)) {
+                toast.error(
+                    `“${name}” can’t be sent: programs and scripts could harm someone’s device.`,
+                );
+                continue;
+            }
+
+            if (file.size > MAX_FILE_BYTES) {
+                toast.error(`“${name}” is too big (25 MB at most).`);
+                continue;
+            }
+
+            if (file.size === 0) {
+                continue;
+            }
+
+            const photo = SAFE_IMAGES.includes(file.type)
+                ? await makeThumb(file)
+                : null;
+            await sendAttachment('file', file, {
+                name,
+                // Photos keep their type only if they really are one (their preview worked).
+                mime: photo
+                    ? file.type
+                    : SAFE_IMAGES.includes(file.type)
+                      ? 'application/octet-stream'
+                      : file.type || 'application/octet-stream',
+                ...photo,
+            });
+        }
+    };
+
+    const startVoice = async () => {
+        try {
+            setRecorder(await startRecording());
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : 'Couldn’t record.');
+        }
+    };
+
+    const finishVoice = async () => {
+        const r = recorder;
+        setRecorder(null);
+
+        if (!r) {
+            return;
+        }
+
+        try {
+            const rec = await r.stop();
+            await sendAttachment('voice', rec.blob, {
+                mime: rec.mime,
+                seconds: rec.seconds,
+                peaks: rec.peaks,
+            });
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : 'Not sent.');
+        }
+    };
+
+    // While recording: the timer and meter move; it stops (and sends) at 5 minutes.
+    useEffect(() => {
+        if (!recorder) {
+            return;
+        }
+
+        const t = window.setInterval(() => {
+            setRecTick((n) => n + 1);
+
+            if (recorder.elapsed() >= MAX_VOICE_SECONDS) {
+                void finishVoice();
+            }
+        }, 150);
+
+        return () => window.clearInterval(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [recorder]);
+
+    // Leaving the chat mid-recording: throw it away.
+    useEffect(() => () => recorder?.cancel(), [recorder]);
+
     const send = () => {
         const body = text.trim();
 
@@ -1044,10 +1223,20 @@ export function Conversation({
                         : (names[original.user_id ?? 0] ?? original.user_name),
                 text: original.deleted
                     ? 'Message deleted'
-                    : (textOf(original) ??
-                      (original.cipher
-                          ? '🔒 Encrypted message'
-                          : original.body)),
+                    : original.kind === 'voice' || original.kind === 'file'
+                      ? (() => {
+                            const p = parsePayload(textOf(original));
+
+                            return p
+                                ? attachmentLabel(p)
+                                : original.kind === 'voice'
+                                  ? '🎤 Voice message'
+                                  : '📎 File';
+                        })()
+                      : (textOf(original) ??
+                        (original.cipher
+                            ? '🔒 Encrypted message'
+                            : original.body)),
             };
         }
 
@@ -1329,7 +1518,12 @@ export function Conversation({
                         );
                     }
 
-                    if (m.kind && m.kind !== 'text') {
+                    if (
+                        m.kind &&
+                        m.kind !== 'text' &&
+                        m.kind !== 'voice' &&
+                        m.kind !== 'file'
+                    ) {
                         return (
                             <div key={m.id} id={`msg-${m.id}`}>
                                 {newDay && (
@@ -1588,6 +1782,34 @@ export function Conversation({
                                                         ? 'Not unlocked on this device yet. It arrives once one of your other devices (or theirs) is online.'
                                                         : 'Decrypting…'}
                                                 </p>
+                                            ) : m.kind === 'voice' ||
+                                              m.kind === 'file' ? (
+                                                (() => {
+                                                    const payload =
+                                                        parsePayload(body);
+
+                                                    return payload ? (
+                                                        <AttachmentView
+                                                            payload={payload}
+                                                            conversationId={
+                                                                open.id
+                                                            }
+                                                            messageId={m.id}
+                                                            localKey={
+                                                                m.state
+                                                                    ? m.client_id
+                                                                    : null
+                                                            }
+                                                            mine={mine}
+                                                        />
+                                                    ) : (
+                                                        <p className="italic opacity-80">
+                                                            {m.kind === 'voice'
+                                                                ? '🎤 Voice message'
+                                                                : '📎 File'}
+                                                        </p>
+                                                    );
+                                                })()
                                             ) : (
                                                 <p className="break-words whitespace-pre-wrap select-text">
                                                     <Linkified
@@ -1677,33 +1899,36 @@ export function Conversation({
                                         >
                                             <CornerUpLeft /> Reply
                                         </DropdownMenuItem>
-                                        {canChange(m) && body !== null && (
-                                            <DropdownMenuItem
-                                                onSelect={() => {
-                                                    setReplyTo(null);
-                                                    setEditing(m);
-                                                    setText(body);
-                                                    input.current?.focus();
-                                                }}
-                                            >
-                                                <Pencil /> Edit
-                                            </DropdownMenuItem>
-                                        )}
-                                        {body && (
-                                            <DropdownMenuItem
-                                                onSelect={() =>
-                                                    void navigator.clipboard
-                                                        ?.writeText(body)
-                                                        .then(() =>
-                                                            toast.success(
-                                                                'Copied.',
-                                                            ),
-                                                        )
-                                                }
-                                            >
-                                                <Copy /> Copy
-                                            </DropdownMenuItem>
-                                        )}
+                                        {canChange(m) &&
+                                            body !== null &&
+                                            (!m.kind || m.kind === 'text') && (
+                                                <DropdownMenuItem
+                                                    onSelect={() => {
+                                                        setReplyTo(null);
+                                                        setEditing(m);
+                                                        setText(body);
+                                                        input.current?.focus();
+                                                    }}
+                                                >
+                                                    <Pencil /> Edit
+                                                </DropdownMenuItem>
+                                            )}
+                                        {body &&
+                                            (!m.kind || m.kind === 'text') && (
+                                                <DropdownMenuItem
+                                                    onSelect={() =>
+                                                        void navigator.clipboard
+                                                            ?.writeText(body)
+                                                            .then(() =>
+                                                                toast.success(
+                                                                    'Copied.',
+                                                                ),
+                                                            )
+                                                    }
+                                                >
+                                                    <Copy /> Copy
+                                                </DropdownMenuItem>
+                                            )}
                                         <DropdownMenuSeparator />
                                         <DropdownMenuItem
                                             onSelect={() =>
@@ -1855,67 +2080,154 @@ export function Conversation({
                 </div>
             )}
 
-            <form
-                onSubmit={(e) => {
-                    e.preventDefault();
-                    send();
-                }}
-                className="flex items-end gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-            >
-                <textarea
-                    ref={input}
-                    value={text}
-                    rows={1}
-                    onChange={(e) => {
-                        setText(e.target.value);
-
-                        if (!editing) {
-                            whisper(e.target.value.trim() !== '');
-                        }
-
-                        e.target.style.height = 'auto';
-                        e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+            {recorder ? (
+                <div className="flex items-center gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-10 shrink-0 rounded-full text-red-600"
+                        aria-label="Delete recording"
+                        onClick={() => {
+                            recorder.cancel();
+                            setRecorder(null);
+                        }}
+                    >
+                        <Trash2 />
+                    </Button>
+                    <div className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl border bg-background px-3 py-2 text-sm">
+                        <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-red-600" />
+                        <span className="tabular-nums">
+                            {Math.floor(recorder.elapsed() / 60)}:
+                            {String(
+                                Math.floor(recorder.elapsed() % 60),
+                            ).padStart(2, '0')}
+                        </span>
+                        <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+                            <span
+                                className="block h-full rounded-full bg-[#F07569] transition-[width] duration-150"
+                                style={{
+                                    width: `${Math.round(Math.max(0.04, recorder.level()) * 100)}%`,
+                                }}
+                            />
+                        </span>
+                        <span className="hidden text-xs text-muted-foreground sm:inline">
+                            Recording…
+                        </span>
+                    </div>
+                    <Button
+                        type="button"
+                        size="icon"
+                        className="size-10 shrink-0 rounded-full bg-[#F07569] text-white hover:bg-[#D45F54]"
+                        aria-label="Send voice note"
+                        onClick={() => void finishVoice()}
+                    >
+                        <SendHorizontal />
+                    </Button>
+                </div>
+            ) : (
+                <form
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        send();
                     }}
-                    onKeyDown={(e) => {
-                        // Computers: Enter sends, Shift+Enter adds a line. Phones and tablets:
-                        // Enter adds a line (the Send button sends).
-                        if (
-                            e.key === 'Enter' &&
-                            !e.shiftKey &&
-                            !e.nativeEvent.isComposing &&
-                            !/Android|iPhone|iPad|iPod|Mobile/i.test(
-                                navigator.userAgent,
-                            )
-                        ) {
-                            e.preventDefault();
-                            send();
-                        }
-
-                        if (e.key === 'Escape') {
-                            setReplyTo(null);
-
-                            if (editing) {
-                                setEditing(null);
-                                setText('');
-                            }
-                        }
-                    }}
-                    placeholder={
-                        secure ? 'Secure message' : notes ? 'Note' : 'Message'
-                    }
-                    maxLength={4000}
-                    className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                <Button
-                    type="submit"
-                    size="icon"
-                    className="size-10 shrink-0 rounded-full bg-[#F07569] text-white hover:bg-[#D45F54]"
-                    disabled={!text.trim()}
-                    aria-label={editing ? 'Save' : 'Send'}
+                    className="flex items-end gap-2 border-t p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
                 >
-                    {editing ? <Check /> : <SendHorizontal />}
-                </Button>
-            </form>
+                    {!editing && (
+                        <>
+                            <input
+                                ref={filePicker}
+                                type="file"
+                                multiple
+                                className="hidden"
+                                onChange={(e) => {
+                                    void pickFiles(e.target.files);
+                                    e.target.value = '';
+                                }}
+                            />
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="size-10 shrink-0 rounded-full"
+                                aria-label="Attach a file or photo"
+                                onClick={() => filePicker.current?.click()}
+                            >
+                                <Paperclip />
+                            </Button>
+                        </>
+                    )}
+                    <textarea
+                        ref={input}
+                        value={text}
+                        rows={1}
+                        onChange={(e) => {
+                            setText(e.target.value);
+
+                            if (!editing) {
+                                whisper(e.target.value.trim() !== '');
+                            }
+
+                            e.target.style.height = 'auto';
+                            e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
+                        }}
+                        onKeyDown={(e) => {
+                            // Computers: Enter sends, Shift+Enter adds a line. Phones and tablets:
+                            // Enter adds a line (the Send button sends).
+                            if (
+                                e.key === 'Enter' &&
+                                !e.shiftKey &&
+                                !e.nativeEvent.isComposing &&
+                                !/Android|iPhone|iPad|iPod|Mobile/i.test(
+                                    navigator.userAgent,
+                                )
+                            ) {
+                                e.preventDefault();
+                                send();
+                            }
+
+                            if (e.key === 'Escape') {
+                                setReplyTo(null);
+
+                                if (editing) {
+                                    setEditing(null);
+                                    setText('');
+                                }
+                            }
+                        }}
+                        placeholder={
+                            secure
+                                ? 'Secure message'
+                                : notes
+                                  ? 'Note'
+                                  : 'Message'
+                        }
+                        maxLength={4000}
+                        className="max-h-40 min-h-10 flex-1 resize-none rounded-2xl border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    {!text.trim() && !editing ? (
+                        <Button
+                            type="button"
+                            size="icon"
+                            className="size-10 shrink-0 rounded-full bg-[#F07569] text-white hover:bg-[#D45F54]"
+                            aria-label="Record a voice note"
+                            onClick={() => void startVoice()}
+                        >
+                            <Mic />
+                        </Button>
+                    ) : (
+                        <Button
+                            type="submit"
+                            size="icon"
+                            className="size-10 shrink-0 rounded-full bg-[#F07569] text-white hover:bg-[#D45F54]"
+                            disabled={!text.trim()}
+                            aria-label={editing ? 'Save' : 'Send'}
+                        >
+                            {editing ? <Check /> : <SendHorizontal />}
+                        </Button>
+                    )}
+                </form>
+            )}
 
             <Dialog open={membersOpen} onOpenChange={setMembersOpen}>
                 <DialogContent className="max-w-sm">

@@ -11,6 +11,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -19,6 +20,12 @@ use Inertia\Response;
 /** Team chat, direct messages and secure chats. */
 class ChatController extends Controller
 {
+    /** Voice notes and files: at most this much per person (encrypted size). */
+    private const FILES_PER_PERSON = 1024 * 1024 * 1024;
+
+    /** Always keep this much of the server's disk free. */
+    private const DISK_RESERVE = 2 * 1024 * 1024 * 1024;
+
     private const PAGE = 50;
 
     public function __construct(private Chat $chat) {}
@@ -97,6 +104,71 @@ class ChatController extends Controller
         );
 
         return response()->json(['message' => $message->present()], 201);
+    }
+
+    /**
+     * Send a voice note or a file. The device encrypted it (the key travels inside the
+     * end-to-end encrypted message), so the server only keeps scrambled bytes.
+     */
+    public function attachment(Request $request, Conversation $conversation): JsonResponse
+    {
+        $me = $request->user();
+        abort_unless($this->chat->isMember($me, $conversation), 403);
+        $data = $request->validate([
+            'kind' => ['required', 'in:voice,file'],
+            'blob' => ['required', 'file', 'max:'.(25 * 1024)],
+            'cipher' => ['required', 'string', 'max:65000'],
+            'client_id' => ['nullable', 'uuid'],
+            'reply_to_id' => ['nullable', 'integer'],
+        ]);
+
+        if (! empty($data['client_id']) && ($existing = Message::where('user_id', $me->id)->where('client_id', $data['client_id'])->first())) {
+            return response()->json(['message' => $existing->present()], 201);
+        }
+
+        $cipher = json_decode($data['cipher'], true);
+        abort_unless(is_array($cipher) && isset($cipher['ct'], $cipher['iv'], $cipher['keys']), 422, 'The details must be encrypted on the device.');
+
+        // Protect the server's disk: a per-person total, and always room left over.
+        $bytes = (int) $data['blob']->getSize();
+        $used = (int) Message::where('user_id', $me->id)->whereIn('kind', Message::ATTACHMENT_KINDS)->whereNull('deleted_at')
+            ->get(['meta'])->sum(fn (Message $m) => (int) ($m->meta['bytes'] ?? 0));
+        abort_if($used + $bytes > self::FILES_PER_PERSON, 422, 'You’ve reached your file storage limit. Delete some files or voice notes first.');
+        $free = @disk_free_space(Storage::disk('local')->path(''));
+        abort_if($free !== false && $free - $bytes < self::DISK_RESERVE, 507, 'The server is low on space. Try again later.');
+
+        $id = (string) Str::uuid();
+        Storage::disk('local')->putFileAs('chat-files', $data['blob'], $id);
+
+        try {
+            $message = $this->chat->send($me, $conversation, null, $data['client_id'] ?? null, $data['reply_to_id'] ?? null, $cipher,
+                $data['kind'], ['file' => $id, 'bytes' => $data['blob']->getSize()]);
+        } catch (\Throwable $e) {
+            Storage::disk('local')->delete("chat-files/{$id}");
+
+            throw $e;
+        }
+
+        return response()->json(['message' => $message->present()], 201);
+    }
+
+    /** The encrypted file of a voice note or file, for the chat's members (they decrypt it). */
+    public function attachmentFile(Request $request, Conversation $conversation, Message $message): \Symfony\Component\HttpFoundation\Response
+    {
+        $me = $request->user();
+        abort_unless($this->chat->isMember($me, $conversation) && $message->conversation_id === $conversation->id, 403);
+        abort_unless(Message::whereKey($message->id)->visibleTo($me)->exists() && $message->deleted_at === null, 404);
+        $path = $message->attachmentPath();
+        abort_unless($path && Storage::disk('local')->exists($path), 404);
+
+        // Only scrambled bytes, and never shown as a page: download only, nothing runs.
+        return response()->file(Storage::disk('local')->path($path), [
+            'Content-Type' => 'application/octet-stream',
+            'Content-Disposition' => 'attachment; filename="encrypted.bin"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
     }
 
     /** Edit your own message (within 15 minutes). */
@@ -288,7 +360,7 @@ class ChatController extends Controller
             ->join('conversation_user', 'conversation_user.conversation_id', '=', 'messages.conversation_id')
             ->where('conversation_user.user_id', $me->id)
             ->where(fn ($q) => $q->whereNull('messages.user_id')->orWhere('messages.user_id', '!=', $me->id))
-            ->whereIn('messages.kind', ['text', 'missed_call'])
+            ->whereIn('messages.kind', ['text', 'missed_call', ...Message::ATTACHMENT_KINDS])
             ->whereNull('messages.deleted_at')
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
@@ -364,13 +436,15 @@ class ChatController extends Controller
             'last' => $last ? [
                 'body' => match (true) {
                     $last->deleted_at !== null => 'Message deleted',
+                    $last->kind === 'voice' => '🎤 Voice message',
+                    $last->kind === 'file' => '📎 File',
                     $last->cipher !== null => '🔒 Message',
                     default => Str::limit((string) $last->body, 80),
                 },
                 'user_name' => $last->user?->name ?? 'Former member',
                 'user_id' => $last->user_id,
                 // End-to-end: the device reads the preview itself.
-                'cipher' => $last->deleted_at ? null : $last->cipher,
+                'cipher' => $last->deleted_at || in_array($last->kind, Message::ATTACHMENT_KINDS, true) ? null : $last->cipher,
                 'mine' => $last->user_id === $me->id && $last->kind === 'text',
                 'at' => $last->created_at?->toIso8601String(),
             ] : null,

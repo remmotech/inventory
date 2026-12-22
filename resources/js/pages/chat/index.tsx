@@ -323,8 +323,19 @@ export default function ChatPage({
                             ? {
                                   ...c,
                                   last: {
-                                      body: m.cipher ? '🔒 Message' : m.body,
-                                      cipher: m.cipher,
+                                      body:
+                                          m.kind === 'voice'
+                                              ? '🎤 Voice message'
+                                              : m.kind === 'file'
+                                                ? '📎 File'
+                                                : m.cipher
+                                                  ? '🔒 Message'
+                                                  : m.body,
+                                      cipher:
+                                          m.kind === 'voice' ||
+                                          m.kind === 'file'
+                                              ? null
+                                              : m.cipher,
                                       user_id: m.user_id,
                                       user_name: m.user_name,
                                       mine: m.user_id === me.id,

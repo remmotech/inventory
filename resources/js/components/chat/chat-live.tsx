@@ -81,7 +81,9 @@ export function ChatLive() {
                     e.message.user_id === userId ||
                     (e.message.kind &&
                         e.message.kind !== 'text' &&
-                        e.message.kind !== 'missed_call')
+                        e.message.kind !== 'missed_call' &&
+                        e.message.kind !== 'voice' &&
+                        e.message.kind !== 'file')
                 ) {
                     return;
                 }
@@ -115,7 +117,18 @@ export function ChatLive() {
                                 },
                             });
 
-                        if (!e.message.cipher) {
+                        if (
+                            e.message.kind === 'voice' ||
+                            e.message.kind === 'file'
+                        ) {
+                            show(
+                                e.type === 'secure'
+                                    ? '🔒 Secure message'
+                                    : e.message.kind === 'voice'
+                                      ? '🎤 Voice message'
+                                      : '📎 File',
+                            );
+                        } else if (!e.message.cipher) {
                             show(e.message.body);
                         } else if (e.type === 'secure') {
                             // Secure chats: never the text.

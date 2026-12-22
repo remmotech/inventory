@@ -112,6 +112,8 @@ class Chat
         ?string $clientId = null,
         ?int $replyToId = null,
         ?array $cipher = null,
+        string $kind = 'text',
+        ?array $meta = null,
     ): Message {
         if ($clientId && ($existing = Message::where('user_id', $from->id)->where('client_id', $clientId)->first())) {
             return $existing;
@@ -123,9 +125,11 @@ class Chat
             $replyToId = null; // gone (disappeared) or from another chat
         }
 
-        $message = DB::transaction(function () use ($from, $conversation, $body, $cipher, $clientId, $replyToId) {
+        $message = DB::transaction(function () use ($from, $conversation, $body, $cipher, $clientId, $replyToId, $kind, $meta) {
             $message = $conversation->messages()->create([
                 'user_id' => $from->id,
+                'kind' => $kind,
+                'meta' => $meta,
                 'body' => $body,
                 'cipher' => $cipher,
                 'client_id' => $clientId,
@@ -153,7 +157,7 @@ class Chat
     /** @param  array<string, mixed>|null  $cipher */
     public function edit(User $user, Message $message, ?string $body, ?array $cipher = null): Message
     {
-        if (! $message->canChange($user)) {
+        if (! $message->canChange($user) || $message->kind !== 'text') {
             throw ValidationException::withMessages(['message' => 'Only your own messages, within '.Message::CHANGE_MINUTES.' minutes of sending, can be edited.']);
         }
 
@@ -171,7 +175,8 @@ class Chat
         }
 
         DB::transaction(function () use ($message) {
-            $message->forceFill(['body' => '', 'cipher' => null, 'deleted_at' => now()])->save();
+            $message->forgetAttachment();
+            $message->forceFill(['body' => '', 'cipher' => null, 'meta' => null, 'deleted_at' => now()])->save();
             $message->reactions()->delete();
         });
 
@@ -242,6 +247,10 @@ class Chat
     /** Remove messages whose time is up (runs every minute). */
     public function expire(): int
     {
+        // Voice notes and files take their encrypted file with them.
+        Message::whereNotNull('expires_at')->where('expires_at', '<=', now())->whereIn('kind', Message::ATTACHMENT_KINDS)
+            ->each(fn (Message $m) => $m->forgetAttachment());
+
         return Message::whereNotNull('expires_at')->where('expires_at', '<=', now())->delete();
     }
 
@@ -275,7 +284,7 @@ class Chat
             ->join('conversation_user', 'conversation_user.conversation_id', '=', 'messages.conversation_id')
             ->where('conversation_user.user_id', $user->id)
             ->where(fn ($q) => $q->whereNull('messages.user_id')->orWhere('messages.user_id', '!=', $user->id))
-            ->whereIn('messages.kind', ['text', 'missed_call'])
+            ->whereIn('messages.kind', ['text', 'missed_call', ...Message::ATTACHMENT_KINDS])
             ->whereNull('messages.deleted_at')
             ->where(fn ($q) => $q->whereNull('messages.expires_at')->orWhere('messages.expires_at', '>', now()))
             ->whereRaw('messages.id > COALESCE(conversation_user.last_read_message_id, 0)')
@@ -501,6 +510,19 @@ class Chat
             $conversation->isTeam() => "{$sender} · Team chat",
             default => $sender,
         };
+
+        // Voice notes and files: say what it is (the details are encrypted).
+        if (in_array($message->kind, Message::ATTACHMENT_KINDS, true)) {
+            $what = $message->kind === 'voice' ? '🎤 Voice message' : '📎 File';
+
+            try {
+                $this->pusher->send($people, $title, $conversation->isSecure() ? 'Open the app to read it.' : $what, "/chat/{$conversation->id}");
+            } catch (Throwable $e) {
+                report($e);
+            }
+
+            return;
+        }
 
         // Old-style (readable) messages: as before.
         if (! $message->cipher) {

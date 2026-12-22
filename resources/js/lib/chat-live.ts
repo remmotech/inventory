@@ -9,7 +9,14 @@ export type ChatMessage = {
     conversation_id: number;
     user_id: number | null;
     user_name: string;
-    kind: 'text' | 'timer' | 'history' | 'call' | 'missed_call';
+    kind:
+        | 'text'
+        | 'timer'
+        | 'history'
+        | 'call'
+        | 'missed_call'
+        | 'voice'
+        | 'file';
     /** Call notes: which call, voice/video, how it went, how long (seconds). */
     meta?: {
         call_id?: number;
