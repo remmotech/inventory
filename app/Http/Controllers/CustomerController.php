@@ -56,7 +56,54 @@ class CustomerController extends Controller
             'sales' => $customer->sales()->with('charge')->latest('sold_at')->latest('id')->limit(50)->get(),
             'charges' => $customer->charges()->latest('charged_at')->latest('id')->limit(100)->get(),
             'autotaskReady' => $autotask->chargesConfigured(),
+            'summary' => [
+                'spent' => round((float) $customer->rentals()->sum('price') + (float) $customer->sales()->sum('total_customer'), 2),
+                'owed' => round((float) $customer->rentals()->whereNull('paid_at')->where('price', '>', 0)->sum('price'), 2),
+                'rentals' => $customer->rentals()->count(),
+                'sales' => $customer->sales()->count(),
+                'since' => collect([$customer->rentals()->min('rented_at'), $customer->sales()->min('sold_at')])->filter()->min(),
+                'last' => collect([$customer->rentals()->max('rented_at'), $customer->sales()->max('sold_at'), $customer->charges()->max('charged_at')])->filter()->max(),
+            ],
+            'reservations' => \App\Models\Reservation::open()->where('customer_id', $customer->id)->with('item:id,name')->orderBy('starts_on')->get(),
+            'canEmail' => $customer->email && \App\Http\Controllers\Settings\NotificationController::emailReady(),
         ]);
+    }
+
+    /** A printable statement: what's out, what's owed, and a month's activity (last month by default). */
+    public function statement(Request $request, Customer $customer): Response
+    {
+        return Inertia::render('customers/statement', $this->statementFor($request, $customer)->data());
+    }
+
+    /** Email the statement to the customer now. */
+    public function emailStatement(Request $request, Customer $customer): RedirectResponse
+    {
+        if (! $customer->email || ! filter_var($customer->email, FILTER_VALIDATE_EMAIL)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['email' => 'This customer has no email address.']);
+        }
+
+        if (! \App\Http\Controllers\Settings\NotificationController::emailReady()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['email' => 'Email isn’t set up on the server.']);
+        }
+
+        \Illuminate\Support\Facades\Notification::route('mail', [$customer->email => $customer->name])
+            ->notifyNow(new \App\Notifications\CustomerStatementMail($this->statementFor($request, $customer)));
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Statement emailed to {$customer->email}."]);
+
+        return back();
+    }
+
+    private function statementFor(Request $request, Customer $customer): \App\Services\CustomerStatement
+    {
+        $data = $request->validate(['month' => ['nullable', 'date_format:Y-m']]);
+
+        if (empty($data['month'])) {
+            return \App\Services\CustomerStatement::lastMonth($customer);
+        }
+
+        $m = \Carbon\CarbonImmutable::parse($data['month'].'-01');
+
+        return new \App\Services\CustomerStatement($customer, $m->startOfMonth(), $m->endOfMonth()->startOfDay());
     }
 
     public function create(): Response

@@ -103,7 +103,7 @@ class StockToolsTest extends TestCase
         $this->artisan('inventory:check-alerts')->doesntExpectOutputToContain('Server');
 
         // A new date: alerted again when it's near.
-        $item->update(['warranty_until' => '2026-06-25']);
+        $item->fresh()->update(['warranty_until' => '2026-06-25']);
         $this->assertNull($item->fresh()->warranty_alerted_at);
     }
 }

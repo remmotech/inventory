@@ -40,6 +40,11 @@ const ADMIN_EMAILS: [string, string, string][] = [
         'Rental reminder emails to customers',
         'Customers with an email address get a reminder the day before their rental is due, when it’s overdue, and once a week after while it’s still out.',
     ],
+    [
+        'customer_statements',
+        'Monthly statements to customers',
+        'On the 1st, customers with an email address and something to report get what they owe, what’s still out, and last month’s rentals, sales and charges.',
+    ],
 ];
 
 type Channel = 'email' | 'push';

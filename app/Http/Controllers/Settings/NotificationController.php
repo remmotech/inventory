@@ -25,6 +25,7 @@ class NotificationController extends Controller
      */
     public const ADMIN_EMAILS = [
         self::CUSTOMER_REMINDERS => false,
+        'customer_statements' => false,
         'emails_daily_alerts' => true,
         'emails_weekly_summary' => true,
     ];
@@ -124,6 +125,7 @@ class NotificationController extends Controller
         Setting::put($data['key'], $data['on']);
         $what = [
             self::CUSTOMER_REMINDERS => 'Rental reminder emails to customers',
+            'customer_statements' => 'Monthly statements to customers',
             'emails_daily_alerts' => 'Daily alert emails',
             'emails_weekly_summary' => 'Weekly summary emails',
         ][$data['key']];

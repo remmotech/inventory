@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     CalendarClock,
+    FileText,
     Mail,
     MapPin,
     Pencil,
@@ -34,6 +35,22 @@ type Props = {
     sales: Sale[];
     charges: Charge[];
     autotaskReady: boolean;
+    summary: {
+        spent: number;
+        owed: number;
+        rentals: number;
+        sales: number;
+        since: string | null;
+        last: string | null;
+    };
+    reservations: {
+        id: number;
+        item?: { name: string } | null;
+        quantity: number;
+        starts_on: string;
+        ends_on: string;
+    }[];
+    canEmail: boolean;
 };
 
 export default function CustomerShow({
@@ -42,6 +59,9 @@ export default function CustomerShow({
     sales,
     charges,
     autotaskReady,
+    summary,
+    reservations,
+    canEmail,
 }: Props) {
     const open = rentals.filter((r) => !r.returned_at);
     const past = rentals.filter((r) => r.returned_at);
@@ -80,12 +100,19 @@ export default function CustomerShow({
                         c.is_active ? undefined : 'Inactive in Autotask'
                     }
                     actions={
-                        <Button variant="outline" asChild>
-                            <Link href={`/customers/${c.id}/edit`}>
-                                <Pencil />{' '}
-                                {c.source === 'autotask' ? 'Notes' : 'Edit'}
-                            </Link>
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" asChild>
+                                <Link href={`/customers/${c.id}/statement`}>
+                                    <FileText /> Statement
+                                </Link>
+                            </Button>
+                            <Button variant="outline" asChild>
+                                <Link href={`/customers/${c.id}/edit`}>
+                                    <Pencil />{' '}
+                                    {c.source === 'autotask' ? 'Notes' : 'Edit'}
+                                </Link>
+                            </Button>
+                        </div>
                     }
                 />
 
@@ -106,6 +133,70 @@ export default function CustomerShow({
                         </Link>
                     </Button>
                 </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(
+                        [
+                            ['Spent with us', money(summary.spent)],
+                            ['Owes now', money(summary.owed)],
+                            ['Rentals', String(summary.rentals)],
+                            ['Purchases', String(summary.sales)],
+                        ] as const
+                    ).map(([label, value]) => (
+                        <div
+                            key={label}
+                            className="rounded-xl border bg-card p-3 shadow-xs"
+                        >
+                            <p className="text-xs text-muted-foreground">
+                                {label}
+                            </p>
+                            <p
+                                className={
+                                    label === 'Owes now' && summary.owed > 0
+                                        ? 'text-lg font-semibold text-amber-700 tabular-nums dark:text-amber-400'
+                                        : 'text-lg font-semibold tabular-nums'
+                                }
+                            >
+                                {value}
+                            </p>
+                        </div>
+                    ))}
+                </div>
+                {(summary.since || summary.last) && (
+                    <p className="-mt-3 text-xs text-muted-foreground">
+                        {summary.since &&
+                            `Customer since ${formatDate(summary.since)}`}
+                        {summary.since && summary.last && ' · '}
+                        {summary.last &&
+                            `last activity ${formatDate(summary.last)}`}
+                        {canEmail && ' · statements can be emailed'}
+                    </p>
+                )}
+
+                {reservations.length > 0 && (
+                    <Panel title={`Reserved (${reservations.length})`}>
+                        <ul className="divide-y">
+                            {reservations.map((r) => (
+                                <li key={r.id}>
+                                    <Link
+                                        href={`/reservations/${r.id}/edit`}
+                                        className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm hover:bg-muted/50"
+                                    >
+                                        <span>
+                                            {r.item?.name ?? 'Item'}
+                                            {r.quantity > 1 &&
+                                                ` ×${r.quantity}`}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {formatDate(r.starts_on)} –{' '}
+                                            {formatDate(r.ends_on)}
+                                        </span>
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    </Panel>
+                )}
 
                 <Panel>
                     <div className="space-y-2 p-4 text-sm">

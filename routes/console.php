@@ -35,3 +35,6 @@ Schedule::command('rentals:remind-customers')->dailyAt('09:00')->withoutOverlapp
 
 // Monday morning summary email to everyone who chose it.
 Schedule::command('reports:weekly-summary')->weeklyOn(1, '07:45')->withoutOverlapping();
+
+// Monthly statements to customers, on the 1st (only when an admin switches them on).
+Schedule::command('customers:statements')->monthlyOn(1, '09:30')->withoutOverlapping();

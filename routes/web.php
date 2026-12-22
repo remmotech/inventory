@@ -117,6 +117,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('rentals/{rental}/paid', [RentalController::class, 'paid'])->name('rentals.paid');
 
     Route::resource('customers', CustomerController::class);
+    Route::get('customers/{customer}/statement', [CustomerController::class, 'statement'])->name('customers.statement');
+    Route::post('customers/{customer}/statement', [CustomerController::class, 'emailStatement'])->middleware('throttle:10,1,customers.statement')->name('customers.statement.email');
     Route::get('customers/{customer}/charges/create', [ChargeController::class, 'create'])->name('charges.create');
     Route::post('customers/{customer}/charges', [ChargeController::class, 'store'])->name('charges.store');
     Route::post('charges/{charge}/retry', [ChargeController::class, 'retry'])->name('charges.retry');
