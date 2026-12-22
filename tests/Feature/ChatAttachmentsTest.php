@@ -112,4 +112,13 @@ class ChatAttachmentsTest extends TestCase
             'kind' => 'file', 'blob' => UploadedFile::fake()->create('x.bin', 1), 'cipher' => json_encode(ChatTest::enc('x')),
         ], ['Accept' => 'application/json'])->assertForbidden();
     }
+
+    public function test_voice_notes_and_files_can_get_reactions()
+    {
+        $c = $this->dm();
+        $id = $this->upload($this->shiya, $c, 'file')->json('message.id');
+
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/messages/{$id}/react", ['emoji' => '👍'])
+            ->assertOk()->assertJsonPath('message.reactions.0.emoji', '👍');
+    }
 }

@@ -197,7 +197,8 @@ class Chat
     /** One reaction per person per message; the same emoji again (or null) takes it off. */
     public function react(User $user, Message $message, ?string $emoji): Message
     {
-        if ($message->deleted_at || $message->kind !== 'text') {
+        // Text, voice notes, photos, videos and files (not call or system notes).
+        if ($message->deleted_at || ! in_array($message->kind, ['text', ...Message::ATTACHMENT_KINDS], true)) {
             throw ValidationException::withMessages(['emoji' => 'This message can’t get reactions.']);
         }
 
