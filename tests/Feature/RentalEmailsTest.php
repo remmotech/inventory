@@ -42,7 +42,7 @@ class RentalEmailsTest extends TestCase
         $admin = User::factory()->create();
         $admin->forceFill(['is_admin' => true])->save();
         $this->actingAs($admin)->get('/settings/notifications')->assertInertia(fn ($p) => $p
-            ->where('adminEmails', ['customer_rental_reminders' => false, 'emails_daily_alerts' => true, 'emails_weekly_summary' => true]));
+            ->where('adminEmails', ['customer_rental_reminders' => false, 'customer_statements' => false, 'emails_daily_alerts' => true, 'emails_weekly_summary' => true]));
         $this->actingAs($admin)->put($url, ['key' => 'customer_rental_reminders', 'on' => true])->assertRedirect();
         $this->assertTrue(Setting::get('customer_rental_reminders'));
         $this->actingAs($admin)->put($url, ['key' => 'app_key', 'on' => true])->assertSessionHasErrors('key');
