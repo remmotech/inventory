@@ -48,6 +48,7 @@ class Rental extends Model
             'price' => 'decimal:2',
             'deposit' => 'decimal:2',
             'last_alerted_at' => 'datetime',
+            'customer_noticed_at' => 'datetime',
         ];
     }
 
