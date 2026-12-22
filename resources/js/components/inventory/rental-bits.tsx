@@ -1,10 +1,10 @@
-import { router } from '@inertiajs/react';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import type { Rental, RentalStatus } from '@/types';
 import { Pill } from './badges';
 import { formatDate } from './battery';
+import { ReturnDialog } from './rental-condition';
 
 const statusLabel: Record<RentalStatus, string> = {
     out: 'Out',
@@ -56,37 +56,31 @@ export function MarkReturnedButton({
     size = 'sm',
     className,
 }: {
-    rental: Pick<Rental, 'id' | 'status'>;
+    rental: Pick<Rental, 'id' | 'status'> & { item?: { name: string } | null };
     size?: 'sm' | 'default';
     className?: string;
 }) {
-    const [busy, setBusy] = useState(false);
+    const [open, setOpen] = useState(false);
 
     if (rental.status === 'returned') {
         return null;
     }
 
     return (
-        <Button
-            type="button"
-            size={size}
-            className={className}
-            variant={rental.status === 'overdue' ? 'destructive' : 'default'}
-            disabled={busy}
-            onClick={() =>
-                router.post(
-                    `/rentals/${rental.id}/return`,
-                    {},
-                    {
-                        preserveScroll: true,
-                        onStart: () => setBusy(true),
-                        onFinish: () => setBusy(false),
-                    },
-                )
-            }
-        >
-            {busy ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
-            Mark returned
-        </Button>
+        <>
+            <Button
+                type="button"
+                size={size}
+                className={className}
+                variant={
+                    rental.status === 'overdue' ? 'destructive' : 'default'
+                }
+                onClick={() => setOpen(true)}
+            >
+                <CheckCircle2 />
+                Mark returned
+            </Button>
+            <ReturnDialog rental={rental} open={open} onOpenChange={setOpen} />
+        </>
     );
 }

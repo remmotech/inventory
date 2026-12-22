@@ -8,6 +8,7 @@ import { formatDate, todayISO } from '@/components/inventory/battery';
 import { Field, NativeSelect, Textarea } from '@/components/inventory/fields';
 import { DraftNote } from '@/components/inventory/draft-note';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { RentalCondition } from '@/components/inventory/rental-condition';
 import { ScanItemButton } from '@/components/inventory/scan-item-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -75,6 +76,7 @@ export default function RentalForm({
         price: rental?.price ?? '',
         deposit: rental?.deposit ?? '',
         notes: rental?.notes ?? '',
+        out_condition: rental?.out_condition ?? '',
     });
 
     // Opened from the Drafts list: fill the form again.
@@ -123,7 +125,8 @@ export default function RentalForm({
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
         if (editing) {
-            form.transform((d) => ({
+            // The condition is saved from its own panel on this page.
+            form.transform(({ out_condition: _skip, ...d }) => ({
                 ...d,
                 customer_id: customer.id,
                 customer_name: customer.name,
@@ -485,11 +488,43 @@ export default function RentalForm({
                                     id="notes"
                                     value={form.data.notes}
                                     onChange={set('notes')}
-                                    placeholder="Condition when it left, accessories included…"
+                                    placeholder="Accessories included, anything to remember…"
                                 />
                             </Field>
+                            {!editing && (
+                                <Field
+                                    label="Condition going out"
+                                    htmlFor="out_condition"
+                                    error={
+                                        (
+                                            form.errors as Record<
+                                                string,
+                                                string | undefined
+                                            >
+                                        ).out_condition
+                                    }
+                                    hint="Photos can be added on the rental's page after."
+                                    className="col-span-2"
+                                >
+                                    <Textarea
+                                        id="out_condition"
+                                        value={form.data.out_condition}
+                                        onChange={set('out_condition')}
+                                        placeholder="Like new / small scratch on the lid…"
+                                        className="min-h-16"
+                                    />
+                                </Field>
+                            )}
                         </div>
                     </Panel>
+
+                    {editing && (
+                        <Panel title="Condition">
+                            <div className="p-4">
+                                <RentalCondition rental={rental} />
+                            </div>
+                        </Panel>
+                    )}
 
                     <div className="fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t bg-background/95 p-3 backdrop-blur md:static md:justify-end md:border-0 md:bg-transparent md:p-0">
                         <Button

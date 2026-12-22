@@ -5,12 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Customer;
 use App\Models\Item;
 use App\Models\Rental;
+use App\Models\RentalPhoto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 use App\Services\CustomerResolver;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -102,7 +104,7 @@ class RentalController extends Controller
 
     public function edit(Rental $rental): Response
     {
-        $rental->load(['item:id,name,sku', 'customer:id,name,source']);
+        $rental->load(['item:id,name,sku', 'customer:id,name,source', 'photos']);
 
         return Inertia::render('rentals/form', $this->formOptions($rental) + [
             'rental' => $rental,
@@ -139,6 +141,7 @@ class RentalController extends Controller
     public function destroy(Rental $rental): RedirectResponse
     {
         $item = $rental->item;
+        $rental->photos->each->delete(); // and their files
         $rental->delete();
         Rental::syncItemStatus($item);
 
@@ -147,17 +150,76 @@ class RentalController extends Controller
         return back();
     }
 
-    /** "We have it back." Ends the rental and its alerts. */
-    public function markReturned(Rental $rental): RedirectResponse
+    /** "We have it back." Ends the rental and its alerts; optionally how it came back. */
+    public function markReturned(Request $request, Rental $rental): RedirectResponse
     {
+        $data = $request->validate([
+            'in_condition' => ['nullable', 'string', 'max:2000'],
+            'photos' => ['nullable', 'array', 'max:'.RentalPhoto::MAX_PER_STAGE],
+            'photos.*' => self::PHOTO_RULES,
+        ]);
+
         if (! $rental->returned_at) {
-            $rental->forceFill(['returned_at' => now()])->save();
+            $rental->forceFill(['returned_at' => now(), 'in_condition' => $data['in_condition'] ?? $rental->in_condition])->save();
             Rental::syncItemStatus($rental->item);
+            $this->storePhotos($request, $rental, 'in');
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => "Marked returned: {$rental->item?->name}."]);
 
         return back();
+    }
+
+    public const PHOTO_RULES = ['image', 'mimes:jpeg,png,webp', 'max:10240'];
+
+    /** Condition photos (and note) going out or coming back, added any time. */
+    public function condition(Request $request, Rental $rental): RedirectResponse
+    {
+        $data = $request->validate([
+            'stage' => ['required', Rule::in(RentalPhoto::STAGES)],
+            'note' => ['nullable', 'string', 'max:2000'],
+            'photos' => ['nullable', 'array', 'max:'.RentalPhoto::MAX_PER_STAGE],
+            'photos.*' => self::PHOTO_RULES,
+        ]);
+
+        if ($data['stage'] === 'in' && ! $rental->returned_at) {
+            throw ValidationException::withMessages(['stage' => 'It isn’t back yet.']);
+        }
+
+        if ($request->has('note')) {
+            $rental->forceFill([$data['stage'] === 'out' ? 'out_condition' : 'in_condition' => $data['note']])->save();
+        }
+
+        $added = $this->storePhotos($request, $rental, $data['stage']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $added ? "{$added} photo(s) added." : 'Condition saved.']);
+
+        return back();
+    }
+
+    public function destroyPhoto(Rental $rental, RentalPhoto $photo): RedirectResponse
+    {
+        abort_unless($photo->rental_id === $rental->id, 404);
+        $photo->delete();
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Photo removed.']);
+
+        return back();
+    }
+
+    /** Saves uploaded photos for a stage, up to the limit. Returns how many were saved. */
+    private function storePhotos(Request $request, Rental $rental, string $stage): int
+    {
+        $room = RentalPhoto::MAX_PER_STAGE - $rental->photos()->where('stage', $stage)->count();
+        $files = array_slice(array_values((array) $request->file('photos', [])), 0, max(0, $room));
+
+        if (count((array) $request->file('photos', [])) > $room) {
+            Inertia::flash('toast', ['type' => 'warning', 'message' => 'Only '.RentalPhoto::MAX_PER_STAGE.' photos each for going out and coming back.']);
+        }
+
+        foreach ($files as $file) {
+            $rental->photos()->create(['stage' => $stage, 'path' => $file->store("rentals/{$rental->id}", 'public'), 'user_id' => $request->user()?->id]);
+        }
+
+        return count($files);
     }
 
     /** The customer paid (or, undone, hasn't yet). */
@@ -264,6 +326,7 @@ class RentalController extends Controller
             'price' => ['nullable', 'numeric', 'min:0'],
             'deposit' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string', 'max:5000'],
+            'out_condition' => ['nullable', 'string', 'max:2000'],
         ], [
             'due_at.after_or_equal' => 'The return date can’t be before the rental starts.',
             'customer_name.required_without' => 'Choose a customer or type a name.',

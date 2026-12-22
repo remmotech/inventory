@@ -100,6 +100,8 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('rentals', RentalController::class)->except(['show']);
     Route::post('rentals/{rental}/return', [RentalController::class, 'markReturned'])->name('rentals.return');
     Route::post('rentals/{rental}/reopen', [RentalController::class, 'reopen'])->name('rentals.reopen');
+    Route::post('rentals/{rental}/condition', [RentalController::class, 'condition'])->middleware('throttle:30,1,rentals.condition')->name('rentals.condition');
+    Route::delete('rentals/{rental}/photos/{photo}', [RentalController::class, 'destroyPhoto'])->name('rentals.photos.destroy');
     Route::post('rentals/{rental}/paid', [RentalController::class, 'paid'])->name('rentals.paid');
 
     Route::resource('customers', CustomerController::class);

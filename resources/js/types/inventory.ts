@@ -210,6 +210,9 @@ export type Rental = {
     price: string | null;
     deposit: string | null;
     notes: string | null;
+    out_condition?: string | null;
+    in_condition?: string | null;
+    photos?: { id: number; stage: 'out' | 'in'; url: string }[];
     status: RentalStatus;
     days_left: number | null;
 };

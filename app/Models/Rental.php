@@ -32,7 +32,7 @@ class Rental extends Model
 
     protected $fillable = [
         'item_id', 'quantity', 'customer_id', 'customer_name', 'customer_phone', 'customer_email',
-        'rented_at', 'due_at', 'returned_at', 'price', 'deposit', 'notes',
+        'rented_at', 'due_at', 'returned_at', 'price', 'deposit', 'notes', 'out_condition',
     ];
 
     protected $appends = ['status', 'days_left'];
@@ -68,6 +68,12 @@ class Rental extends Model
     public function charges(): \Illuminate\Database\Eloquent\Relations\HasMany
     {
         return $this->hasMany(Charge::class);
+    }
+
+    /** @return \Illuminate\Database\Eloquent\Relations\HasMany<RentalPhoto, $this> */
+    public function photos(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(RentalPhoto::class)->orderBy('id');
     }
 
     /** @param  Builder<Rental>  $query */
