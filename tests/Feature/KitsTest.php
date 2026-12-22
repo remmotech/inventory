@@ -34,7 +34,7 @@ class KitsTest extends TestCase
         $this->actingAs($u)->getJson('/scan/lookup?code='.urlencode(url("/kits/{$kit->id}")))->assertJsonPath('kit.name', 'Presentation set')->assertJsonPath('kit.items', 2);
         $this->actingAs($u)->getJson("/scan/lookup?local=1&code=KIT-{$kit->id}")->assertJsonPath('kit.url', "/kits/{$kit->id}");
         // And kit labels print from the labels page.
-        $this->actingAs($u)->get("/items/labels?kits={$kit->id}")->assertInertia(fn ($p) => $p->where('selected', [-$kit->id])->where('items.2.url', "/kits/{$kit->id}"));
+        $this->actingAs($u)->get("/items/labels?kits={$kit->id}")->assertInertia(fn ($p) => $p->where('selected', [-$kit->id])->where('items.3.url', "/kits/{$kit->id}")->where('items.3.name', 'Kit: Presentation set'));
 
         // Rent it: one rental per item, price once.
         $rent = ['customer_name' => 'Acme', 'rented_at' => today()->toDateString(), 'due_at' => today()->addDays(2)->toDateString(), 'price' => 90];
