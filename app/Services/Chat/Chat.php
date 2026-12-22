@@ -573,11 +573,12 @@ class Chat
             default => $sender,
         };
 
-        // Voice notes, files, locations, games: say what it is (the details are encrypted).
-        if (in_array($message->kind, [...Message::ATTACHMENT_KINDS, 'location', 'game'], true)) {
+        // Voice notes, files, locations, contacts, games: say what it is (the details are encrypted).
+        if (in_array($message->kind, [...Message::ATTACHMENT_KINDS, 'location', 'contact', 'game'], true)) {
             $what = match ($message->kind) {
                 'voice' => '🎤 Voice message',
                 'location' => '📍 Location',
+                'contact' => '👤 Contact',
                 'game' => ($message->meta['game'] ?? null) === 'likely'
                     ? '🎮 Who’s most likely to…? Come vote!'
                     : '🎮 '.Games::title($message->meta['game'] ?? '').': your move!',

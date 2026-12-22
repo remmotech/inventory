@@ -106,6 +106,31 @@ class ChatGamesTest extends TestCase
         $this->assertSame(1, Message::where('kind', 'location')->count());
     }
 
+    public function test_a_contact_card_can_be_sent_and_deleted_for_everyone()
+    {
+        \App\Models\Customer::create(['name' => 'Acme Plumbing', 'phone' => '555-0100', 'email' => 'office@acme.test', 'address' => '1 Main St']);
+        \App\Models\Customer::create(['name' => 'Old Client', 'is_active' => false]);
+        \App\Models\Customer::create(['name' => 'Beta Builders']);
+
+        // The picker: active customers only, searchable, signed-in only.
+        $this->getJson('/chat/contacts')->assertUnauthorized();
+        $list = $this->actingAs($this->dovid)->getJson('/chat/contacts')->assertOk()->json('contacts');
+        $this->assertSame(['Acme Plumbing', 'Beta Builders'], array_column($list, 'name'));
+        $this->assertSame(['id', 'name', 'email', 'phone', 'address'], array_keys($list[0]));
+        $this->assertSame(['Acme Plumbing'], array_column($this->actingAs($this->dovid)->getJson('/chat/contacts?search=0100')->json('contacts'), 'name'));
+
+        $c = $this->dm();
+        $r = $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/messages", ['cipher' => ChatTest::enc('{"v":1,"contact":{"id":1,"name":"Acme Plumbing"}}'), 'kind' => 'contact'])
+            ->assertCreated()->assertJsonPath('message.kind', 'contact')->assertJsonPath('message.body', '');
+        $this->actingAs($this->dovid)->get('/chat')->assertInertia(fn ($page) => $page
+            ->where('conversations.1.last.body', '👤 Contact')->where('conversations.1.last.cipher', null));
+
+        // Reactions and delete for everyone work on it.
+        $this->actingAs($this->dovid)->postJson("/chat/{$c->id}/messages/".$r->json('message.id').'/react', ['emoji' => '👍'])->assertOk();
+        $this->actingAs($this->shiya)->deleteJson("/chat/{$c->id}/messages/".$r->json('message.id'), ['for' => 'everyone'])->assertOk();
+        $this->assertNotNull(Message::find($r->json('message.id'))->deleted_at);
+    }
+
     private function likely(User $u, Conversation $c, int $id, string $action, ?int $choice = null)
     {
         return $this->actingAs($u)->postJson("/chat/{$c->id}/games/{$id}/likely", array_filter(['action' => $action, 'choice' => $choice], fn ($v) => $v !== null));

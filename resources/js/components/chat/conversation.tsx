@@ -12,6 +12,7 @@ import {
     Loader2,
     Lock,
     MapPin,
+    Contact as Contact2,
     Mic,
     MoreHorizontal,
     MoreVertical,
@@ -63,6 +64,12 @@ import {
     securityCode,
     shareMissingKeys,
 } from '@/lib/e2e';
+import {
+    ContactCard,
+    ContactPicker,
+    contactPayload,
+    parseContact,
+} from '@/components/chat/contact-card';
 import { AttachmentView } from '@/components/chat/attachment-view';
 import {
     currentLocation,
@@ -401,6 +408,7 @@ export function Conversation({
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [codeOpen, setCodeOpen] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
+    const [contactOpen, setContactOpen] = useState(false);
     const [clearOpen, setClearOpen] = useState(false);
     const [recorder, setRecorderState] = useState<Recorder | null>(null);
     // The live one, for throwing it away when leaving the chat mid-recording.
@@ -1018,6 +1026,11 @@ export function Conversation({
             return;
         }
 
+        await sendCard('location', payload);
+    };
+
+    /** A location or contact card: end-to-end encrypted like a message. */
+    const sendCard = async (kind: 'location' | 'contact', payload: unknown) => {
         const json = JSON.stringify(payload);
         const clientId = crypto.randomUUID();
         const replyId = replyTo?.id ?? null;
@@ -1030,7 +1043,7 @@ export function Conversation({
                 conversation_id: open.id,
                 user_id: me.id,
                 user_name: me.name,
-                kind: 'location',
+                kind,
                 body: '',
                 cipher: null,
                 client_id: clientId,
@@ -1061,7 +1074,7 @@ export function Conversation({
                     cipher,
                     client_id: clientId,
                     reply_to_id: replyId,
-                    kind: 'location',
+                    kind,
                 },
             );
             setPlain((p) => ({ ...p, [`id:${r.message.id}`]: json }));
@@ -1289,7 +1302,9 @@ export function Conversation({
         (!m.kind ||
             m.kind === 'text' ||
             m.kind === 'voice' ||
-            m.kind === 'file') &&
+            m.kind === 'file' ||
+            m.kind === 'location' ||
+            m.kind === 'contact') &&
         !m.deleted &&
         !m.state &&
         Date.now() - new Date(m.at).getTime() < changeMinutes * 60_000;
@@ -1337,22 +1352,25 @@ export function Conversation({
                     ? 'Message deleted'
                     : original.kind === 'location'
                       ? '📍 Location'
-                      : original.kind === 'game'
-                        ? '🎮 Game'
-                        : original.kind === 'voice' || original.kind === 'file'
-                          ? (() => {
-                                const p = parsePayload(textOf(original));
+                      : original.kind === 'contact'
+                        ? `👤 ${parseContact(textOf(original))?.contact.name ?? 'Contact'}`
+                        : original.kind === 'game'
+                          ? '🎮 Game'
+                          : original.kind === 'voice' ||
+                              original.kind === 'file'
+                            ? (() => {
+                                  const p = parsePayload(textOf(original));
 
-                                return p
-                                    ? attachmentLabel(p)
-                                    : original.kind === 'voice'
-                                      ? '🎤 Voice message'
-                                      : '📎 File';
-                            })()
-                          : (textOf(original) ??
-                            (original.cipher
-                                ? '🔒 Encrypted message'
-                                : original.body)),
+                                  return p
+                                      ? attachmentLabel(p)
+                                      : original.kind === 'voice'
+                                        ? '🎤 Voice message'
+                                        : '📎 File';
+                              })()
+                            : (textOf(original) ??
+                              (original.cipher
+                                  ? '🔒 Encrypted message'
+                                  : original.body)),
             };
         }
 
@@ -1517,6 +1535,15 @@ export function Conversation({
                 </DropdownMenu>
             </header>
 
+            <ContactPicker
+                open={contactOpen}
+                onOpenChange={setContactOpen}
+                onPick={(picked) => {
+                    setContactOpen(false);
+                    void sendCard('contact', contactPayload(picked));
+                }}
+            />
+
             <Dialog open={clearOpen} onOpenChange={setClearOpen}>
                 <DialogContent className="max-w-sm">
                     <DialogHeader>
@@ -1640,6 +1667,7 @@ export function Conversation({
                         m.kind !== 'voice' &&
                         m.kind !== 'file' &&
                         m.kind !== 'location' &&
+                        m.kind !== 'contact' &&
                         m.kind !== 'game'
                     ) {
                         return (
@@ -1955,6 +1983,22 @@ export function Conversation({
                                                         }
                                                     }}
                                                 />
+                                            ) : m.kind === 'contact' ? (
+                                                (() => {
+                                                    const card =
+                                                        parseContact(body);
+
+                                                    return card ? (
+                                                        <ContactCard
+                                                            payload={card}
+                                                            mine={mine}
+                                                        />
+                                                    ) : (
+                                                        <p className="italic opacity-80">
+                                                            👤 Contact
+                                                        </p>
+                                                    );
+                                                })()
                                             ) : m.kind === 'location' ? (
                                                 (() => {
                                                     const loc =
@@ -2358,6 +2402,11 @@ export function Conversation({
                                         onSelect={() => void sendLocation()}
                                     >
                                         <MapPin /> Location
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        onSelect={() => setContactOpen(true)}
+                                    >
+                                        <Contact2 /> Contact
                                     </DropdownMenuItem>
                                     {!notes && (
                                         <>

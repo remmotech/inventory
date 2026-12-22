@@ -92,8 +92,8 @@ class ChatController extends Controller
             'cipher' => ['nullable', 'array'],
             'client_id' => ['nullable', 'uuid'],
             'reply_to_id' => ['nullable', 'integer'],
-            // A one-time location is an encrypted message too (the kind says what it is).
-            'kind' => ['nullable', 'in:text,location'],
+            // A one-time location or a contact card is an encrypted message too (the kind says what it is).
+            'kind' => ['nullable', 'in:text,location,contact'],
         ]);
 
         $message = $this->chat->send(
@@ -479,6 +479,7 @@ class ChatController extends Controller
                     $last->kind === 'voice' => '🎤 Voice message',
                     $last->kind === 'file' => '📎 File',
                     $last->kind === 'location' => '📍 Location',
+                    $last->kind === 'contact' => '👤 Contact',
                     $last->kind === 'game' => '🎮 '.\App\Services\Chat\Games::title($last->meta['game'] ?? ''),
                     $last->cipher !== null => '🔒 Message',
                     default => Str::limit((string) $last->body, 80),
@@ -486,7 +487,7 @@ class ChatController extends Controller
                 'user_name' => $last->user?->name ?? 'Former member',
                 'user_id' => $last->user_id,
                 // End-to-end: the device reads the preview itself.
-                'cipher' => $last->deleted_at || in_array($last->kind, [...Message::ATTACHMENT_KINDS, 'location', 'game'], true) ? null : $last->cipher,
+                'cipher' => $last->deleted_at || in_array($last->kind, [...Message::ATTACHMENT_KINDS, 'location', 'contact', 'game'], true) ? null : $last->cipher,
                 'mine' => $last->user_id === $me->id && $last->kind === 'text',
                 'at' => $last->created_at?->toIso8601String(),
             ] : null,
@@ -520,5 +521,24 @@ class ChatController extends Controller
         return DB::table('conversation_user')->where('conversation_id', $c->id)
             ->pluck('last_read_message_id', 'user_id')
             ->map(fn ($v) => (int) $v)->all();
+    }
+
+    /**
+     * Customers to send as a contact card (paperclip → Contact). The card's details travel
+     * end-to-end encrypted inside the message, like a location.
+     */
+    public function contacts(Request $request): JsonResponse
+    {
+        $search = (string) ($request->validate(['search' => ['nullable', 'string', 'max:100']])['search'] ?? '');
+
+        return response()->json([
+            'contacts' => \App\Models\Customer::query()
+                ->where('is_active', true)
+                ->search($search)
+                ->orderBy('name')
+                ->limit(30)
+                ->get(['id', 'name', 'email', 'phone', 'address'])
+                ->map(fn ($c) => $c->only(['id', 'name', 'email', 'phone', 'address'])),
+        ]);
     }
 }
