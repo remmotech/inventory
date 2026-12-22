@@ -1,80 +1,71 @@
 import { Head } from '@inertiajs/react';
-import { ExternalLink, Loader2, RotateCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Clock, ExternalLink } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { PageHeader, PageShell } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
 
-/** The staff time tracker, shown inside the app. */
-export const CLOCK_URL = 'https://clock.remmotech.com/clock';
+/** The staff time tracker. */
+const CLOCK_URL = 'https://clock.remmotech.com/clock';
+
+/**
+ * Remmo Clock signs in with Google, and Google refuses its sign-in inside another page or an
+ * app's web view (that's the 403). So: in the Android app it opens in the in-app browser
+ * (a panel over the app, using the phone's Google account); on a computer, in a new tab.
+ */
+async function openClock(): Promise<'app' | 'tab'> {
+    try {
+        const { Capacitor } = await import('@capacitor/core');
+
+        if (Capacitor.isNativePlatform()) {
+            const { Browser } = await import('@capacitor/browser');
+            await Browser.open({ url: CLOCK_URL, toolbarColor: '#F07569' });
+
+            return 'app';
+        }
+    } catch {
+        // fall through to a new tab
+    }
+
+    window.open(CLOCK_URL, '_blank', 'noopener');
+
+    return 'tab';
+}
 
 export default function ToolsClock() {
-    const frame = useRef<HTMLIFrameElement>(null);
-    const [loading, setLoading] = useState(true);
-    const [slow, setSlow] = useState(false);
-    const [key, setKey] = useState(0);
+    const [native, setNative] = useState(false);
 
-    // Still nothing after a while: offer to open it on its own.
+    // In the app: open it right away.
     useEffect(() => {
-        setLoading(true);
-        setSlow(false);
-        const t = window.setTimeout(() => setSlow(true), 8000);
-
-        return () => window.clearTimeout(t);
-    }, [key]);
+        void import('@capacitor/core').then(({ Capacitor }) => {
+            if (Capacitor.isNativePlatform()) {
+                setNative(true);
+                void openClock();
+            }
+        });
+    }, []);
 
     return (
         <>
             <Head title="Remmo Clock" />
-            <div className="flex h-[calc(100dvh-4rem-var(--call-bar,0px))] min-h-0 flex-col">
-                <div className="flex items-center gap-2 border-b px-3 py-2 text-sm">
-                    <span className="min-w-0 flex-1 truncate font-medium">
-                        Remmo Clock
+            <PageShell className="max-w-xl">
+                <PageHeader
+                    title="Remmo Clock"
+                    description="Staff time tracker: clock in and out."
+                />
+                <div className="flex flex-col items-center gap-4 rounded-xl border bg-card p-8 text-center shadow-sm">
+                    <span className="flex size-16 items-center justify-center rounded-2xl bg-[#F07569] text-white">
+                        <Clock className="size-8" />
                     </span>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setKey((k) => k + 1)}
-                        aria-label="Reload"
-                    >
-                        <RotateCw /> Reload
-                    </Button>
-                    <Button variant="ghost" size="sm" asChild>
-                        <a
-                            href={CLOCK_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            <ExternalLink /> Open separately
-                        </a>
+                    <p className="text-sm text-muted-foreground">
+                        {native
+                            ? 'Opens over the app. Close it with the X to come back here.'
+                            : 'Opens in a new tab, where you can sign in with Google.'}
+                    </p>
+                    <Button size="lg" onClick={() => void openClock()}>
+                        <ExternalLink /> Open Remmo Clock
                     </Button>
                 </div>
-                <div className="relative min-h-0 flex-1">
-                    {loading && (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
-                            <Loader2 className="size-6 animate-spin" />
-                            {slow && (
-                                <p>
-                                    Taking a while. If it doesn’t show, the
-                                    clock site may not allow being shown inside
-                                    another page: use{' '}
-                                    <span className="font-medium">
-                                        Open separately
-                                    </span>{' '}
-                                    above.
-                                </p>
-                            )}
-                        </div>
-                    )}
-                    <iframe
-                        key={key}
-                        ref={frame}
-                        src={CLOCK_URL}
-                        title="Remmo Clock"
-                        onLoad={() => setLoading(false)}
-                        allow="geolocation; camera; clipboard-read; clipboard-write"
-                        className="relative size-full border-0 bg-background"
-                    />
-                </div>
-            </div>
+            </PageShell>
         </>
     );
 }
