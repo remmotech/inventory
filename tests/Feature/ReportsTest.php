@@ -106,6 +106,7 @@ class ReportsTest extends TestCase
         }
 
         $this->actingAs($u)->get('/reports/export/users')->assertNotFound();
+        auth()->logout();
         $this->get('/reports')->assertRedirect('/login');
     }
 }
