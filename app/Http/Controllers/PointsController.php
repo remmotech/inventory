@@ -206,6 +206,43 @@ class PointsController extends Controller
         return back();
     }
 
+    /**
+     * What's new since the app last celebrated: points after this id, rewards handed over
+     * after that id, the balance, and badges (the app works out which are new).
+     */
+    public function celebrate(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'point' => ['nullable', 'integer', 'min:0'],
+            'reward' => ['nullable', 'integer', 'min:0'],
+        ]);
+        $me = $request->user();
+        $points = Point::where('user_id', $me->id)->where('id', '>', (int) ($data['point'] ?? 0))
+            ->where('amount', '>', 0)->orderBy('id')->limit(20)->get(['id', 'amount', 'reason', 'note']);
+
+        return response()->json([
+            'points' => $points->map(fn (Point $p) => [
+                'id' => $p->id,
+                'amount' => $p->amount,
+                'reason' => $p->reason,
+                'label' => Points::LABELS[$p->reason] ?? 'Points',
+                'note' => $p->note,
+            ])->values(),
+            'rewards' => RewardRedemption::where('user_id', $me->id)->where('status', 'given')
+                ->where('id', '>', (int) ($data['reward'] ?? 0))->orderBy('id')->limit(5)->get(['id', 'title']),
+            'balance' => Points::balance($me),
+            'badges' => Points::badges($me),
+            'pulse' => self::pulse($me),
+        ]);
+    }
+
+    /** "latest point id:latest given reward id" — cheap, shared with every page. */
+    public static function pulse(User $user): string
+    {
+        return (int) Point::where('user_id', $user->id)->max('id').':'
+            .(int) RewardRedemption::where('user_id', $user->id)->where('status', 'given')->max('id');
+    }
+
     /** Handed over, or declined (the points come back). */
     public function handle(Request $request, RewardRedemption $redemption): RedirectResponse
     {
@@ -224,6 +261,10 @@ class PointsController extends Controller
                 $reward->increment('stock');
             }
         });
+
+        if ($status === 'given') {
+            Points::ping($redemption->user_id); // their app opens the gift
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => $status === 'given' ? 'Marked as given.' : 'Declined: the points went back.']);
 

@@ -103,6 +103,7 @@ class Points
                 'source_id' => $sourceId,
                 'note' => $note,
             ]);
+            self::ping($user instanceof User ? $user->id : $user);
 
             return true;
         } catch (QueryException $e) {
@@ -112,6 +113,12 @@ class Points
 
             throw $e;
         }
+    }
+
+    /** Tell their app (live) so it can celebrate. Never breaks the thing that gave the points. */
+    public static function ping(int $userId): void
+    {
+        rescue(fn () => event(new \App\Events\PointsChanged($userId)), report: false);
     }
 
     /** Take back what was given for this thing (e.g. a task reopened). */

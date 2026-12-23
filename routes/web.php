@@ -54,6 +54,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::post('calls/{call}/ping', [\App\Http\Controllers\CallController::class, 'ping'])->middleware('throttle:60,1,calls.ping')->name('calls.ping');
 
     Route::get('points', [\App\Http\Controllers\PointsController::class, 'index'])->name('points.index');
+    Route::get('points/celebrate', [\App\Http\Controllers\PointsController::class, 'celebrate'])->middleware('throttle:60,1,points.celebrate')->name('points.celebrate');
 
     Route::post('points/rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'redeem'])->middleware('throttle:10,1,points.redeem')->name('points.redeem');
     Route::post('points/requests/{redemption}/cancel', [\App\Http\Controllers\PointsController::class, 'cancelRequest'])->middleware('throttle:20,1,points.cancel')->name('points.cancel');

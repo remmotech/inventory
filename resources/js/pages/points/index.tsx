@@ -20,6 +20,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { celebrate } from '@/components/points/celebration';
 import { cn } from '@/lib/utils';
 
 type Redemption = {
@@ -580,7 +581,17 @@ export default function PointsPage(p: Props) {
                                     onClick={() =>
                                         send(
                                             `/points/rewards/${spending.id}`,
-                                            () => setSpending(null),
+                                            () => {
+                                                celebrate({
+                                                    kind: 'spent',
+                                                    title: spending.title,
+                                                    cost: spending.cost,
+                                                    left:
+                                                        p.balance -
+                                                        spending.cost,
+                                                });
+                                                setSpending(null);
+                                            },
                                         )
                                     }
                                 >

@@ -13,6 +13,7 @@ import { NativeAppBridge } from '@/components/native-app';
 import { OfflineCopy } from '@/components/offline-copy';
 import { isSettingsUrl } from '@/components/settings-nav';
 import { setDeviceOwner } from '@/lib/e2e';
+import { PointsCelebration } from '@/components/points/celebration';
 import type { AppLayoutProps } from '@/types';
 
 export default function AppSidebarLayout({
@@ -43,6 +44,7 @@ export default function AppSidebarLayout({
                 <NativeAppBridge />
                 <DraftsTray />
                 <ChatLive />
+                <PointsCelebration />
                 <CallLive />
                 <OfflineCopy />
                 <AppLockScreen />
