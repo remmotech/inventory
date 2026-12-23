@@ -6,6 +6,7 @@ import {
     isNativeApp,
     phoneUpdateStatus,
 } from '@/components/native-app';
+import { friendlyUpdateError } from '@/components/native-app';
 import type { PhoneUpdateStatus } from '@/components/native-app';
 
 /** Settings → Android app: what this phone sees, and why an update would or wouldn't show. */
@@ -68,7 +69,7 @@ export function PhoneUpdateStatusPanel() {
         }
 
         if (status.lastError) {
-            return `An update is available. The last try failed: ${status.lastError}`;
+            return `An update is available. The last try failed: ${friendlyUpdateError(status.lastError)}`;
         }
 
         return 'An update is available and will install by itself.';

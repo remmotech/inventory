@@ -407,6 +407,19 @@ export function NativeAppBridge() {
     );
 }
 
+/** Phone errors in plain words (the raw text stays at the end for an admin). */
+export function friendlyUpdateError(message: string): string {
+    if (
+        /allocat|ENOSPC|no space|not enough space|insufficient storage/i.test(
+            message,
+        )
+    ) {
+        return 'Your phone is out of storage space, so the update can’t be saved. Free up some space (Settings → Storage), then tap Try again.';
+    }
+
+    return message;
+}
+
 type UpdateState =
     | { step: 'checking' }
     | { step: 'browser' } // older app: download in the browser
@@ -672,16 +685,16 @@ function UpdateBanner({
         downloading: `Downloading in the background… ${state.step === 'downloading' ? state.percent : 0}%. Keep working.`,
         ready: 'Ready. It installs by itself when you leave the app for a minute, or restart now.',
         restarting: '',
-        error: state.step === 'error' ? state.message : '',
+        error: state.step === 'error' ? friendlyUpdateError(state.message) : '',
     };
 
     return (
         <div className="fixed inset-x-3 bottom-20 z-40 rounded-xl border bg-background p-3 shadow-lg md:inset-x-auto md:right-4 md:bottom-4 md:max-w-sm">
-            <div className="flex items-center gap-3">
+            <div className="flex items-start gap-3">
                 {state.step === 'downloading' ? (
-                    <Loader2 className="size-5 shrink-0 animate-spin text-primary" />
+                    <Loader2 className="mt-0.5 size-5 shrink-0 animate-spin text-primary" />
                 ) : (
-                    <Download className="size-5 shrink-0 text-primary" />
+                    <Download className="mt-0.5 size-5 shrink-0 text-primary" />
                 )}
                 <div className="min-w-0 flex-1 text-sm">
                     <p className="font-medium">
@@ -690,44 +703,11 @@ function UpdateBanner({
                     </p>
                     <p className="text-muted-foreground">{text[state.step]}</p>
                 </div>
-                {state.step === 'browser' && (
-                    <Button size="sm" onClick={browserDownload}>
-                        Download
-                    </Button>
-                )}
-                {state.step === 'allow' && (
-                    <Button
-                        size="sm"
-                        onClick={() =>
-                            void appUpdater().then((u) => u?.api.openSettings())
-                        }
-                    >
-                        Allow
-                    </Button>
-                )}
-                {state.step === 'ready' && (
-                    <Button size="sm" onClick={() => void restartNow()}>
-                        Restart now
-                    </Button>
-                )}
-                {state.step === 'error' && (
-                    <>
-                        <Button size="sm" onClick={() => void tryAgain()}>
-                            Try again
-                        </Button>
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={browserDownload}
-                        >
-                            Download
-                        </Button>
-                    </>
-                )}
                 {state.step !== 'installing' && (
                     <Button
                         size="icon"
                         variant="ghost"
+                        className="-mt-1 -mr-1 shrink-0"
                         aria-label={
                             state.step === 'downloading' ||
                             state.step === 'ready'
@@ -745,6 +725,46 @@ function UpdateBanner({
                     </Button>
                 )}
             </div>
+            {['browser', 'allow', 'ready', 'error'].includes(state.step) && (
+                <div className="mt-2 flex flex-wrap justify-end gap-2 pl-8">
+                    {state.step === 'browser' && (
+                        <Button size="sm" onClick={browserDownload}>
+                            Download
+                        </Button>
+                    )}
+                    {state.step === 'allow' && (
+                        <Button
+                            size="sm"
+                            onClick={() =>
+                                void appUpdater().then((u) =>
+                                    u?.api.openSettings(),
+                                )
+                            }
+                        >
+                            Allow
+                        </Button>
+                    )}
+                    {state.step === 'ready' && (
+                        <Button size="sm" onClick={() => void restartNow()}>
+                            Restart now
+                        </Button>
+                    )}
+                    {state.step === 'error' && (
+                        <>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={browserDownload}
+                            >
+                                Download
+                            </Button>
+                            <Button size="sm" onClick={() => void tryAgain()}>
+                                Try again
+                            </Button>
+                        </>
+                    )}
+                </div>
+            )}
             {state.step === 'downloading' && (
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
