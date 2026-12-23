@@ -56,6 +56,10 @@ class CustomerController extends Controller
             'sales' => $customer->sales()->with('charge')->latest('sold_at')->latest('id')->limit(50)->get(),
             'charges' => $customer->charges()->latest('charged_at')->latest('id')->limit(100)->get(),
             'autotaskReady' => $autotask->chargesConfigured(),
+            'portal' => [
+                'link' => \App\Http\Controllers\CustomerPortalController::linkFor($customer),
+                'seen_at' => $customer->portal_seen_at?->toIso8601String(),
+            ],
             'summary' => [
                 'spent' => round((float) $customer->rentals()->sum('price') + (float) $customer->sales()->sum('total_customer'), 2),
                 'owed' => round((float) $customer->rentals()->whereNull('paid_at')->where('price', '>', 0)->sum('price'), 2),

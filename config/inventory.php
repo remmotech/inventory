@@ -118,4 +118,11 @@ return [
         'local_keep' => (int) env('BACKUP_LOCAL_KEEP', 3),
     ],
 
+    // The customer link page (Customers → a customer → Customer link).
+    'portal' => [
+        'company' => env('PORTAL_COMPANY', 'Remmo Tech'),
+        'phone' => env('PORTAL_PHONE'),
+        'email' => env('PORTAL_EMAIL'),
+    ],
+
 ];

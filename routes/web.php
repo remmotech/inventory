@@ -150,6 +150,8 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::get('rentals/{rental}/signature/{stage}', [RentalController::class, 'signature'])->name('rentals.signature');
 
     Route::resource('customers', CustomerController::class);
+    Route::post('customers/{customer}/portal', [\App\Http\Controllers\CustomerPortalController::class, 'create'])->name('customers.portal.create');
+    Route::delete('customers/{customer}/portal', [\App\Http\Controllers\CustomerPortalController::class, 'destroy'])->name('customers.portal.destroy');
     Route::get('customers/{customer}/statement', [CustomerController::class, 'statement'])->name('customers.statement');
     Route::post('customers/{customer}/statement', [CustomerController::class, 'emailStatement'])->middleware('throttle:10,1,customers.statement')->name('customers.statement.email');
     Route::get('customers/{customer}/charges/create', [ChargeController::class, 'create'])->name('charges.create');
@@ -249,3 +251,6 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
 });
 
 require __DIR__.'/settings.php';
+
+// A customer's own page: a private link (no sign-in), read-only. Staff make it on the customer page.
+Route::get('c/{token}', [\App\Http\Controllers\CustomerPortalController::class, 'show'])->middleware('throttle:30,1')->name('portal.show');

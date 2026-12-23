@@ -25,6 +25,7 @@ import {
     PageShell,
     Panel,
 } from '@/components/inventory/page';
+import { CustomerLink } from '@/components/inventory/customer-link';
 import { RentalRow } from '@/components/inventory/rental-row';
 import { Button } from '@/components/ui/button';
 import type { Charge, Customer, Rental, Sale } from '@/types';
@@ -51,6 +52,7 @@ type Props = {
         ends_on: string;
     }[];
     canEmail: boolean;
+    portal?: { link: string | null; seen_at: string | null };
 };
 
 export default function CustomerShow({
@@ -62,6 +64,7 @@ export default function CustomerShow({
     summary,
     reservations,
     canEmail,
+    portal,
 }: Props) {
     const open = rentals.filter((r) => !r.returned_at);
     const past = rentals.filter((r) => r.returned_at);
@@ -171,6 +174,14 @@ export default function CustomerShow({
                             `last activity ${formatDate(summary.last)}`}
                         {canEmail && ' · statements can be emailed'}
                     </p>
+                )}
+
+                {portal && (
+                    <CustomerLink
+                        customerId={c.id}
+                        link={portal.link}
+                        seenAt={portal.seen_at}
+                    />
                 )}
 
                 {reservations.length > 0 && (

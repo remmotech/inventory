@@ -75,6 +75,9 @@ class Customer extends Model
      *
      * @return array<int, array{id: int, name: string, source: string, phone: ?string, email: ?string}>
      */
+    /** The customer link's secrets never go to pages as data. */
+    protected $hidden = ['portal_token', 'portal_token_hash'];
+
     public static function pickerOptions(): array
     {
         return self::query()
