@@ -57,7 +57,8 @@ class ChatTasksTest extends TestCase
             ->assertJsonPath('message.kind', 'task')->assertJsonPath('message.meta.status', 'open')
             ->assertJsonPath('message.meta.assignee', $this->dovid->id)->assertJsonPath('message.body', '');
         $id = $r->json('message.id');
-        $this->newTask($c, ['task_assignee' => 999])->assertStatus(422); // not in the chat
+        $this->actingAs($this->shiya)->postJson("/chat/{$c->id}/messages", ['cipher' => ChatTest::enc('{"v":1,"task":{"title":"x"}}'), 'kind' => 'task', 'task_assignee' => 999])
+            ->assertStatus(422); // not in the chat
         $this->actingAs($this->dovid)->get('/chat')->assertInertia(fn ($p) => $p->where('conversations.1.last.body', '📋 Task'));
 
         // On it, let go, on it again.
