@@ -31,6 +31,7 @@ class Customer extends Model
             'autotask_id' => 'integer',
             'autotask_default_contract_id' => 'integer',
             'autotask_synced_at' => 'datetime',
+            'portal_seen_at' => 'datetime',
         ];
     }
 

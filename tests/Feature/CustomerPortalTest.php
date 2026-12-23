@@ -36,6 +36,9 @@ class CustomerPortalTest extends TestCase
         $this->get($path)->assertOk()->assertInertia(fn ($p) => $p->component('portal/show')
             ->where('customer.name', 'Acme')->has('out', 1)->where('out.0.item', 'Projector')->where('out.0.late', true)->where('owed', 120));
         $this->assertNotNull($acme->fresh()->portal_seen_at);
+        // After they've opened it, the customer page still works (and says when).
+        $this->actingAs($u)->get("/customers/{$acme->id}")->assertOk()->assertInertia(fn ($p) => $p->whereType('portal.seen_at', 'string'));
+        auth()->logout();
         $this->get('/c/'.str_repeat('a', 40))->assertNotFound();
 
         // A new link: the old one stops working. Off: gone.

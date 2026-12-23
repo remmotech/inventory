@@ -36,6 +36,7 @@ class QuotesTest extends TestCase
         // Edit a line, link the item, accept.
         $line = $quote->lines()->where('kind', 'product')->first();
         $this->actingAs($u)->patch("/quotes/{$quote->id}/lines/{$line->id}", ['item_id' => $monitor->id, 'quantity' => 3])->assertSessionHasNoErrors();
+        $this->actingAs($u)->patch("/quotes/{$quote->id}", ['title' => 'Office monitors', 'valid_until' => null, 'notes' => null])->assertRedirect('/quotes');
         $this->actingAs($u)->patch("/quotes/{$quote->id}", ['status' => 'accepted'])->assertSessionHasNoErrors();
         $this->assertNotNull($quote->fresh()->decided_at);
         $this->actingAs($u)->get("/quotes/{$quote->id}")->assertInertia(fn ($p) => $p->component('quotes/show')

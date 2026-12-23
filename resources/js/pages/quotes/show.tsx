@@ -471,7 +471,7 @@ export default function QuoteShow({
                             >
                                 <Trash2 /> Delete quote
                             </Button>
-                            <Button type="submit">Save</Button>
+                            <Button type="submit">Save quote</Button>
                         </div>
                     </form>
                 </Panel>

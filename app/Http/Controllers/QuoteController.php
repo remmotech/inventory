@@ -112,9 +112,18 @@ class QuoteController extends Controller
         }
 
         $quote->fill($data)->save();
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Saved.']);
 
-        return back();
+        // Just the status (Mark sent / Accepted…): stay on the quote.
+        if (array_keys($data) === ['status']) {
+            Inertia::flash('toast', ['type' => 'success', 'message' => "{$quote->number}: ".ucfirst($data['status']).'.']);
+
+            return back();
+        }
+
+        // Details saved: back to the list, where it shows with its total.
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Quote {$quote->number} saved."]);
+
+        return to_route('quotes.index');
     }
 
     public function destroy(Quote $quote): RedirectResponse
