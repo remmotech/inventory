@@ -355,5 +355,8 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
 }
 
 AutotaskSettings.layout = {
-    breadcrumbs: [{ title: 'Autotask', href: '/settings/autotask' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings' },
+        { title: 'Autotask', href: '/settings/autotask' },
+    ],
 };

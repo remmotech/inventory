@@ -231,7 +231,7 @@ export default function CategoriesIndex({
 
 CategoriesIndex.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Categories', href: '/categories' },
     ],
 };

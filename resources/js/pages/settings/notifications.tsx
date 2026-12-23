@@ -336,5 +336,8 @@ export default function NotificationSettings({
 }
 
 NotificationSettings.layout = {
-    breadcrumbs: [{ title: 'Notifications', href: '/settings/notifications' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings' },
+        { title: 'Notifications', href: '/settings/notifications' },
+    ],
 };

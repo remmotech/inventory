@@ -185,7 +185,7 @@ export default function AdminInstalls({
 
 AdminInstalls.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'App installs', href: '/admin/installs' },
     ],
 };

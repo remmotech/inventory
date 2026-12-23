@@ -1,4 +1,4 @@
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { Download, Smartphone } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import Heading from '@/components/heading';
@@ -28,6 +28,11 @@ export default function AndroidSettings({
     serverUrl: string;
     repo: string;
 }) {
+    // How to build a new version: only admins need that.
+    const isAdmin =
+        usePage<{ auth: { user: { is_admin?: boolean } | null } }>().props.auth
+            .user?.is_admin === true;
+
     return (
         <>
             <Head title="Android app" />
@@ -105,42 +110,47 @@ export default function AndroidSettings({
                     </p>
                 </div>
 
-                <div className="space-y-3 text-sm">
-                    <h3 className="font-medium">Building a new version</h3>
-                    <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
-                        <li>
-                            Change the version in{' '}
-                            <code className="rounded bg-muted px-1">
-                                android/version
-                            </code>{' '}
-                            (e.g. 1.0.1) and push. GitHub ({repo}) builds the
-                            APK; it opens{' '}
-                            <code className="rounded bg-muted px-1">
-                                {serverUrl}
-                            </code>
-                            .
-                        </li>
-                        <li>
-                            When it finishes, publish it here from the server’s
-                            terminal:{' '}
-                            <code className="rounded bg-muted px-1">
-                                php artisan android:publish
-                            </code>
-                        </li>
-                    </ol>
-                    {!serverUrl.startsWith('https://') && (
-                        <p className="text-amber-700 dark:text-amber-400">
-                            This server’s address (APP_URL) isn’t https. The app
-                            needs an https address — set APP_URL in .env to the
-                            address phones use.
-                        </p>
-                    )}
-                </div>
+                {isAdmin && (
+                    <div className="space-y-3 text-sm">
+                        <h3 className="font-medium">Building a new version</h3>
+                        <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
+                            <li>
+                                Change the version in{' '}
+                                <code className="rounded bg-muted px-1">
+                                    android/version
+                                </code>{' '}
+                                (e.g. 1.0.1) and push. GitHub ({repo}) builds
+                                the APK; it opens{' '}
+                                <code className="rounded bg-muted px-1">
+                                    {serverUrl}
+                                </code>
+                                .
+                            </li>
+                            <li>
+                                When it finishes, publish it here from the
+                                server’s terminal:{' '}
+                                <code className="rounded bg-muted px-1">
+                                    php artisan android:publish
+                                </code>
+                            </li>
+                        </ol>
+                        {!serverUrl.startsWith('https://') && (
+                            <p className="text-amber-700 dark:text-amber-400">
+                                This server’s address (APP_URL) isn’t https. The
+                                app needs an https address — set APP_URL in .env
+                                to the address phones use.
+                            </p>
+                        )}
+                    </div>
+                )}
             </div>
         </>
     );
 }
 
 AndroidSettings.layout = {
-    breadcrumbs: [{ title: 'Android app', href: '/settings/android' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings' },
+        { title: 'Android app', href: '/settings/android' },
+    ],
 };

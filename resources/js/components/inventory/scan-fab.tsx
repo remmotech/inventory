@@ -12,6 +12,8 @@ export function ScanFab() {
     if (
         path === '/scan' ||
         path.startsWith('/chat') ||
+        // Settings and admin pages: nothing to scan, and it would cover the last rows.
+        /^\/(settings|admin|locations|categories)(\/|$)/.test(path) ||
         /\/(create|edit)$/.test(path)
     ) {
         return null;

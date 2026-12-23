@@ -24,8 +24,9 @@ export default function Appearance() {
 
 Appearance.layout = {
     breadcrumbs: [
+        { title: 'Settings', href: '/settings' },
         {
-            title: 'Appearance settings',
+            title: 'Appearance',
             href: editAppearance(),
         },
     ],

@@ -163,8 +163,9 @@ export default function Profile(
 
 Profile.layout = {
     breadcrumbs: [
+        { title: 'Settings', href: '/settings' },
         {
-            title: 'Profile settings',
+            title: 'Profile',
             href: edit(),
         },
     ],

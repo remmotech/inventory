@@ -151,8 +151,9 @@ export default function Security(props: Props) {
 
 Security.layout = {
     breadcrumbs: [
+        { title: 'Settings', href: '/settings' },
         {
-            title: 'Security settings',
+            title: 'Security',
             href: edit(),
         },
     ],

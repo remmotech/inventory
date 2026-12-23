@@ -35,10 +35,13 @@ function Bar({
     value,
     max,
     label,
+    warn = false,
 }: {
     value: number;
     max: number;
     label: string;
+    /** Turn red when nearly full (only where full means something: the disk, a limit). */
+    warn?: boolean;
 }) {
     const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
 
@@ -48,7 +51,7 @@ function Bar({
                 <div
                     className={cn(
                         'h-full rounded-full',
-                        pct > 90 ? 'bg-red-500' : 'bg-[#F07569]',
+                        warn && pct > 90 ? 'bg-red-500' : 'bg-[#F07569]',
                     )}
                     style={{ width: `${Math.max(value > 0 ? 1 : 0, pct)}%` }}
                 />
@@ -136,6 +139,7 @@ export default function AdminStorage({
                                         value={p.bytes}
                                         max={limitPerPerson}
                                         label={`${human(p.bytes)} of ${human(limitPerPerson)}`}
+                                        warn
                                     />
                                 </li>
                             ))}
@@ -172,7 +176,7 @@ export default function AdminStorage({
                         </div>
                         <div className="flex flex-wrap items-center gap-3 p-4">
                             <Trash2 className="size-5 text-muted-foreground" />
-                            <div className="min-w-0 flex-1">
+                            <div className="min-w-0 flex-1 basis-48">
                                 <p className="text-sm font-medium">
                                     Old chat files and voice notes
                                 </p>
@@ -181,35 +185,37 @@ export default function AdminStorage({
                                     “deleted”. Text messages stay.
                                 </p>
                             </div>
-                            <select
-                                value={months}
-                                onChange={(e) => setMonths(e.target.value)}
-                                className="h-9 rounded-md border bg-background px-2 text-sm"
-                                aria-label="Older than"
-                            >
-                                {['3', '6', '12'].map((m) => (
-                                    <option key={m} value={m}>
-                                        Older than {m} months (
-                                        {oldChatFiles[m] ?? 0})
-                                    </option>
-                                ))}
-                            </select>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                className="text-red-600"
-                                disabled={!(oldChatFiles[months] ?? 0)}
-                                onClick={() =>
-                                    confirm(
-                                        `Delete ${oldChatFiles[months]} chat file(s) older than ${months} months for everyone? This can’t be undone.`,
-                                    ) &&
-                                    post('/admin/storage/old-chat-files', {
-                                        months: Number(months),
-                                    })
-                                }
-                            >
-                                Delete
-                            </Button>
+                            <div className="flex w-full items-center justify-end gap-2 pl-8 sm:w-auto sm:pl-0">
+                                <select
+                                    value={months}
+                                    onChange={(e) => setMonths(e.target.value)}
+                                    className="h-9 rounded-md border bg-background px-2 text-sm"
+                                    aria-label="Older than"
+                                >
+                                    {['3', '6', '12'].map((m) => (
+                                        <option key={m} value={m}>
+                                            Older than {m} months (
+                                            {oldChatFiles[m] ?? 0})
+                                        </option>
+                                    ))}
+                                </select>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="text-red-600"
+                                    disabled={!(oldChatFiles[months] ?? 0)}
+                                    onClick={() =>
+                                        confirm(
+                                            `Delete ${oldChatFiles[months]} chat file(s) older than ${months} months for everyone? This can’t be undone.`,
+                                        ) &&
+                                        post('/admin/storage/old-chat-files', {
+                                            months: Number(months),
+                                        })
+                                    }
+                                >
+                                    Delete
+                                </Button>
+                            </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-3 p-4">
                             <FileText className="size-5 text-muted-foreground" />
@@ -248,7 +254,7 @@ export default function AdminStorage({
 
 AdminStorage.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Storage', href: '/admin/storage' },
     ],
 };

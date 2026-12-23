@@ -261,5 +261,8 @@ export default function ArchiveSettings({
 }
 
 ArchiveSettings.layout = {
-    breadcrumbs: [{ title: 'Archive', href: '/settings/archive' }],
+    breadcrumbs: [
+        { title: 'Settings', href: '/settings' },
+        { title: 'Archive', href: '/settings/archive' },
+    ],
 };

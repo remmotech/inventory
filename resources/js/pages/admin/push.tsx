@@ -226,7 +226,7 @@ export default function AdminPush({
 
 AdminPush.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Push notifications', href: '/admin/push' },
     ],
 };

@@ -544,7 +544,7 @@ export default function GameQuestions({ topics, maxRows }: Props) {
 
 GameQuestions.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Game questions', href: '/admin/games' },
     ],
 };

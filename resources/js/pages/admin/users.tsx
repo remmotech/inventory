@@ -760,7 +760,7 @@ export default function AdminUsers({
 
 AdminUsers.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Users', href: '/admin/users' },
     ],
 };

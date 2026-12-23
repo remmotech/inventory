@@ -246,7 +246,7 @@ export default function LocationsIndex({
 
 LocationsIndex.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Locations', href: '/locations' },
     ],
 };

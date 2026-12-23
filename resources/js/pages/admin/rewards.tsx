@@ -320,7 +320,7 @@ export default function AdminRewards({
 
 AdminRewards.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Rewards', href: '/admin/rewards' },
     ],
 };

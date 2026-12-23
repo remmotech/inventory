@@ -164,7 +164,7 @@ export default function AdminActivity({
 
 AdminActivity.layout = {
     breadcrumbs: [
-        { title: 'Settings', href: '/settings/profile' },
+        { title: 'Settings', href: '/settings' },
         { title: 'Activity', href: '/admin/activity' },
     ],
 };
