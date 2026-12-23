@@ -19,6 +19,9 @@ class Conversation extends Model
     /** Two people, end-to-end encrypted, messages disappear (see SECURE_TIMERS). */
     public const SECURE = 'secure';
 
+    /** A named chat with some of the team (made by someone; members can be added). */
+    public const GROUP = 'group';
+
     /** How long secure chat messages can stay (seconds): 1, 5, 15, 30 minutes, 1 hour. */
     public const SECURE_TIMERS = [60, 300, 900, 1800, 3600];
 
@@ -53,6 +56,17 @@ class Conversation extends Model
     public function isNotes(): bool
     {
         return $this->type === self::NOTES;
+    }
+
+    public function isGroup(): bool
+    {
+        return $this->type === self::GROUP;
+    }
+
+    /** More than two people: the team chat or a group (names on messages, no calls). */
+    public function isMulti(): bool
+    {
+        return $this->isTeam() || $this->isGroup();
     }
 
     public function isSecure(): bool

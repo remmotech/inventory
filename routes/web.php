@@ -68,6 +68,13 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::post('chat/with/{user}/start', [\App\Http\Controllers\ChatController::class, 'directId'])->middleware('throttle:30,1,chat.direct-start')->name('chat.direct-start');
     Route::get('chat/secure/{user}', [\App\Http\Controllers\ChatController::class, 'secure'])->name('chat.secure');
     Route::get('chat/notes', [\App\Http\Controllers\ChatController::class, 'notes'])->name('chat.notes');
+    Route::get('chat/saved', [\App\Http\Controllers\ChatController::class, 'saved'])->name('chat.saved');
+    Route::post('chat/groups', [\App\Http\Controllers\ChatController::class, 'createGroup'])->middleware('throttle:20,1,chat.group')->name('chat.group');
+    Route::post('chat/{conversation}/members', [\App\Http\Controllers\ChatController::class, 'addMembers'])->name('chat.members');
+    Route::post('chat/{conversation}/leave', [\App\Http\Controllers\ChatController::class, 'leave'])->name('chat.leave');
+    Route::patch('chat/{conversation}/title', [\App\Http\Controllers\ChatController::class, 'rename'])->name('chat.rename');
+    Route::post('chat/{conversation}/messages/{message}/pin', [\App\Http\Controllers\ChatController::class, 'pin'])->middleware('throttle:60,1,chat.pin')->name('chat.pin');
+    Route::post('chat/{conversation}/messages/{message}/save', [\App\Http\Controllers\ChatController::class, 'save'])->middleware('throttle:120,1,chat.save')->name('chat.save');
     Route::get('chat/{conversation}', [\App\Http\Controllers\ChatController::class, 'show'])->name('chat.show');
     Route::get('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'messages'])->middleware('throttle:120,1,chat.messages')->name('chat.messages');
     Route::post('chat/{conversation}/messages', [\App\Http\Controllers\ChatController::class, 'send'])->middleware('throttle:60,1,chat.send')->name('chat.send');

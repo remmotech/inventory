@@ -35,6 +35,7 @@ class Message extends Model
             'body' => 'encrypted',
             'cipher' => 'array',
             'meta' => 'array',
+            'pinned_at' => 'datetime',
             'edited_at' => 'datetime',
             'deleted_at' => 'datetime',
             'expires_at' => 'datetime',
@@ -135,6 +136,7 @@ class Message extends Model
             'body' => $deleted || $this->cipher ? '' : (string) $this->body,
             'cipher' => $deleted ? null : $this->cipher,
             'client_id' => $this->client_id,
+            'pinned' => $this->pinned_at !== null,
             'reply_to_id' => $this->reply_to_id,
             // For a reply whose original isn't on screen (secure chats: the device reads it).
             'reply_to' => $reply ? [

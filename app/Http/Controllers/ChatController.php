@@ -495,13 +495,14 @@ class ChatController extends Controller
     /** @return array<string, mixed> */
     private function summary(Conversation $c, User $me, ?Message $last, int $unread): array
     {
-        $other = $c->isTeam() || $c->isNotes() ? null : $c->members->first(fn (User $u) => ! $u->is($me));
+        $other = $c->isMulti() || $c->isNotes() ? null : $c->members->first(fn (User $u) => ! $u->is($me));
 
         return [
             'id' => $c->id,
             'type' => $c->type,
             'title' => match (true) {
                 $c->isTeam() => 'Team chat',
+                $c->isGroup() => $c->title ?: 'Group',
                 $c->isNotes() => 'My notes',
                 default => $other?->name ?? 'Former member',
             },
@@ -548,6 +549,10 @@ class ChatController extends Controller
             // Joined later and can't see the earlier messages yet (any member can share them).
             'without_history' => DB::table('conversation_user')->where('conversation_id', $c->id)
                 ->whereNotNull('history_from_id')->pluck('user_id')->values(),
+            // Pinned messages (newest first) and the ones I saved.
+            'pinned' => $c->messages()->whereNotNull('pinned_at')->whereNull('deleted_at')->orderByDesc('pinned_at')->limit(3)->pluck('id')->values(),
+            'saved' => DB::table('message_saves')->join('messages', 'messages.id', '=', 'message_saves.message_id')
+                ->where('message_saves.user_id', $me->id)->where('messages.conversation_id', $c->id)->pluck('messages.id')->values(),
         ];
     }
 
@@ -557,6 +562,88 @@ class ChatController extends Controller
         return DB::table('conversation_user')->where('conversation_id', $c->id)
             ->pluck('last_read_message_id', 'user_id')
             ->map(fn ($v) => (int) $v)->all();
+    }
+
+    /** A new group chat. */
+    public function createGroup(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:80'],
+            'members' => ['required', 'array', 'min:1', 'max:100'],
+            'members.*' => ['integer', 'exists:users,id'],
+        ]);
+
+        return to_route('chat.show', $this->chat->group($request->user(), $data['title'], $data['members']));
+    }
+
+    public function addMembers(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $ids = $request->validate(['members' => ['required', 'array', 'min:1', 'max:100'], 'members.*' => ['integer', 'exists:users,id']])['members'];
+        $this->chat->addToGroup($request->user(), $conversation, $ids);
+
+        return back();
+    }
+
+    public function leave(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $this->chat->leaveGroup($request->user(), $conversation);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'You left the group.']);
+
+        return to_route('chat.index');
+    }
+
+    public function rename(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $this->chat->renameGroup($request->user(), $conversation, $request->validate(['title' => ['required', 'string', 'max:80']])['title']);
+
+        return back();
+    }
+
+    /** Pin or unpin a message for everyone in the chat. */
+    public function pin(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $on = $request->validate(['on' => ['required', 'boolean']])['on'];
+        $this->chat->pin($request->user(), $conversation, $message, $on);
+
+        return response()->json(['pinned' => $conversation->messages()->whereNotNull('pinned_at')->whereNull('deleted_at')->orderByDesc('pinned_at')->limit(3)->pluck('id')]);
+    }
+
+    /** Save (bookmark) a message for myself, or unsave it. */
+    public function save(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        abort_unless($message->conversation_id === $conversation->id && $this->chat->isMember($request->user(), $conversation), 403);
+        $on = $request->validate(['on' => ['required', 'boolean']])['on'];
+
+        if ($on) {
+            DB::table('message_saves')->insertOrIgnore(['user_id' => $request->user()->id, 'message_id' => $message->id, 'created_at' => now(), 'updated_at' => now()]);
+        } else {
+            DB::table('message_saves')->where('user_id', $request->user()->id)->where('message_id', $message->id)->delete();
+        }
+
+        return response()->json(['saved' => $on]);
+    }
+
+    /** Everything I saved, newest first (the device reads the encrypted ones). */
+    public function saved(Request $request): Response
+    {
+        $me = $request->user();
+        $rows = Message::with(['user:id,name', 'conversation.members:id,name'])
+            ->join('message_saves', 'message_saves.message_id', '=', 'messages.id')
+            ->where('message_saves.user_id', $me->id)
+            ->whereNull('messages.deleted_at')
+            ->orderByDesc('message_saves.created_at')
+            ->limit(200)
+            ->get(['messages.*', 'message_saves.created_at as saved_at'])
+            // Only chats I'm still in.
+            ->filter(fn (Message $m) => $m->conversation && $this->chat->isMember($me, $m->conversation));
+
+        return Inertia::render('chat/saved', [
+            'items' => $rows->map(fn (Message $m) => [
+                'message' => $m->present(),
+                'chat' => ['id' => $m->conversation_id, 'title' => $this->summary($m->conversation, $me, null, 0)['title'], 'type' => $m->conversation->type],
+                'saved_at' => \Illuminate\Support\Carbon::parse($m->saved_at)->toIso8601String(),
+            ])->values(),
+        ]);
     }
 
     /**

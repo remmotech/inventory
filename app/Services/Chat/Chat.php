@@ -88,6 +88,96 @@ class Chat
         });
     }
 
+    /** A new group chat: its name, who made it, and the people in it. Leaves a note. */
+    public function group(User $by, string $title, array $userIds): Conversation
+    {
+        $ids = collect($userIds)->map(fn ($id) => (int) $id)->push($by->id)->unique()->values();
+        abort_if($ids->count() < 2, 422, 'Pick at least one other person.');
+
+        return DB::transaction(function () use ($by, $title, $ids) {
+            $group = Conversation::create(['type' => Conversation::GROUP, 'title' => $title, 'created_by' => $by->id]);
+            $group->members()->attach($ids->all());
+            $this->note($group, $by, 'history', "{$by->name} made the group “{$title}”.");
+
+            return $group;
+        });
+    }
+
+    /** Add people to a group: they see messages from now on (a member can share the history). */
+    public function addToGroup(User $by, Conversation $group, array $userIds): void
+    {
+        abort_unless($group->isGroup() && $this->isMember($by, $group), 403);
+        $have = $group->members()->pluck('users.id');
+        $new = User::whereIn('id', $userIds)->whereNotIn('id', $have)->get();
+
+        if ($new->isEmpty()) {
+            return;
+        }
+
+        $latest = $group->messages()->max('id');
+        DB::table('conversation_user')->insertOrIgnore($new->map(fn (User $u) => [
+            'conversation_id' => $group->id,
+            'user_id' => $u->id,
+            'last_read_message_id' => $latest,
+            'history_from_id' => $latest ? $latest + 1 : null,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ])->all());
+        $this->note($group, $by, 'history', "{$by->name} added ".$new->pluck('name')->join(', ', ' and ').'.');
+    }
+
+    /** Leave a group (the last one out leaves it empty, and it's deleted). */
+    public function leaveGroup(User $me, Conversation $group): void
+    {
+        abort_unless($group->isGroup() && $this->isMember($me, $group), 403);
+        $group->members()->detach($me->id);
+
+        if ($group->members()->count() === 0) {
+            $group->delete();
+
+            return;
+        }
+
+        $this->note($group, $me, 'history', "{$me->name} left the group.");
+    }
+
+    public function renameGroup(User $by, Conversation $group, string $title): void
+    {
+        abort_unless($group->isGroup() && $this->isMember($by, $group), 403);
+        $group->forceFill(['title' => $title])->save();
+        $this->note($group, $by, 'history', "{$by->name} renamed the group to “{$title}”.");
+    }
+
+    /** Pin or unpin a message for everyone in the chat (at most 3 pinned: the oldest drops off). */
+    public function pin(User $me, Conversation $conversation, Message $message, bool $on): Message
+    {
+        abort_unless($message->conversation_id === $conversation->id && $this->isMember($me, $conversation), 403);
+        abort_if($message->deleted_at !== null, 422, 'That message was deleted.');
+
+        if ($on) {
+            $pinned = $conversation->messages()->whereNotNull('pinned_at')->where('id', '!=', $message->id)->orderBy('pinned_at')->get();
+
+            foreach ($pinned->take(max(0, $pinned->count() - 2)) as $old) {
+                $old->forceFill(['pinned_at' => null, 'pinned_by' => null])->save();
+                $this->broadcast(new ChatMessageUpdated($old->loadMissing('user'), $conversation->members()->pluck('users.id')->all()));
+            }
+        }
+
+        $message->forceFill(['pinned_at' => $on ? now() : null, 'pinned_by' => $on ? $me->id : null])->save();
+        $this->broadcast(new ChatMessageUpdated($message->loadMissing('user'), $conversation->members()->pluck('users.id')->all()));
+
+        return $message;
+    }
+
+    /** A grey note in the chat ("X made the group"), delivered live. */
+    private function note(Conversation $conversation, User $by, string $kind, string $body): void
+    {
+        $note = $conversation->messages()->create(['user_id' => $by->id, 'kind' => $kind, 'body' => $body]);
+        $note->setRelation('user', $by);
+        $conversation->forceFill(['last_message_at' => $note->created_at])->save();
+        $this->broadcast(new ChatMessageSent($note, $conversation->type, $conversation->members()->pluck('users.id')->all()));
+    }
+
     public function isMember(User $user, Conversation $conversation): bool
     {
         if ($conversation->isTeam()) {
@@ -385,7 +475,7 @@ class Chat
             return $this->send($me, $conversation, null, null, null, ['game' => true], 'game', Likely::start($conversation, $me, $topics));
         }
 
-        $other = $conversation->isTeam() ? null : $conversation->members()->where('users.id', '!=', $me->id)->value('users.id');
+        $other = $conversation->isMulti() ? null : $conversation->members()->where('users.id', '!=', $me->id)->value('users.id');
 
         return $this->send($me, $conversation, null, null, null, ['game' => true], 'game', Games::start($game, $me->id, $other));
     }
@@ -596,6 +686,7 @@ class Chat
         $title = match (true) {
             $conversation->isSecure() => "🔒 Secure message from {$sender}",
             $conversation->isTeam() => "{$sender} · Team chat",
+            $conversation->isGroup() => "{$sender} · {$conversation->title}",
             default => $sender,
         };
 

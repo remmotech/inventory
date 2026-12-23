@@ -2,18 +2,21 @@ import { Link, router } from '@inertiajs/react';
 import {
     AlertCircle,
     ArrowLeft,
+    Bookmark,
+    BookmarkX,
     Check,
     CheckCheck,
+    Contact as Contact2,
     Copy,
     CornerUpLeft,
     Gamepad2,
     History,
     Image as ImageIcon,
+    ListTodo,
     Loader2,
     Lock,
+    LogOut,
     MapPin,
-    Contact as Contact2,
-    ListTodo,
     Mic,
     MoreHorizontal,
     MoreVertical,
@@ -24,10 +27,14 @@ import {
     PhoneIncoming,
     PhoneMissed,
     PhoneOutgoing,
+    Pin,
+    PinOff,
+    Search,
     SendHorizontal,
     ShieldCheck,
     Timer,
     Trash2,
+    UserPlus,
     Users,
     Video,
     X,
@@ -106,11 +113,12 @@ import { echo, echoConnected } from '@/lib/echo';
 import { cn } from '@/lib/utils';
 import { ClockWeekCard } from '@/components/chat/clock-week-card';
 import type { ClockWeek } from '@/components/chat/clock-week-card';
+import { Input } from '@/components/ui/input';
 import { lastSeen } from '@/lib/when';
 
 export type OpenChat = {
     id: number;
-    type: 'team' | 'direct' | 'secure' | 'notes';
+    type: 'team' | 'direct' | 'secure' | 'notes' | 'group';
     title: string;
     other: { id: number; name: string; last_seen_at: string | null } | null;
     members: number;
@@ -123,6 +131,9 @@ export type OpenChat = {
     people: { id: number; name: string; badges?: string[] }[];
     /** Joined later, can't see earlier messages yet (any member can share them). */
     without_history?: number[];
+    /** Pinned messages (newest first) and the ones I saved. */
+    pinned?: number[];
+    saved?: number[];
 };
 
 /** A message on screen: sent, or still on its way (or failed: tap to retry). */
@@ -298,7 +309,7 @@ export function ChatAvatar({
     className,
 }: {
     name: string;
-    type?: 'team' | 'direct' | 'secure' | 'notes';
+    type?: 'team' | 'direct' | 'secure' | 'notes' | 'group';
     online?: boolean;
     className?: string;
 }) {
@@ -308,13 +319,15 @@ export function ChatAvatar({
                 'relative flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
                 type === 'team'
                     ? 'bg-[#F07569] text-white'
-                    : type === 'notes'
-                      ? 'bg-sky-600 text-white'
-                      : 'bg-muted text-muted-foreground',
+                    : type === 'group'
+                      ? 'bg-violet-500 text-white'
+                      : type === 'notes'
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-muted text-muted-foreground',
                 className,
             )}
         >
-            {type === 'team' ? (
+            {type === 'team' || type === 'group' ? (
                 <Users className="size-5" />
             ) : type === 'notes' ? (
                 <NotebookPen className="size-5" />
@@ -390,6 +403,7 @@ export function Conversation({
     changeMinutes,
     reactions,
     onRead,
+    everyone = [],
 }: {
     me: { id: number; name: string };
     open: OpenChat;
@@ -397,12 +411,31 @@ export function Conversation({
     changeMinutes: number;
     reactions: string[];
     onRead: () => void;
+    /** Everyone in the app (to add people to a group). */
+    everyone?: { id: number; name: string }[];
 }) {
     const secure = open.type === 'secure';
     // My notes: just me, so no ticks, "seen" or typing.
     const notes = open.type === 'notes';
+    // The team chat or a group: names on messages, a members list, no calls.
+    const multi = open.type === 'team' || open.type === 'group';
+    const [pinned, setPinned] = useState<number[]>(open.pinned ?? []);
+    const [saved, setSaved] = useState<Set<number>>(
+        () => new Set(open.saved ?? []),
+    );
+    const [searching, setSearching] = useState(false);
+    const [query, setQuery] = useState('');
+    const [groupDialog, setGroupDialog] = useState<
+        'add' | 'rename' | 'leave' | null
+    >(null);
     const [messages, setMessages] = useState<Shown[]>(open.messages);
     const [hasMore, setHasMore] = useState(open.has_more);
+    const messagesRef = useRef<Shown[]>(open.messages);
+    const hasMoreRef = useRef(open.has_more);
+    useEffect(() => {
+        messagesRef.current = messages;
+        hasMoreRef.current = hasMore;
+    });
     const [reads, setReads] = useState<Record<string, number>>(open.reads);
     const [ttl, setTtl] = useState(open.ttl_seconds);
     const [typing, setTyping] = useState<
@@ -707,6 +740,14 @@ export function Conversation({
                 e.message.conversation_id === open.id
             ) {
                 replace(e.message);
+                // Pinned or unpinned by someone: the bar follows.
+                setPinned((p) =>
+                    e.message.pinned
+                        ? p.includes(e.message.id)
+                            ? p
+                            : [e.message.id, ...p].slice(0, 3)
+                        : p.filter((id) => id !== e.message.id),
+                );
             } else if (e.kind === 'read' && e.conversation_id === open.id) {
                 setReads((r) => ({
                     ...r,
@@ -1260,6 +1301,125 @@ export function Conversation({
         }
     };
 
+    /** Pin for everyone (at most 3), or unpin. */
+    const togglePin = async (m: Shown) => {
+        const on = !pinned.includes(m.id);
+
+        try {
+            const r = await api<{ pinned: number[] }>(
+                `/chat/${open.id}/messages/${m.id}/pin`,
+                'POST',
+                { on },
+            );
+            setPinned(r.pinned);
+            toast.success(on ? 'Pinned for everyone.' : 'Unpinned.');
+        } catch {
+            toast.error('That didn’t work. Try again.');
+        }
+    };
+
+    /** Save for myself (Saved messages), or unsave. */
+    const toggleSave = async (m: Shown) => {
+        const on = !saved.has(m.id);
+
+        try {
+            await api(`/chat/${open.id}/messages/${m.id}/save`, 'POST', { on });
+            setSaved((s) => {
+                const n = new Set(s);
+
+                if (on) {
+                    n.add(m.id);
+                } else {
+                    n.delete(m.id);
+                }
+
+                return n;
+            });
+            toast.success(
+                on
+                    ? 'Saved. Find it in Saved messages.'
+                    : 'Removed from Saved.',
+            );
+        } catch {
+            toast.error('That didn’t work. Try again.');
+        }
+    };
+
+    /** Bring a message into view and flash it (search results, pins). */
+    const jumpTo = async (id: number) => {
+        // Not loaded yet: load older pages until it is (or there are no more).
+        for (
+            let tries = 0;
+            tries < 20 &&
+            !messagesRef.current.some((x) => x.id === id) &&
+            hasMoreRef.current;
+            tries++
+        ) {
+            await loadOlder();
+        }
+
+        requestAnimationFrame(() => {
+            const el = document.getElementById(`msg-${id}`);
+
+            if (!el) {
+                toast('That message isn’t loaded (or has disappeared).');
+
+                return;
+            }
+
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            el.classList.add('chat-flash');
+            window.setTimeout(() => el.classList.remove('chat-flash'), 1400);
+        });
+    };
+
+    // Opened from Saved messages (?msg=123): go to that message.
+    useEffect(() => {
+        const id = Number(
+            new URLSearchParams(window.location.search).get('msg'),
+        );
+
+        if (id) {
+            const t = window.setTimeout(() => void jumpTo(id), 400);
+
+            return () => window.clearTimeout(t);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open.id]);
+
+    /** Short text for a message (pins, search results). */
+    const preview = (m: Shown | undefined): string => {
+        if (!m) {
+            return 'Tap to show';
+        }
+
+        if (m.kind === 'voice') return '🎤 Voice message';
+        if (m.kind === 'file') return '📎 File';
+        if (m.kind === 'location') return '📍 Location';
+        if (m.kind === 'contact') return '👤 Contact';
+        if (m.kind === 'task')
+            return `📋 ${parseTask(textOf(m))?.task.title ?? 'Task'}`;
+        if (m.kind === 'game') return '🎮 Game';
+
+        return textOf(m) ?? '🔒 Message';
+    };
+
+    const q = query.trim().toLowerCase();
+    const results = q
+        ? messages
+              .filter(
+                  (m) =>
+                      m.id > 0 &&
+                      !m.deleted &&
+                      (!m.kind ||
+                          m.kind === 'text' ||
+                          m.kind === 'task' ||
+                          m.kind === 'contact') &&
+                      preview(m).toLowerCase().includes(q),
+              )
+              .reverse()
+        : [];
+
     const remove = async (m: Shown, forWhom: 'me' | 'everyone') => {
         try {
             if (forWhom === 'everyone') {
@@ -1342,20 +1502,6 @@ export function Conversation({
         !m.deleted &&
         !m.state &&
         Date.now() - new Date(m.at).getTime() < changeMinutes * 60_000;
-
-    const jumpTo = (id: number) => {
-        const el = document.getElementById(`msg-${id}`);
-
-        if (!el) {
-            toast('That message isn’t loaded (or has disappeared).');
-
-            return;
-        }
-
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.classList.add('chat-flash');
-        window.setTimeout(() => el.classList.remove('chat-flash'), 1400);
-    };
 
     // Who has seen my latest message.
     const myLast = [...messages]
@@ -1475,7 +1621,7 @@ export function Conversation({
                     <p className="truncate text-xs text-muted-foreground">
                         {typingNames.length > 0
                             ? `${typingNames.join(', ')} ${typingNames.length === 1 ? 'is' : 'are'} typing…`
-                            : open.type === 'team'
+                            : multi
                               ? `${open.members} people${onlineCount ? ` · ${onlineCount} online` : ''}`
                               : notes
                                 ? 'Only you can see these'
@@ -1486,7 +1632,19 @@ export function Conversation({
                                     : 'Not seen yet'}
                     </p>
                 </div>
-                {open.type === 'team' && (
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Search this chat"
+                    onClick={() => {
+                        setSearching((s) => !s);
+                        setQuery('');
+                    }}
+                    className={cn(searching && 'bg-muted')}
+                >
+                    <Search />
+                </Button>
+                {multi && (
                     <Button
                         variant="ghost"
                         size="icon"
@@ -1583,6 +1741,32 @@ export function Conversation({
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                        <DropdownMenuItem asChild>
+                            <Link href="/chat/saved">
+                                <Bookmark /> Saved messages
+                            </Link>
+                        </DropdownMenuItem>
+                        {open.type === 'group' && (
+                            <>
+                                <DropdownMenuItem
+                                    onSelect={() => setGroupDialog('add')}
+                                >
+                                    <UserPlus /> Add people
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    onSelect={() => setGroupDialog('rename')}
+                                >
+                                    <Pencil /> Rename group
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                    className="text-red-600 focus:text-red-600"
+                                    onSelect={() => setGroupDialog('leave')}
+                                >
+                                    <LogOut /> Leave group
+                                </DropdownMenuItem>
+                            </>
+                        )}
+                        <DropdownMenuSeparator />
                         <DropdownMenuItem
                             className="text-red-600 focus:text-red-600"
                             onSelect={() => setClearOpen(true)}
@@ -1592,6 +1776,113 @@ export function Conversation({
                     </DropdownMenuContent>
                 </DropdownMenu>
             </header>
+
+            {searching && (
+                <div className="border-b bg-background p-2">
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            autoFocus
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                            placeholder={`Search in ${open.title}`}
+                            className="h-9 pl-8"
+                            aria-label="Search this chat"
+                        />
+                    </div>
+                    {q && (
+                        <div className="mt-2 max-h-72 overflow-y-auto rounded-md border">
+                            {results.length ? (
+                                <ul className="divide-y text-sm">
+                                    {results.slice(0, 50).map((m) => (
+                                        <li key={m.id}>
+                                            <button
+                                                type="button"
+                                                className="w-full px-3 py-2 text-left hover:bg-muted/60"
+                                                onClick={() => {
+                                                    setSearching(false);
+                                                    void jumpTo(m.id);
+                                                }}
+                                            >
+                                                <span className="block text-xs text-muted-foreground">
+                                                    {(names[m.user_id ?? 0] ??
+                                                        m.user_name) ||
+                                                        'Note'}{' '}
+                                                    ·{' '}
+                                                    {new Date(
+                                                        m.at,
+                                                    ).toLocaleDateString([], {
+                                                        month: 'short',
+                                                        day: 'numeric',
+                                                    })}
+                                                </span>
+                                                <span className="line-clamp-2">
+                                                    {preview(m)}
+                                                </span>
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p className="p-3 text-sm text-muted-foreground">
+                                    Nothing found in the messages loaded.
+                                </p>
+                            )}
+                            {hasMore && (
+                                <button
+                                    type="button"
+                                    className="w-full border-t px-3 py-2 text-left text-xs text-[#F07569] hover:bg-muted/60"
+                                    onClick={() => void loadOlder()}
+                                >
+                                    Search older messages too
+                                </button>
+                            )}
+                        </div>
+                    )}
+                    <p className="mt-1 px-1 text-[11px] text-muted-foreground">
+                        Messages are end-to-end encrypted, so search happens on
+                        this device.
+                    </p>
+                </div>
+            )}
+
+            {pinned.length > 0 && !searching && (
+                <div className="flex items-center gap-2 border-b bg-amber-50/70 px-3 py-1.5 dark:bg-amber-950/30">
+                    <Pin className="size-3.5 shrink-0 text-amber-700 dark:text-amber-300" />
+                    <button
+                        type="button"
+                        className="min-w-0 flex-1 truncate text-left text-xs"
+                        onClick={() => void jumpTo(pinned[0])}
+                    >
+                        <span className="font-medium">Pinned: </span>
+                        {preview(messages.find((x) => x.id === pinned[0]))}
+                    </button>
+                    {pinned.length > 1 && (
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                            +{pinned.length - 1}
+                        </span>
+                    )}
+                    {pinned.length > 1 && (
+                        <button
+                            type="button"
+                            aria-label="Next pinned message"
+                            className="shrink-0 rounded px-1 text-xs text-muted-foreground hover:bg-muted"
+                            onClick={() =>
+                                setPinned((p) => [...p.slice(1), p[0]])
+                            }
+                        >
+                            ›
+                        </button>
+                    )}
+                </div>
+            )}
+
+            <GroupDialogs
+                open={open}
+                mode={groupDialog}
+                onClose={() => setGroupDialog(null)}
+                everyone={everyone}
+            />
 
             <ProfileSheet
                 userId={profileId}
@@ -1699,8 +1990,10 @@ export function Conversation({
                 )}
                 {messages.length === 0 && (
                     <p className="py-10 text-center text-sm text-muted-foreground">
-                        {open.type === 'team'
-                            ? 'Say hello to the team.'
+                        {multi
+                            ? open.type === 'team'
+                                ? 'Say hello to the team.'
+                                : `Say hello to ${open.title}.`
                             : notes
                               ? 'Notes to yourself: lists, reminders, serial numbers… Only you can see them, on all your devices.'
                               : secure
@@ -1973,33 +2266,26 @@ export function Conversation({
                                                     'bg-red-100 text-red-900 dark:bg-red-950 dark:text-red-200',
                                             )}
                                         >
-                                            {!mine &&
-                                                open.type === 'team' &&
-                                                !sameSender && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() =>
-                                                            m.user_id &&
-                                                            setProfileId(
+                                            {!mine && multi && !sameSender && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        m.user_id &&
+                                                        setProfileId(m.user_id)
+                                                    }
+                                                    className="mb-0.5 block text-left text-xs font-semibold opacity-80 hover:underline"
+                                                >
+                                                    {names[m.user_id ?? 0] ??
+                                                        m.user_name}
+                                                    {badgesOf(m.user_id) && (
+                                                        <span className="ml-1 font-normal">
+                                                            {badgesOf(
                                                                 m.user_id,
-                                                            )
-                                                        }
-                                                        className="mb-0.5 block text-left text-xs font-semibold opacity-80 hover:underline"
-                                                    >
-                                                        {names[
-                                                            m.user_id ?? 0
-                                                        ] ?? m.user_name}
-                                                        {badgesOf(
-                                                            m.user_id,
-                                                        ) && (
-                                                            <span className="ml-1 font-normal">
-                                                                {badgesOf(
-                                                                    m.user_id,
-                                                                )}
-                                                            </span>
-                                                        )}
-                                                    </button>
-                                                )}
+                                                            )}
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            )}
                                             {m.reply_to_id !== null &&
                                                 !m.deleted &&
                                                 (() => {
@@ -2278,6 +2564,41 @@ export function Conversation({
                                         >
                                             <CornerUpLeft /> Reply
                                         </DropdownMenuItem>
+                                        {m.id > 0 && !m.deleted && (
+                                            <>
+                                                <DropdownMenuItem
+                                                    onSelect={() =>
+                                                        void togglePin(m)
+                                                    }
+                                                >
+                                                    {pinned.includes(m.id) ? (
+                                                        <>
+                                                            <PinOff /> Unpin
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Pin /> Pin for
+                                                            everyone
+                                                        </>
+                                                    )}
+                                                </DropdownMenuItem>
+                                                <DropdownMenuItem
+                                                    onSelect={() =>
+                                                        void toggleSave(m)
+                                                    }
+                                                >
+                                                    {saved.has(m.id) ? (
+                                                        <>
+                                                            <BookmarkX /> Unsave
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Bookmark /> Save
+                                                        </>
+                                                    )}
+                                                </DropdownMenuItem>
+                                            </>
+                                        )}
                                         {canChange(m) &&
                                             body !== null &&
                                             (!m.kind || m.kind === 'text') && (
@@ -2772,5 +3093,155 @@ function MessageMenuButton({ onOpen }: { onOpen: () => void }) {
         >
             <MoreHorizontal className="size-4" />
         </button>
+    );
+}
+
+/** Groups: add people, rename, leave. */
+function GroupDialogs({
+    open,
+    mode,
+    onClose,
+    everyone,
+}: {
+    open: OpenChat;
+    mode: 'add' | 'rename' | 'leave' | null;
+    onClose: () => void;
+    everyone: { id: number; name: string }[];
+}) {
+    const [title, setTitle] = useState(open.title);
+    const [picked, setPicked] = useState<Set<number>>(new Set());
+    const inGroup = new Set(open.people.map((p) => p.id));
+    const others = everyone.filter((p) => !inGroup.has(p.id));
+
+    return (
+        <Dialog open={mode !== null} onOpenChange={(o) => !o && onClose()}>
+            <DialogContent className="max-w-sm">
+                {mode === 'rename' && (
+                    <form
+                        className="space-y-3"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.patch(
+                                `/chat/${open.id}/title`,
+                                { title },
+                                { preserveScroll: true, onSuccess: onClose },
+                            );
+                        }}
+                    >
+                        <DialogHeader>
+                            <DialogTitle>Rename group</DialogTitle>
+                        </DialogHeader>
+                        <Input
+                            value={title}
+                            onChange={(e) => setTitle(e.target.value)}
+                            maxLength={80}
+                            required
+                            aria-label="Group name"
+                        />
+                        <div className="flex justify-end gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={onClose}
+                            >
+                                Cancel
+                            </Button>
+                            <Button type="submit">Save</Button>
+                        </div>
+                    </form>
+                )}
+                {mode === 'add' && (
+                    <div className="space-y-3">
+                        <DialogHeader>
+                            <DialogTitle>Add people</DialogTitle>
+                            <DialogDescription>
+                                They see messages from now on. Anyone in the
+                                group can share the earlier ones.
+                            </DialogDescription>
+                        </DialogHeader>
+                        {others.length ? (
+                            <ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
+                                {others.map((p) => (
+                                    <li key={p.id}>
+                                        <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted/60">
+                                            <input
+                                                type="checkbox"
+                                                className="size-4 accent-[#F07569]"
+                                                checked={picked.has(p.id)}
+                                                onChange={(e) =>
+                                                    setPicked((s) => {
+                                                        const n = new Set(s);
+
+                                                        if (e.target.checked) {
+                                                            n.add(p.id);
+                                                        } else {
+                                                            n.delete(p.id);
+                                                        }
+
+                                                        return n;
+                                                    })
+                                                }
+                                            />
+                                            {p.name}
+                                        </label>
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                Everyone is already in this group.
+                            </p>
+                        )}
+                        <div className="flex justify-end gap-2">
+                            <Button variant="outline" onClick={onClose}>
+                                Cancel
+                            </Button>
+                            <Button
+                                disabled={!picked.size}
+                                onClick={() =>
+                                    router.post(
+                                        `/chat/${open.id}/members`,
+                                        { members: [...picked] },
+                                        {
+                                            preserveScroll: true,
+                                            onSuccess: () => {
+                                                setPicked(new Set());
+                                                onClose();
+                                            },
+                                        },
+                                    )
+                                }
+                            >
+                                <UserPlus /> Add {picked.size || ''}
+                            </Button>
+                        </div>
+                    </div>
+                )}
+                {mode === 'leave' && (
+                    <div className="space-y-3">
+                        <DialogHeader>
+                            <DialogTitle>Leave “{open.title}”?</DialogTitle>
+                            <DialogDescription>
+                                You won’t get its messages any more. Someone in
+                                the group can add you back.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="flex justify-end gap-2">
+                            <Button variant="outline" onClick={onClose}>
+                                Stay
+                            </Button>
+                            <Button
+                                variant="destructive"
+                                onClick={() =>
+                                    router.post(`/chat/${open.id}/leave`)
+                                }
+                            >
+                                <LogOut /> Leave
+                            </Button>
+                        </div>
+                    </div>
+                )}
+            </DialogContent>
+        </Dialog>
     );
 }

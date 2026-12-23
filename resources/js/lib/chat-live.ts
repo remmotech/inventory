@@ -23,6 +23,8 @@ export type ChatMessage = {
         | 'task'
         /** Friday: the week on the Team clock (meta has the numbers). */
         | 'clock_week';
+    /** Pinned for everyone in the chat. */
+    pinned?: boolean;
     /** Call notes: which call, voice/video, how it went, how long (seconds). */
     meta?: {
         call_id?: number;
@@ -51,7 +53,7 @@ export type ChatEvent =
     | {
           kind: 'message';
           message: ChatMessage;
-          type: 'team' | 'direct' | 'secure';
+          type: 'team' | 'direct' | 'secure' | 'group';
       }
     | { kind: 'updated'; message: ChatMessage }
     | {

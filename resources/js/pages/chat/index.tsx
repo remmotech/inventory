@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    Bookmark,
     Contact,
     Lock,
     MessageSquarePlus,
@@ -44,7 +45,7 @@ type Person = {
 
 type Summary = {
     id: number;
-    type: 'team' | 'direct' | 'secure' | 'notes';
+    type: 'team' | 'direct' | 'secure' | 'notes' | 'group';
     title: string;
     other: Person | null;
     members: number;
@@ -408,6 +409,14 @@ export default function ChatPage({
                 >
                     <div className="flex items-center justify-between gap-2 border-b p-3">
                         <h1 className="text-lg font-semibold">Chat</h1>
+                        <Link
+                            href="/chat/saved"
+                            className="ml-auto flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                            aria-label="Saved messages"
+                            title="Saved messages"
+                        >
+                            <Bookmark className="size-5" />
+                        </Link>
                         <Button
                             size="icon"
                             variant="ghost"
@@ -524,7 +533,7 @@ export default function ChatPage({
                                                 <div className="flex items-center justify-between gap-2">
                                                     <p className="truncate text-xs text-muted-foreground">
                                                         {c.last
-                                                            ? `${c.last.mine ? 'You' : c.type === 'team' ? c.last.user_name : ''}${c.last.mine || c.type === 'team' ? ': ' : ''}${
+                                                            ? `${c.last.mine ? 'You' : c.type === 'team' || c.type === 'group' ? c.last.user_name : ''}${c.last.mine || c.type === 'team' || c.type === 'group' ? ': ' : ''}${
                                                                   c.last.cipher
                                                                       ? c.type ===
                                                                         'secure'
@@ -539,12 +548,15 @@ export default function ChatPage({
                                                             : c.type === 'team'
                                                               ? `Everyone · ${c.members} people`
                                                               : c.type ===
-                                                                  'secure'
-                                                                ? '🔒 Secure chat'
+                                                                  'group'
+                                                                ? `Group · ${c.members} people`
                                                                 : c.type ===
-                                                                    'notes'
-                                                                  ? 'Only you can see these'
-                                                                  : 'No messages yet'}
+                                                                    'secure'
+                                                                  ? '🔒 Secure chat'
+                                                                  : c.type ===
+                                                                      'notes'
+                                                                    ? 'Only you can see these'
+                                                                    : 'No messages yet'}
                                                     </p>
                                                     {c.unread > 0 && (
                                                         <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#F07569] px-1.5 text-[11px] font-semibold text-white">
@@ -579,6 +591,7 @@ export default function ChatPage({
                             changeMinutes={changeMinutes}
                             reactions={reactions}
                             onRead={() => opened(open.id)}
+                            everyone={people}
                         />
                     ) : (
                         <div className="m-auto max-w-xs space-y-3 p-6 text-center text-sm text-muted-foreground">
@@ -618,6 +631,9 @@ function PeoplePicker({
 }) {
     const online = useOnline();
     const [q, setQ] = useState('');
+    const [groupMode, setGroupMode] = useState(false);
+    const [groupName, setGroupName] = useState('');
+    const [members, setMembers] = useState<Set<number>>(new Set());
     const shown = people
         .filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()))
         .sort(
@@ -630,9 +646,88 @@ function PeoplePicker({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-md">
                 <DialogHeader>
-                    <DialogTitle>New message</DialogTitle>
+                    <DialogTitle>
+                        {groupMode ? 'New group' : 'New message'}
+                    </DialogTitle>
                 </DialogHeader>
-                <div className="relative">
+                {groupMode && (
+                    <form
+                        className="space-y-3"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            router.post(
+                                '/chat/groups',
+                                { title: groupName, members: [...members] },
+                                {
+                                    onSuccess: () => {
+                                        onOpenChange(false);
+                                        setGroupMode(false);
+                                        setGroupName('');
+                                        setMembers(new Set());
+                                    },
+                                },
+                            );
+                        }}
+                    >
+                        <Input
+                            value={groupName}
+                            onChange={(e) => setGroupName(e.target.value)}
+                            placeholder="Group name, e.g. Field techs"
+                            maxLength={80}
+                            required
+                            autoFocus
+                            aria-label="Group name"
+                        />
+                        <ul className="max-h-[45vh] divide-y overflow-y-auto rounded-md border">
+                            {people.map((p) => (
+                                <li key={p.id}>
+                                    <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-muted/60">
+                                        <input
+                                            type="checkbox"
+                                            className="size-4 accent-[#F07569]"
+                                            checked={members.has(p.id)}
+                                            onChange={(e) =>
+                                                setMembers((m) => {
+                                                    const n = new Set(m);
+
+                                                    if (e.target.checked) {
+                                                        n.add(p.id);
+                                                    } else {
+                                                        n.delete(p.id);
+                                                    }
+
+                                                    return n;
+                                                })
+                                            }
+                                        />
+                                        <ChatAvatar
+                                            name={p.name}
+                                            online={online.has(p.id)}
+                                            className="size-8"
+                                        />
+                                        {p.name}
+                                    </label>
+                                </li>
+                            ))}
+                        </ul>
+                        <div className="flex justify-between gap-2">
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                onClick={() => setGroupMode(false)}
+                            >
+                                Back
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={!members.size || !groupName.trim()}
+                            >
+                                <Users /> Make group ({members.size + 1})
+                            </Button>
+                        </div>
+                    </form>
+                )}
+                <div className={cn('relative', groupMode && 'hidden')}>
                     <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
                         value={q}
@@ -642,7 +737,12 @@ function PeoplePicker({
                         autoFocus
                     />
                 </div>
-                <ul className="max-h-[60vh] divide-y overflow-y-auto rounded-md border">
+                <ul
+                    className={cn(
+                        'max-h-[60vh] divide-y overflow-y-auto rounded-md border',
+                        groupMode && 'hidden',
+                    )}
+                >
                     {!q.trim() && (
                         <li>
                             <Link
@@ -664,6 +764,29 @@ function PeoplePicker({
                                     </p>
                                 </div>
                             </Link>
+                        </li>
+                    )}
+                    {!q.trim() && (
+                        <li>
+                            <button
+                                type="button"
+                                onClick={() => setGroupMode(true)}
+                                className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-muted/60"
+                            >
+                                <ChatAvatar
+                                    name="New group"
+                                    type="group"
+                                    className="size-9"
+                                />
+                                <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium">
+                                        New group
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                        A chat with a few people, with a name
+                                    </p>
+                                </div>
+                            </button>
                         </li>
                     )}
                     {shown.map((p) => (
