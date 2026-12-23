@@ -1,7 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     ChartNoAxesCombined,
-    Coins,
+    Heart,
     ArrowLeft,
     Bell,
     Boxes,
@@ -113,7 +113,7 @@ export function AppSidebar() {
                     badgeText:
                         chatUnreadCount > 99 ? '99+' : String(chatUnreadCount),
                 },
-                { title: 'Points', href: '/points', icon: Coins },
+                { title: 'Remmies', href: '/points', icon: Heart },
             ],
         },
     ];

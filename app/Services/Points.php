@@ -11,7 +11,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Gold points: what people earn (finishing tasks, streaks, filling in item details),
+ * Remmies (the app's reward points; called "points" in the code): what people earn (finishing tasks, streaks, filling in item details),
  * badges worked out from that, the leaderboard, and the balance left to spend on rewards.
  */
 class Points

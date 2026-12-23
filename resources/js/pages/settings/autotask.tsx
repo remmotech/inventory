@@ -269,7 +269,7 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
                             ],
                             [
                                 'Reward the team for finishing work',
-                                `Time on tickets earns gold points: ${points.billable} for each half hour of ${points.billableTypes} (the work we can bill properly), ${points.minimum} for each half hour of ${points.minimumTypes} (minimum service charge, at least ${points.minimum} even under half an hour), ${points.other} for each half hour of any other work type, and ${points.ticket} more when a ticket moves past Waiting To Complete. People are motivated to get tasks done and log their time.`,
+                                `Time on tickets earns Remmies: ${points.billable} for each half hour of ${points.billableTypes} (the work we can bill properly), ${points.minimum} for each half hour of ${points.minimumTypes} (minimum service charge, at least ${points.minimum} even under half an hour), ${points.other} for each half hour of any other work type, and ${points.ticket} more when a ticket moves past Waiting To Complete. People are motivated to get tasks done and log their time.`,
                             ],
                             [
                                 'Nothing is lost if it’s off',
@@ -293,10 +293,10 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
 
                 {configured && (
                     <div className="space-y-1.5 rounded-lg border p-4 text-sm">
-                        <p className="font-medium">Gold points from Autotask</p>
+                        <p className="font-medium">Remmies from Autotask</p>
                         <p className="text-muted-foreground">
                             {points.people.length
-                                ? `Earning points: ${points.people.join(', ')} (matched to Autotask by email).`
+                                ? `Earning Remmies: ${points.people.join(', ')} (matched to Autotask by email).`
                                 : 'Nobody matched yet: a team member’s email here has to be the same as in Autotask.'}{' '}
                             Checked every half hour
                             {points.checkedAt

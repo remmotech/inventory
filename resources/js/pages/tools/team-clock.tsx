@@ -1,7 +1,8 @@
 import { Head, Link, usePage, usePoll } from '@inertiajs/react';
-import { Coins, Info, PlugZap } from 'lucide-react';
+import { Info, PlugZap } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader, PageShell } from '@/components/inventory/page';
+import { RemmyCoin, remmies } from '@/components/points/remmy-coin';
 import { cn } from '@/lib/utils';
 
 type Level = 'silver' | 'gold' | 'diamond';
@@ -471,7 +472,7 @@ export default function TeamClock(p: Props) {
                                                 </span>
                                             )}
                                         </span>
-                                        <span className="w-10 text-right text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                        <span className="w-10 text-right text-xs font-semibold text-pink-700 dark:text-pink-300">
                                             {d.points > 0 ? `+${d.points}` : ''}
                                         </span>
                                     </li>
@@ -488,7 +489,7 @@ export default function TeamClock(p: Props) {
                     <aside className="space-y-4 text-sm">
                         <div className="rounded-xl border bg-card p-4">
                             <p className="flex items-center gap-1.5 font-semibold">
-                                <Coins className="size-4 text-amber-600" />
+                                <RemmyCoin className="size-4" />
                                 Daily levels
                             </p>
                             <ul className="mt-2 space-y-1.5">
@@ -508,15 +509,15 @@ export default function TeamClock(p: Props) {
                                             </span>{' '}
                                             {l.at}% of the day
                                         </span>
-                                        <span className="font-semibold text-amber-700 dark:text-amber-300">
-                                            {l.points} pts
+                                        <span className="font-semibold text-pink-700 dark:text-pink-300">
+                                            {remmies(l.points)}
                                         </span>
                                     </li>
                                 ))}
                             </ul>
                             <p className="mt-2 text-xs text-muted-foreground">
-                                Points for the day, on top of the Autotask
-                                points for time and tickets. Reaching a higher
+                                Remmies for the day, on top of the Autotask
+                                Remmies for time and tickets. Reaching a higher
                                 level tops you up to its amount.
                             </p>
                         </div>

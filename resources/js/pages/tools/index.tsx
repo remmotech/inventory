@@ -39,7 +39,7 @@ const TOOLS: Tool[] = [
 const TEAM_CLOCK: Tool = {
     title: 'Team clock',
     description:
-        'Today’s Autotask ticket time for everyone, toward the working day — and your past days. Silver, Gold and Diamond days earn points.',
+        'Today’s Autotask ticket time for everyone, toward the working day — and your past days. Silver, Gold and Diamond days earn Remmies.',
     href: '/tools/team-clock',
     icon: Gauge,
 };

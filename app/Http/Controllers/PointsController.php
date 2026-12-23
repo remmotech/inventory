@@ -90,7 +90,7 @@ class PointsController extends Controller
             }
 
             if (Points::balance($me) < $reward->cost) {
-                throw ValidationException::withMessages(['reward' => 'Not enough points yet.']);
+                throw ValidationException::withMessages(['reward' => 'Not enough Remmies yet.']);
             }
 
             RewardRedemption::create(['reward_id' => $reward->id, 'user_id' => $me->id, 'title' => $reward->title, 'cost' => $reward->cost, 'status' => 'pending']);
@@ -126,7 +126,7 @@ class PointsController extends Controller
             }
         });
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => "Request cancelled: your {$redemption->cost} points are back."]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Request cancelled: your {$redemption->cost} Remmies are back."]);
 
         return back();
     }
@@ -177,7 +177,7 @@ class PointsController extends Controller
         $rules = collect(Points::VALUES)->mapWithKeys(fn ($v, $k) => ["values.{$k}" => ['required', 'integer', 'min:0', 'max:1000']])->all();
         $data = $request->validate(['values' => ['required', 'array'], ...$rules]);
         \App\Models\Setting::put('points_values', collect($data['values'])->only(array_keys(Points::VALUES))->map(fn ($v) => (int) $v)->all());
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Points values saved.']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Remmies amounts saved.']);
 
         return back();
     }
@@ -225,7 +225,7 @@ class PointsController extends Controller
                 'id' => $p->id,
                 'amount' => $p->amount,
                 'reason' => $p->reason,
-                'label' => Points::LABELS[$p->reason] ?? 'Points',
+                'label' => Points::LABELS[$p->reason] ?? 'Remmies',
                 'note' => $p->note,
             ])->values(),
             'rewards' => RewardRedemption::where('user_id', $me->id)->where('status', 'given')
@@ -266,7 +266,7 @@ class PointsController extends Controller
             Points::ping($redemption->user_id); // their app opens the gift
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => $status === 'given' ? 'Marked as given.' : 'Declined: the points went back.']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $status === 'given' ? 'Marked as given.' : 'Declined: the Remmies went back.']);
 
         return back();
     }

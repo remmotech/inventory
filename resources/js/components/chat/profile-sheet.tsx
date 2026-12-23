@@ -1,5 +1,5 @@
 import { Link } from '@inertiajs/react';
-import { Coins, ListTodo, Loader2, Mail, MessageCircle } from 'lucide-react';
+import { ListTodo, Loader2, Mail, MessageCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -9,6 +9,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { RemmyCoin } from '@/components/points/remmy-coin';
 import { lastSeen } from '@/lib/when';
 
 type Profile = {
@@ -104,12 +105,12 @@ export function ProfileSheet({
                         </DialogHeader>
 
                         <div className="grid grid-cols-3 gap-2 text-center">
-                            <div className="rounded-xl bg-amber-50 p-2.5 dark:bg-amber-950/50">
-                                <p className="flex items-center justify-center gap-1 text-lg font-semibold text-amber-700 tabular-nums dark:text-amber-300">
-                                    <Coins className="size-4" /> {p.points}
+                            <div className="rounded-xl bg-pink-50 p-2.5 dark:bg-pink-950/50">
+                                <p className="flex items-center justify-center gap-1 text-lg font-semibold text-pink-700 tabular-nums dark:text-pink-300">
+                                    <RemmyCoin className="size-4" /> {p.points}
                                 </p>
                                 <p className="text-[11px] text-muted-foreground">
-                                    points
+                                    Remmies
                                 </p>
                             </div>
                             <div className="rounded-xl bg-muted p-2.5">
@@ -171,7 +172,7 @@ export function ProfileSheet({
                             ) : (
                                 <Button variant="outline" asChild>
                                     <Link href="/points">
-                                        <ListTodo /> My points and badges
+                                        <ListTodo /> My Remmies and badges
                                     </Link>
                                 </Button>
                             )}

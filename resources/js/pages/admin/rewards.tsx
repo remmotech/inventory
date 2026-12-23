@@ -1,5 +1,5 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { Check, Coins, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { Field } from '@/components/inventory/fields';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
@@ -12,6 +12,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { RemmyCoin, remmies } from '@/components/points/remmy-coin';
 import { Input } from '@/components/ui/input';
 
 type Reward = {
@@ -108,7 +109,7 @@ function RewardDialog({
                     </Field>
                     <div className="grid grid-cols-2 gap-3">
                         <Field
-                            label="Cost in points"
+                            label="Cost in Remmies"
                             htmlFor="r-cost"
                             error={form.errors.cost}
                         >
@@ -145,7 +146,7 @@ function RewardDialog({
                                 form.setData('active', v === true)
                             }
                         />
-                        Show it on the Points page
+                        Show it on the Remmies page
                     </label>
                 </form>
                 <DialogFooter>
@@ -248,7 +249,7 @@ function ValuesPanel({ values }: { values: Value[] }) {
                 ))}
                 <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
                     <p className="text-xs text-muted-foreground">
-                        Changes count from now on; points already given stay.
+                        Changes count from now on; Remmies already given stay.
                     </p>
                     <Button
                         type="submit"
@@ -302,7 +303,7 @@ export default function AdminRewards({
                                     <div className="min-w-0 flex-1 text-sm">
                                         <p className="font-medium">{r.title}</p>
                                         <p className="text-xs text-muted-foreground">
-                                            {r.user} · {r.cost} points ·{' '}
+                                            {r.user} · {remmies(r.cost)} ·{' '}
                                             {new Date(
                                                 r.at,
                                             ).toLocaleDateString()}
@@ -325,7 +326,7 @@ export default function AdminRewards({
                                         variant="outline"
                                         onClick={() =>
                                             confirm(
-                                                'Decline? The points go back to them.',
+                                                'Decline? The Remmies go back to them.',
                                             ) &&
                                             router.post(
                                                 `/admin/rewards/requests/${r.id}`,
@@ -353,7 +354,7 @@ export default function AdminRewards({
                                     <div className="min-w-0 flex-1 text-sm">
                                         <p className="font-medium">{r.title}</p>
                                         <p className="text-xs text-muted-foreground">
-                                            <Coins className="inline size-3" />{' '}
+                                            <RemmyCoin className="inline size-3" />{' '}
                                             {r.cost}
                                             {r.stock !== null &&
                                                 ` · ${r.stock} left`}

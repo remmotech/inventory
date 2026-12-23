@@ -9,7 +9,7 @@ class AutotaskPointsCommand extends Command
 {
     protected $signature = 'autotask:points';
 
-    protected $description = 'Give gold points for Autotask time entries and closed tickets, and update the Clock';
+    protected $description = 'Give Remmies for Autotask time entries and closed tickets, and update the Clock';
 
     public function handle(AutotaskPoints $points, \App\Services\Autotask\WorkClock $clock): int
     {

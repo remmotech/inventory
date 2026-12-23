@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { echo } from '@/lib/echo';
 import { cn } from '@/lib/utils';
+import { RemmyCoin, remmies } from './remmy-coin';
 import {
     LEVEL_COLORS,
     burst,
@@ -487,10 +488,8 @@ function Rays({ color = 'rgba(251,191,36,0.55)' }: { color?: string }) {
 function Coin({ size = 'size-28' }: { size?: string }) {
     return (
         <div className={cn('fx-coin-spin relative', size)}>
-            <div className="absolute inset-0 rounded-full bg-[radial-gradient(circle_at_32%_30%,#fff7c2_0%,#fbbf24_45%,#b45309_100%)] shadow-[0_0_40px_rgba(251,191,36,0.75)]" />
-            <div className="absolute inset-[16%] flex items-center justify-center rounded-full border-[3px] border-amber-800/40 text-4xl font-black text-amber-900/70">
-                ★
-            </div>
+            <div className="absolute inset-0 rounded-full shadow-[0_0_44px_rgba(237,147,177,0.8)]" />
+            <RemmyCoin className="absolute inset-0 size-full" />
         </div>
     );
 }
@@ -502,12 +501,12 @@ function PointsScene({ s }: { s: Extract<Scene, { kind: 'points' }> }) {
     return (
         <>
             <div className="relative mb-4 flex items-center justify-center">
-                <Rays />
+                <Rays color="rgba(237,147,177,0.55)" />
                 <div className="fx-pop relative">
                     <Coin />
                 </div>
             </div>
-            <p className="fx-slam bg-gradient-to-b from-[#fff7c2] to-[#f59e0b] bg-clip-text font-mono text-7xl font-black text-transparent tabular-nums drop-shadow-[0_4px_12px_rgba(245,158,11,0.6)]">
+            <p className="fx-slam bg-gradient-to-b from-[#FBEAF0] to-[#ED93B1] bg-clip-text font-mono text-7xl font-black text-transparent tabular-nums drop-shadow-[0_4px_12px_rgba(212,83,126,0.6)]">
                 +{shown}
             </p>
             {s.items.length > 1 && (
@@ -523,7 +522,7 @@ function PointsScene({ s }: { s: Extract<Scene, { kind: 'points' }> }) {
                         style={{ animationDelay: `${350 + i * 120}ms` }}
                     >
                         {it.label}{' '}
-                        <span className="font-semibold text-amber-300">
+                        <span className="font-semibold text-pink-300">
                             +{it.amount}
                         </span>
                     </li>
@@ -584,10 +583,10 @@ function LevelScene({ s }: { s: Extract<Scene, { kind: 'level' }> }) {
                 </p>
             )}
             <p
-                className="fx-rise mt-4 rounded-full bg-amber-400 px-4 py-1.5 text-lg font-black text-amber-950 shadow-lg"
+                className="fx-rise mt-4 rounded-full bg-pink-500 px-4 py-1.5 text-lg font-black text-white shadow-lg"
                 style={{ animationDelay: '650ms' }}
             >
-                +{s.points} points
+                +{remmies(s.points)}
             </p>
         </>
     );
@@ -685,7 +684,7 @@ function SpentScene({ s }: { s: Extract<Scene, { kind: 'spent' }> }) {
             <div className="relative mb-5 flex items-center justify-center pt-6">
                 <GiftBox />
             </div>
-            <p className="fx-slam font-mono text-6xl font-black text-amber-300 tabular-nums">
+            <p className="fx-slam font-mono text-6xl font-black text-pink-300 tabular-nums">
                 −{s.cost}
             </p>
             <p

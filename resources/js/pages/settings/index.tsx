@@ -17,7 +17,7 @@ const HINTS: Record<string, string> = {
     Users: 'People, invites and access',
     Activity: 'Who changed what',
     Storage: 'Disk space and clean-up',
-    Rewards: 'Prizes for gold points',
+    Rewards: 'Prizes for Remmies',
     'Game questions': '“Who’s most likely to…” questions',
     'Push notifications': 'Phone notification setup',
 };

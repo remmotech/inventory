@@ -21,7 +21,7 @@ type Particle = {
 };
 
 export const LEVEL_COLORS: Record<string, string[]> = {
-    coins: ['#fbbf24', '#f59e0b', '#fde68a', '#F07569'],
+    coins: ['#D4537E', '#ED93B1', '#FBEAF0', '#F07569', '#fbbf24'],
     silver: ['#e2e8f0', '#94a3b8', '#cbd5e1', '#ffffff', '#64748b'],
     gold: ['#fde047', '#f59e0b', '#fbbf24', '#fff7ae', '#d97706'],
     diamond: ['#7dd3fc', '#38bdf8', '#e0f2fe', '#a78bfa', '#ffffff'],
@@ -183,18 +183,21 @@ class Burst {
                     0,
                     p.size,
                 );
-                g.addColorStop(0, '#fff7c2');
-                g.addColorStop(0.45, '#fbbf24');
-                g.addColorStop(1, '#b45309');
+                g.addColorStop(0, '#FBEAF0');
+                g.addColorStop(0.45, '#E06A93');
+                g.addColorStop(1, '#993556');
                 ctx.fillStyle = g;
                 ctx.beginPath();
                 ctx.arc(0, 0, p.size, 0, Math.PI * 2);
                 ctx.fill();
-                ctx.strokeStyle = 'rgba(146, 64, 14, 0.55)';
-                ctx.lineWidth = 1.5;
+                // The heart on the coin.
+                const s = p.size * 0.5;
+                ctx.fillStyle = 'rgba(251, 234, 240, 0.95)';
                 ctx.beginPath();
-                ctx.arc(0, 0, p.size * 0.68, 0, Math.PI * 2);
-                ctx.stroke();
+                ctx.moveTo(0, s * 0.85);
+                ctx.bezierCurveTo(-s * 1.3, 0, -s * 0.9, -s, 0, -s * 0.35);
+                ctx.bezierCurveTo(s * 0.9, -s, s * 1.3, 0, 0, s * 0.85);
+                ctx.fill();
             } else {
                 ctx.rotate(p.rot);
                 ctx.scale(1, Math.abs(Math.cos(p.spin)));

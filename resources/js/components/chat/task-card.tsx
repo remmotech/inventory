@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { xsrf } from '@/lib/e2e';
+import { RemmyCoin } from '@/components/points/remmy-coin';
 import { cn } from '@/lib/utils';
 
 /** The task's words, end-to-end encrypted like a message. */
@@ -367,7 +368,8 @@ export function TaskCard({
                         `, ${new Date(state.done_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`}
                     {state.credited.length > 0 && (
                         <span className="mt-0.5 block font-medium">
-                            🪙 +{POINTS.done + (onTime ? POINTS.onTime : 0)}
+                            <RemmyCoin className="-mt-0.5 mr-0.5 size-3.5 align-middle" />
+                            +{POINTS.done + (onTime ? POINTS.onTime : 0)}
                             {state.credited.length > 1 ? ' each' : ''} for{' '}
                             {state.credited.map((id) => name(id)).join(', ')}
                             {earned && ' 🎉'}

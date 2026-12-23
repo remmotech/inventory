@@ -1,6 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    Coins,
     Gift,
     Hourglass,
     Loader2,
@@ -21,6 +20,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { celebrate } from '@/components/points/celebration';
+import { RemmyCoin, remmies } from '@/components/points/remmy-coin';
 import { cn } from '@/lib/utils';
 
 type Redemption = {
@@ -46,7 +46,7 @@ const STATUS: Record<
     pending: {
         label: 'Waiting for an admin',
         className:
-            'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+            'bg-pink-100 text-pink-900 dark:bg-pink-950 dark:text-pink-200',
     },
     given: {
         label: 'Given — enjoy!',
@@ -54,11 +54,11 @@ const STATUS: Record<
             'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
     },
     declined: {
-        label: 'Declined, points back',
+        label: 'Declined, Remmies back',
         className: 'bg-muted text-muted-foreground',
     },
     cancelled: {
-        label: 'Cancelled, points back',
+        label: 'Cancelled, Remmies back',
         className: 'bg-muted text-muted-foreground',
     },
 };
@@ -72,10 +72,10 @@ const day = (iso: string) =>
 /** History rows: points earned, spent on a reward, or given back. */
 const KIND = {
     earned: {
-        Icon: Coins,
+        Icon: RemmyCoin,
         prefix: '',
-        icon: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
-        amount: 'text-amber-700 dark:text-amber-300',
+        icon: 'bg-pink-100 text-pink-700 dark:bg-pink-950 dark:text-pink-300',
+        amount: 'text-pink-700 dark:text-pink-300',
     },
     reward: {
         Icon: Gift,
@@ -85,7 +85,7 @@ const KIND = {
     },
     refund: {
         Icon: RotateCcw,
-        prefix: 'Points back:',
+        prefix: 'Remmies back:',
         icon: 'bg-muted text-muted-foreground',
         amount: 'text-green-700 dark:text-green-400',
     },
@@ -101,7 +101,7 @@ function RewardCard({ r, onCancel }: { r: Redemption; onCancel: () => void }) {
             className={cn(
                 'flex items-start gap-3 rounded-xl border p-3',
                 r.status === 'pending' &&
-                    'border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30',
+                    'border-pink-200 bg-pink-50/60 dark:border-pink-900 dark:bg-pink-950/30',
                 back && 'opacity-75',
             )}
         >
@@ -112,7 +112,7 @@ function RewardCard({ r, onCancel }: { r: Redemption; onCancel: () => void }) {
                         ? 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300'
                         : back
                           ? 'bg-muted text-muted-foreground'
-                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+                          : 'bg-pink-100 text-pink-700 dark:bg-pink-950 dark:text-pink-300',
                 )}
             >
                 {done ? (
@@ -133,8 +133,8 @@ function RewardCard({ r, onCancel }: { r: Redemption; onCancel: () => void }) {
                     >
                         {r.title}
                     </p>
-                    <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-amber-700 tabular-nums dark:text-amber-300">
-                        <Coins className="size-3.5" /> {r.cost}
+                    <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-pink-700 tabular-nums dark:text-pink-300">
+                        <RemmyCoin className="size-3.5" /> {r.cost}
                     </span>
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -215,19 +215,19 @@ export default function PointsPage(p: Props) {
 
     return (
         <>
-            <Head title="Points" />
+            <Head title="Remmies" />
             <PageShell>
                 <PageHeader
-                    title="Points"
-                    description="Gold points for getting things done. They’re just for fun, and admins can set up rewards to spend them on."
+                    title="Remmies"
+                    description="Remmies for getting things done. They’re just for fun, and admins can set up rewards to spend them on."
                 />
 
                 <div className="grid grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-amber-100 p-4 dark:border-amber-900 dark:from-amber-950 dark:to-amber-900/40">
-                        <p className="flex items-center gap-1.5 text-sm text-amber-900 dark:text-amber-200">
-                            <Coins className="size-4" /> Your points
+                    <div className="rounded-xl border border-pink-200 bg-gradient-to-br from-pink-50 to-pink-100 p-4 dark:border-pink-900 dark:from-pink-950 dark:to-pink-900/40">
+                        <p className="flex items-center gap-1.5 text-sm text-pink-900 dark:text-pink-200">
+                            <RemmyCoin className="size-4" /> Your Remmies
                         </p>
-                        <p className="text-3xl font-bold text-amber-700 tabular-nums dark:text-amber-300">
+                        <p className="text-3xl font-bold text-pink-700 tabular-nums dark:text-pink-300">
                             {p.earned}
                         </p>
                     </div>
@@ -249,7 +249,7 @@ export default function PointsPage(p: Props) {
                                 className={cn(
                                     'flex items-center gap-2 rounded-lg border p-2.5',
                                     have.has(b.key)
-                                        ? 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/50'
+                                        ? 'border-pink-200 bg-pink-50 dark:border-pink-900 dark:bg-pink-950/50'
                                         : 'opacity-60',
                                 )}
                             >
@@ -324,8 +324,8 @@ export default function PointsPage(p: Props) {
                                     <span className="min-w-0 flex-1 truncate text-sm font-medium">
                                         {r.name}
                                     </span>
-                                    <span className="flex items-center gap-1 text-sm font-semibold text-amber-700 tabular-nums dark:text-amber-300">
-                                        <Coins className="size-3.5" />{' '}
+                                    <span className="flex items-center gap-1 text-sm font-semibold text-pink-700 tabular-nums dark:text-pink-300">
+                                        <RemmyCoin className="size-3.5" />{' '}
                                         {r.points}
                                     </span>
                                 </li>
@@ -333,7 +333,7 @@ export default function PointsPage(p: Props) {
                         </ol>
                     ) : (
                         <p className="p-4 text-sm text-muted-foreground">
-                            No points {board === 'week' ? 'this week' : 'yet'}.
+                            No Remmies {board === 'week' ? 'this week' : 'yet'}.
                             Finish a task in a chat to get on the board.
                         </p>
                     )}
@@ -373,7 +373,7 @@ export default function PointsPage(p: Props) {
                                         className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
                                     >
                                         <span>{w.label}</span>
-                                        <span className="shrink-0 font-semibold text-amber-700 dark:text-amber-300">
+                                        <span className="shrink-0 font-semibold text-pink-700 dark:text-pink-300">
                                             +{w.points}
                                         </span>
                                     </li>
@@ -418,7 +418,7 @@ export default function PointsPage(p: Props) {
                                         }
                                         onClick={() => setSpending(r)}
                                     >
-                                        <Coins /> {r.cost}
+                                        <RemmyCoin /> {r.cost}
                                     </Button>
                                 </li>
                             ))}
@@ -535,7 +535,7 @@ export default function PointsPage(p: Props) {
                     {spending && (
                         <>
                             <DialogHeader className="items-center text-center">
-                                <span className="flex size-14 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                                <span className="flex size-14 items-center justify-center rounded-full bg-pink-100 text-pink-700 dark:bg-pink-950 dark:text-pink-300">
                                     <Gift className="size-7" />
                                 </span>
                                 <DialogTitle className="pt-1">
@@ -543,7 +543,7 @@ export default function PointsPage(p: Props) {
                                 </DialogTitle>
                                 <DialogDescription>
                                     {spending.description ??
-                                        'Spend your points on this reward?'}
+                                        'Spend your Remmies on this reward?'}
                                 </DialogDescription>
                             </DialogHeader>
                             <div className="space-y-1.5 rounded-xl bg-muted/60 p-3 text-sm">
@@ -551,8 +551,8 @@ export default function PointsPage(p: Props) {
                                     <span className="text-muted-foreground">
                                         Costs
                                     </span>
-                                    <span className="flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
-                                        <Coins className="size-3.5" />
+                                    <span className="flex items-center gap-1 font-semibold text-pink-700 dark:text-pink-300">
+                                        <RemmyCoin className="size-3.5" />
                                         {spending.cost}
                                     </span>
                                 </p>
@@ -598,9 +598,9 @@ export default function PointsPage(p: Props) {
                                     {busy ? (
                                         <Loader2 className="animate-spin" />
                                     ) : (
-                                        <Coins />
+                                        <RemmyCoin />
                                     )}
-                                    Spend {spending.cost} points
+                                    Spend {remmies(spending.cost)}
                                 </Button>
                             </DialogFooter>
                         </>
@@ -619,8 +619,8 @@ export default function PointsPage(p: Props) {
                                 <DialogTitle>Cancel this request?</DialogTitle>
                                 <DialogDescription>
                                     “{cancelling.title}” won’t be handed over,
-                                    and your {cancelling.cost} points come back
-                                    right away.
+                                    and your {remmies(cancelling.cost)} come
+                                    back right away.
                                 </DialogDescription>
                             </DialogHeader>
                             <DialogFooter className="gap-2">
@@ -655,4 +655,4 @@ export default function PointsPage(p: Props) {
     );
 }
 
-PointsPage.layout = { breadcrumbs: [{ title: 'Points', href: '/points' }] };
+PointsPage.layout = { breadcrumbs: [{ title: 'Remmies', href: '/points' }] };
