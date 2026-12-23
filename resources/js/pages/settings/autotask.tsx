@@ -257,6 +257,10 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
                                 'A ticket number is checked against Autotask before a charge posts, and a charge is never posted twice. If something fails, the reason shows on the charge so you can fix it and post again.',
                             ],
                             [
+                                'Reward the team for finishing work',
+                                'Autotask keeps track of the tickets and tasks your team closes. With it connected, finished work can be rewarded with the app’s gold points, so people are motivated to get tasks done.',
+                            ],
+                            [
                                 'Nothing is lost if it’s off',
                                 'Without Autotask, customers and charges simply stay in this app, and you can connect any time later.',
                             ],
