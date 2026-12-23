@@ -13,4 +13,6 @@ export type NavItem = {
     isActive?: boolean;
     /** Red count bubble (e.g. overdue rentals). Hidden when 0. */
     badge?: number;
+    /** Other pages that belong to this item (it stays highlighted there). */
+    also?: string[];
 };

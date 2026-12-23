@@ -1,11 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import {
-    CalendarClock,
-    CalendarDays,
-    CalendarPlus,
-    Plus,
-    Search,
-} from 'lucide-react';
+import { CalendarClock, CalendarPlus, Plus, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
     EmptyState,
@@ -16,6 +10,7 @@ import {
 } from '@/components/inventory/page';
 import { money as moneyText } from '@/components/inventory/customer-bits';
 import { RentalRow } from '@/components/inventory/rental-row';
+import { RentalsTabs } from '@/components/inventory/rentals-tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
@@ -101,11 +96,6 @@ export default function RentalsIndex({
                                 </Link>
                             </Button>
                             <Button variant="outline" asChild>
-                                <Link href="/rentals/calendar">
-                                    <CalendarDays /> Calendar
-                                </Link>
-                            </Button>
-                            <Button variant="outline" asChild>
                                 <Link href="/reservations/create">
                                     <CalendarPlus /> Reserve
                                 </Link>
@@ -113,6 +103,8 @@ export default function RentalsIndex({
                         </div>
                     }
                 />
+
+                <RentalsTabs />
 
                 {counts.overdue > 0 && tab !== 'overdue' && (
                     <button

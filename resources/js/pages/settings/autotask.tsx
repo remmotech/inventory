@@ -231,6 +231,51 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
                     </Button>
                 </div>
 
+                {/* After the how-to-connect: why it's worth it. */}
+                <div className="space-y-3 rounded-lg border p-4">
+                    <p className="text-sm font-medium">
+                        {configured
+                            ? 'What the connection does for you'
+                            : 'Why connect Autotask'}
+                    </p>
+                    <ul className="space-y-2.5 text-sm">
+                        {[
+                            [
+                                'No double typing',
+                                'Your Autotask companies come in as customers on their own (every morning, or with Sync customers now), with their phone and address.',
+                            ],
+                            [
+                                'Charges go straight to billing',
+                                'Sales and rental charges post to the customer’s contract or ticket in Autotask, so they land on the invoice without re-entering them.',
+                            ],
+                            [
+                                'Tax handled right',
+                                'Taxable and non-taxable items post with the right billing code.',
+                            ],
+                            [
+                                'Fewer mistakes',
+                                'A ticket number is checked against Autotask before a charge posts, and a charge is never posted twice. If something fails, the reason shows on the charge so you can fix it and post again.',
+                            ],
+                            [
+                                'Nothing is lost if it’s off',
+                                'Without Autotask, customers and charges simply stay in this app, and you can connect any time later.',
+                            ],
+                        ].map(([title, text]) => (
+                            <li key={title} className="flex gap-2.5">
+                                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[#D45F54]" />
+                                <span>
+                                    <span className="font-medium">
+                                        {title}.
+                                    </span>{' '}
+                                    <span className="text-muted-foreground">
+                                        {text}
+                                    </span>
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+
                 {result && !result.ok && (
                     <p className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
                         <XCircle className="mt-0.5 size-4 shrink-0" />{' '}

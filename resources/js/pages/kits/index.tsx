@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { Package, Plus } from 'lucide-react';
 import { Pill } from '@/components/inventory/badges';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { RentalsTabs } from '@/components/inventory/rentals-tabs';
 import { Button } from '@/components/ui/button';
 
 export type KitItem = {
@@ -22,11 +23,11 @@ export type Kit = {
 export default function Kits({ kits }: { kits: Kit[] }) {
     return (
         <>
-            <Head title="Kits" />
+            <Head title="Rentals" />
             <PageShell>
                 <PageHeader
-                    title="Kits"
-                    description="Sets of items rented out together: one scan of the kit's label rents out everything in it, and they come back together."
+                    title="Rentals"
+                    description="Kits: sets of items rented out together. One scan of a kit's label rents out everything in it, and they come back together."
                     actions={
                         <Button asChild>
                             <Link href="/kits/create">
@@ -35,6 +36,8 @@ export default function Kits({ kits }: { kits: Kit[] }) {
                         </Button>
                     }
                 />
+
+                <RentalsTabs />
                 {kits.length ? (
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {kits.map((k) => (
@@ -88,4 +91,9 @@ export default function Kits({ kits }: { kits: Kit[] }) {
     );
 }
 
-Kits.layout = { breadcrumbs: [{ title: 'Kits', href: '/kits' }] };
+Kits.layout = {
+    breadcrumbs: [
+        { title: 'Rentals', href: '/rentals' },
+        { title: 'Kits', href: '/kits' },
+    ],
+};

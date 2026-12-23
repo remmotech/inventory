@@ -414,7 +414,13 @@ export function friendlyUpdateError(message: string): string {
             message,
         )
     ) {
-        return 'Your phone is out of storage space, so the update can’t be saved. Free up some space (Settings → Storage), then tap Try again.';
+        // "Failed to allocate 5150183 because only 0 allocatable": how much it needed.
+        const bytes = Number(/allocate (\d+)/i.exec(message)?.[1] ?? 0);
+        const need = bytes
+            ? ` It needs about ${Math.max(1, Math.ceil((bytes * 2) / 1_048_576))} MB free.`
+            : '';
+
+        return `Your phone is out of storage space, so the update can’t be saved.${need} Free up some space (Settings → Storage), then tap Try again.`;
     }
 
     return message;
@@ -429,6 +435,7 @@ type UpdateState =
     | { step: 'downloading'; percent: number } // 1.2.2+: in the background
     | { step: 'ready' } // 1.2.2+: installs when the app is left alone
     | { step: 'restarting' } // 1.2.2+: "Restart now"
+    | { step: 'retrying' }
     | { step: 'error'; message: string };
 
 /**
@@ -519,7 +526,7 @@ function UpdateBanner({
             }
 
             if (started.current) {
-                return; // Already downloading / ready.
+                return; // Already downloading / ready (a failed install resets this).
             }
 
             let can: Awaited<ReturnType<AppUpdater['canInstall']>>;
@@ -544,6 +551,14 @@ function UpdateBanner({
 
             if (!can.allowed) {
                 setState({ step: 'allow' });
+            } else if (
+                can.features?.includes('background') &&
+                can.lastError &&
+                can.readySha256?.toLowerCase() === update.sha256?.toLowerCase()
+            ) {
+                // Downloaded, but the quiet install failed (e.g. phone storage full): say so,
+                // and Try again installs the file that's already here.
+                setState({ step: 'error', message: can.lastError });
             } else if (can.features?.includes('background')) {
                 void startBackground(
                     updater,
@@ -618,6 +633,9 @@ function UpdateBanner({
             const updater = (await appUpdater())?.api;
             await updater?.installNow();
         } catch (e) {
+            // Not under way any more: Try again, or coming back to the app, can start over
+            // straight away (no reload needed).
+            started.current = false;
             setState({
                 step: 'error',
                 message:
@@ -628,11 +646,33 @@ function UpdateBanner({
         }
     };
 
+    /**
+     * Try again (e.g. after freeing space): if the update is already downloaded and checked,
+     * install it now; otherwise download it again. Right away, no reload needed.
+     */
     const tryAgain = async () => {
+        setState({ step: 'retrying' });
         const updater = (await appUpdater().catch(() => null))?.api;
-        const can = await updater?.canInstall().catch(() => null);
+        const can = await updater
+            ?.canInstall()
+            .catch(
+                () =>
+                    null as Awaited<
+                        ReturnType<AppUpdater['canInstall']>
+                    > | null,
+            );
 
         if (updater && can?.features?.includes('background')) {
+            if (
+                can.readySha256 &&
+                can.readySha256.toLowerCase() === update.sha256?.toLowerCase()
+            ) {
+                await restartNow();
+
+                return;
+            }
+
+            started.current = false;
             void startBackground(updater, false);
         } else {
             setState({ step: 'countdown', seconds: 0 });
@@ -682,6 +722,7 @@ function UpdateBanner({
         allow: 'Allow this app to install its own updates (once) — then updates install by themselves.',
         countdown: `Updating in ${state.step === 'countdown' ? state.seconds : 0}s… The app closes for a moment; open it again.`,
         installing: 'Installing… The app closes for a moment; open it again.',
+        retrying: 'Trying again…',
         downloading: `Downloading in the background… ${state.step === 'downloading' ? state.percent : 0}%. Keep working.`,
         ready: 'Ready. It installs by itself when you leave the app for a minute, or restart now.',
         restarting: '',
@@ -691,7 +732,7 @@ function UpdateBanner({
     return (
         <div className="fixed inset-x-3 bottom-20 z-40 rounded-xl border bg-background p-3 shadow-lg md:inset-x-auto md:right-4 md:bottom-4 md:max-w-sm">
             <div className="flex items-start gap-3">
-                {state.step === 'downloading' ? (
+                {state.step === 'downloading' || state.step === 'retrying' ? (
                     <Loader2 className="mt-0.5 size-5 shrink-0 animate-spin text-primary" />
                 ) : (
                     <Download className="mt-0.5 size-5 shrink-0 text-primary" />
@@ -703,7 +744,7 @@ function UpdateBanner({
                     </p>
                     <p className="text-muted-foreground">{text[state.step]}</p>
                 </div>
-                {state.step !== 'installing' && (
+                {state.step !== 'installing' && state.step !== 'retrying' && (
                     <Button
                         size="icon"
                         variant="ghost"

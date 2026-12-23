@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useMemo } from 'react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
+import { RentalsTabs } from '@/components/inventory/rentals-tabs';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Reservation } from '@/pages/reservations/form';
@@ -104,10 +105,10 @@ export default function RentalsCalendar({
 
     return (
         <>
-            <Head title="Rentals calendar" />
+            <Head title="Rentals" />
             <PageShell className="max-w-none">
                 <PageHeader
-                    title="Rentals calendar"
+                    title="Rentals"
                     description="What's out and what's reserved, by item. Tap an empty day to reserve that item."
                     actions={
                         <div className="flex flex-wrap gap-2">
@@ -116,12 +117,11 @@ export default function RentalsCalendar({
                                     <CalendarPlus /> New reservation
                                 </Link>
                             </Button>
-                            <Button variant="outline" asChild>
-                                <Link href="/rentals">Rentals list</Link>
-                            </Button>
                         </div>
                     }
                 />
+
+                <RentalsTabs />
 
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                     <Button

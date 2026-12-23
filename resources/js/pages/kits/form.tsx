@@ -226,6 +226,7 @@ export default function KitForm({ kit, items }: Props) {
 
 KitForm.layout = {
     breadcrumbs: [
+        { title: 'Rentals', href: '/rentals' },
         { title: 'Kits', href: '/kits' },
         { title: 'Kit', href: '#' },
     ],

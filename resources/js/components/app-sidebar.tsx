@@ -2,7 +2,6 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     ChartNoAxesCombined,
     Coins,
-    Package,
     ArrowLeft,
     Bell,
     Boxes,
@@ -57,11 +56,11 @@ export function AppSidebar() {
         { title: 'Items', href: '/items', icon: Boxes },
         {
             title: 'Rentals',
+            also: ['/kits', '/reservations'],
             href: '/rentals',
             icon: CalendarClock,
             badge: overdueRentals,
         },
-        { title: 'Kits', href: '/kits', icon: Package },
         { title: 'Points', href: '/points', icon: Coins },
         {
             title: 'Customers',

@@ -338,6 +338,7 @@ export default function KitShow({ kit, labelUrl, customers, rentals }: Props) {
 
 KitShow.layout = {
     breadcrumbs: [
+        { title: 'Rentals', href: '/rentals' },
         { title: 'Kits', href: '/kits' },
         { title: 'Kit', href: '#' },
     ],
