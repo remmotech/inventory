@@ -148,6 +148,10 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
         Route::get('activity', [\App\Http\Controllers\ActivityController::class, 'index'])->name('activity.index');
 
         Route::get('rewards', [\App\Http\Controllers\PointsController::class, 'admin'])->name('rewards.index');
+        Route::get('days-off', [\App\Http\Controllers\DaysOffController::class, 'index'])->name('days-off.index');
+        Route::post('days-off', [\App\Http\Controllers\DaysOffController::class, 'store'])->name('days-off.store');
+        Route::post('days-off/yom-tov', [\App\Http\Controllers\DaysOffController::class, 'yomTov'])->name('days-off.yom-tov');
+        Route::delete('days-off/{dayOff}', [\App\Http\Controllers\DaysOffController::class, 'destroy'])->name('days-off.destroy');
         Route::put('rewards/values', [\App\Http\Controllers\PointsController::class, 'updateValues'])->name('rewards.values');
         Route::post('rewards', [\App\Http\Controllers\PointsController::class, 'storeReward'])->name('rewards.store');
         Route::put('rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'updateReward'])->name('rewards.update');

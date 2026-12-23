@@ -15,12 +15,17 @@ type Person = {
     percent: number | null;
     level: Level | null;
     before: { day: string; percent: number | null; level: Level | null } | null;
+    /** Their own day (a personal day off or short day changes it). */
+    target: number;
+    day: { start: string; end: string } | null;
+    off: string | null;
 };
 type MyDay = {
     date: string;
     hours: number;
     billable: number;
     target: number;
+    off?: string | null;
     percent: number | null;
     level: Level | null;
     points: number;
@@ -32,6 +37,8 @@ type Props = {
     target: number;
     day: { start: string; end: string } | null;
     schedule: { day: string; start: string; end: string }[];
+    offToday: { label: string; ends_at: string | null } | null;
+    upcoming: { date: string; label: string; ends_at: string | null }[];
     timezone: string;
     levels: LevelRow[];
     board: { people: Person[] };
@@ -177,16 +184,25 @@ function Ring({
 function PersonCard({
     p,
     me,
-    target,
-    through,
+    now,
     levels,
 }: {
     p: Person;
     me: boolean;
-    target: number;
-    through: number | null;
+    now: number;
     levels: LevelRow[];
 }) {
+    const target = p.target;
+    const through = p.day
+        ? Math.min(
+              1,
+              Math.max(
+                  0,
+                  (now - Date.parse(p.day.start)) /
+                      (Date.parse(p.day.end) - Date.parse(p.day.start)),
+              ),
+          )
+        : null;
     const expected = (through ?? 0) * target;
     const gap = expected - p.hours;
     const next = nextLevel(p.percent, levels);
@@ -268,9 +284,14 @@ function PersonCard({
                     )}
                 </>
             ) : (
-                <p className="mt-3 font-mono text-lg tabular-nums">
-                    {h(p.hours)}
-                </p>
+                <>
+                    <p className="mt-3 font-mono text-lg tabular-nums">
+                        {h(p.hours)}
+                    </p>
+                    <span className="mt-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
+                        {p.off ?? 'Day off'}
+                    </span>
+                </>
             )}
             <p className="mt-1 text-xs text-muted-foreground">
                 {h(p.billable)} billable
@@ -292,7 +313,7 @@ export default function TeamClock(p: Props) {
         (a, b) => Number(b.id === p.meId) - Number(a.id === p.meId),
     );
     const together = people.reduce((s, x) => s + x.hours, 0);
-    const teamTarget = p.target * people.length;
+    const teamTarget = people.reduce((s, x) => s + x.target, 0);
     const teamPct = teamTarget
         ? Math.floor((together / teamTarget) * 100)
         : null;
@@ -352,6 +373,8 @@ export default function TeamClock(p: Props) {
                                     </span>{' '}
                                     of {h(teamTarget)}
                                 </>
+                            ) : p.offToday ? (
+                                `${p.offToday.label} — no clock today.`
                             ) : (
                                 'Day off — no clock today.'
                             )}
@@ -410,8 +433,7 @@ export default function TeamClock(p: Props) {
                                 key={x.id}
                                 p={x}
                                 me={x.id === p.meId}
-                                target={p.target}
-                                through={through}
+                                now={now}
                                 levels={p.levels}
                             />
                         ))}
@@ -453,7 +475,7 @@ export default function TeamClock(p: Props) {
                                             {h(d.hours)}
                                             {d.target > 0
                                                 ? ` of ${h(d.target)}`
-                                                : ' · day off'}
+                                                : ` · ${d.off ?? 'day off'}`}
                                         </span>
                                         {d.percent !== null && (
                                             <span className="w-12 text-right font-semibold tabular-nums">
@@ -534,6 +556,30 @@ export default function TeamClock(p: Props) {
                                 ))}
                                 <li>Sat, Sun off</li>
                             </ul>
+                            {p.upcoming.length > 0 && (
+                                <>
+                                    <p className="mt-3 text-xs font-semibold text-foreground">
+                                        Coming up
+                                    </p>
+                                    <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                                        {p.upcoming.map((u) => (
+                                            <li key={u.date + u.label}>
+                                                {new Date(
+                                                    `${u.date}T12:00:00`,
+                                                ).toLocaleDateString([], {
+                                                    weekday: 'short',
+                                                    month: 'short',
+                                                    day: 'numeric',
+                                                })}
+                                                : {u.label}
+                                                {u.ends_at
+                                                    ? ` (until ${ampm(u.ends_at)})`
+                                                    : ''}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </>
+                            )}
                             <p className="mt-2 text-xs text-muted-foreground">
                                 Your Autotask ticket time for the day counts
                                 toward the clock. It updates every minute or

@@ -2,6 +2,7 @@
 
 namespace App\Services\Autotask;
 
+use App\Models\DayOff;
 use App\Models\Point;
 use App\Models\Setting;
 use App\Models\User;
@@ -26,8 +27,22 @@ class WorkClock
         return CarbonImmutable::now(config('inventory.clock.timezone'))->startOfDay();
     }
 
-    /** [start, end] for this day, as times on that day, or null on a day off. */
-    public static function hoursOf(CarbonImmutable $day): ?array
+    /** Days off on a date (loaded once per date per request). @return \Illuminate\Support\Collection<int, DayOff> */
+    private static function daysOffOn(string $date): \Illuminate\Support\Collection
+    {
+        return once(fn () => DayOff::whereDate('date', $date)->get());
+    }
+
+    /** The day off (or short day) that applies to this person on this day: theirs first, then everyone's. */
+    public static function dayOff(CarbonImmutable $day, ?int $userId = null): ?DayOff
+    {
+        $all = self::daysOffOn($day->toDateString());
+
+        return ($userId ? $all->firstWhere('user_id', $userId) : null) ?? $all->firstWhere('user_id', null);
+    }
+
+    /** [start, end] for this day (for this person), or null on a day off. */
+    public static function hoursOf(CarbonImmutable $day, ?int $userId = null): ?array
     {
         $span = config('inventory.clock.schedule')[$day->dayOfWeekIso] ?? null;
 
@@ -35,31 +50,44 @@ class WorkClock
             return null;
         }
 
-        $at = fn (string $hm) => $day->setTimezone(config('inventory.clock.timezone'))->startOfDay()->setTimeFromTimeString($hm);
+        $off = self::dayOff($day, $userId);
 
-        return [$at($span[0]), $at($span[1])];
+        if ($off && ! $off->ends_at) {
+            return null;
+        }
+
+        $at = fn (string $hm) => $day->setTimezone(config('inventory.clock.timezone'))->startOfDay()->setTimeFromTimeString($hm);
+        $start = $at($span[0]);
+        $end = $at($span[1]);
+
+        // A short day ends early (never later than usual).
+        if ($off && $off->ends_at) {
+            $end = $end->min($at($off->ends_at));
+        }
+
+        return $end->gt($start) ? [$start, $end] : null;
     }
 
     /** Hours that make 100% on this day (0 on a day off). */
-    public static function target(CarbonImmutable $day): float
+    public static function target(CarbonImmutable $day, ?int $userId = null): float
     {
-        $span = self::hoursOf($day);
+        $span = self::hoursOf($day, $userId);
 
         return $span ? round($span[0]->diffInMinutes($span[1]) / 60, 2) : 0.0;
     }
 
     /** % of the day's hours, or null on a day off. */
-    public static function percent(float $hours, CarbonImmutable $day): ?int
+    public static function percent(float $hours, CarbonImmutable $day, ?int $userId = null): ?int
     {
-        $target = self::target($day);
+        $target = self::target($day, $userId);
 
         return $target > 0 ? (int) floor($hours / $target * 100 + 1e-9) : null;
     }
 
     /** "silver" | "gold" | "diamond" | null. */
-    public static function level(float $hours, CarbonImmutable $day): ?string
+    public static function level(float $hours, CarbonImmutable $day, ?int $userId = null): ?string
     {
-        $pct = self::percent($hours, $day);
+        $pct = self::percent($hours, $day, $userId);
         $reached = null;
 
         foreach (config('inventory.clock.levels') as $name => $at) {
@@ -142,7 +170,7 @@ class WorkClock
      */
     private function levelPoints(User $user, CarbonImmutable $day, float $hours): void
     {
-        $level = self::level($hours, $day);
+        $level = self::level($hours, $day, $user->id);
         $from = Setting::get('clock_points_from');
 
         if ($from === null) {
@@ -158,7 +186,7 @@ class WorkClock
         $owed = Points::value("clock_{$level}") - $already;
 
         if ($owed > 0) {
-            Points::award($user, $owed, "clock_{$level}", 'clock', $source, ucfirst($level).' on '.$day->format('M j').' ('.self::percent($hours, $day).'%)');
+            Points::award($user, $owed, "clock_{$level}", 'clock', $source, ucfirst($level).' on '.$day->format('M j').' ('.self::percent($hours, $day, $user->id).'%)');
         }
     }
 
@@ -198,19 +226,25 @@ class WorkClock
                 $w = $rows[$u->id] ?? null;
                 $before = WorkDay::where('user_id', $u->id)->where('date', '<', $day->toDateString())
                     ->where('hours', '>', 0)->orderByDesc('date')->limit(10)->get()
-                    ->first(fn (WorkDay $w) => self::target(self::dayOf($w)) > 0);
+                    ->first(fn (WorkDay $w) => self::target(self::dayOf($w), $u->id) > 0);
+                $span = self::hoursOf($day, $u->id);
+                $off = self::dayOff($day, $u->id);
 
                 return [
                     'id' => $u->id,
                     'name' => $u->name,
                     'hours' => $w?->hours ?? 0.0,
                     'billable' => $w?->billable_hours ?? 0.0,
-                    'percent' => self::percent($w?->hours ?? 0.0, $day),
-                    'level' => self::level($w?->hours ?? 0.0, $day),
+                    // Their own day: shorter or off when there's a day off for them (or everyone).
+                    'target' => self::target($day, $u->id),
+                    'day' => $span ? ['start' => $span[0]->toIso8601String(), 'end' => $span[1]->toIso8601String()] : null,
+                    'off' => $off?->label,
+                    'percent' => self::percent($w?->hours ?? 0.0, $day, $u->id),
+                    'level' => self::level($w?->hours ?? 0.0, $day, $u->id),
                     'before' => $before ? [
                         'day' => $before->date->format('D'),
-                        'percent' => self::percent($before->hours, self::dayOf($before)),
-                        'level' => self::level($before->hours, self::dayOf($before)),
+                        'percent' => self::percent($before->hours, self::dayOf($before), $u->id),
+                        'level' => self::level($before->hours, self::dayOf($before), $u->id),
                     ] : null,
                 ];
             })->values()->all(),
@@ -229,14 +263,15 @@ class WorkClock
 
         return WorkDay::where('user_id', $user->id)->where('date', '>=', self::today()->subDays($days)->toDateString())
             ->orderByDesc('date')->get()
-            ->filter(fn (WorkDay $w) => $w->hours > 0 || self::target(self::dayOf($w)) > 0)
+            ->filter(fn (WorkDay $w) => $w->hours > 0 || self::target(self::dayOf($w), $user->id) > 0 || self::dayOff(self::dayOf($w), $user->id))
             ->map(fn (WorkDay $w) => [
                 'date' => $w->date->toDateString(),
                 'hours' => $w->hours,
                 'billable' => $w->billable_hours,
-                'target' => self::target(self::dayOf($w)),
-                'percent' => self::percent($w->hours, self::dayOf($w)),
-                'level' => self::level($w->hours, self::dayOf($w)),
+                'target' => self::target(self::dayOf($w), $user->id),
+                'off' => self::dayOff(self::dayOf($w), $user->id)?->label,
+                'percent' => self::percent($w->hours, self::dayOf($w), $user->id),
+                'level' => self::level($w->hours, self::dayOf($w), $user->id),
                 'points' => (int) ($points[(int) $w->date->format('Ymd')] ?? 0),
             ])->values();
     }

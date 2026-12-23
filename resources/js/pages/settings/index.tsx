@@ -18,6 +18,7 @@ const HINTS: Record<string, string> = {
     Activity: 'Who changed what',
     Storage: 'Disk space and clean-up',
     Rewards: 'Prizes for Remmies',
+    'Days off': 'Yom Tov and days off for the Team clock',
     'Game questions': '“Who’s most likely to…” questions',
     'Push notifications': 'Phone notification setup',
 };
