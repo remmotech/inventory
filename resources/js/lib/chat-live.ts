@@ -19,7 +19,8 @@ export type ChatMessage = {
         | 'file'
         | 'location'
         | 'contact'
-        | 'game';
+        | 'game'
+        | 'task';
     /** Call notes: which call, voice/video, how it went, how long (seconds). */
     meta?: {
         call_id?: number;

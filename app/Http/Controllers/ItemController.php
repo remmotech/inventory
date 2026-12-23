@@ -239,8 +239,10 @@ class ItemController extends Controller
             unset($data['purchase_price'], $data['bought_tax_exempt']);
         }
 
+        $had = ['price' => $item->purchase_price !== null, 'serial' => filled($item->serial_number), 'photo' => $item->photos()->exists()];
         $item->update($data);
         $photos->sync($item, $request);
+        $this->pointsForDetails($request->user(), $item, $had);
 
         // Back above the threshold? Allow a future low-stock alert again.
         if (! $item->is_low_stock && $item->low_stock_alerted_at) {
@@ -378,5 +380,22 @@ class ItemController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Gold points for filling in what an item was missing: a purchase price, a serial number,
+     * a photo (once per item and detail, so deleting and re-adding doesn't pay again).
+     *
+     * @param  array{price: bool, serial: bool, photo: bool}  $had
+     */
+    private function pointsForDetails(\App\Models\User $user, Item $item, array $had): void
+    {
+        $now = ['price' => $item->purchase_price !== null, 'serial' => filled($item->serial_number), 'photo' => $item->photos()->exists()];
+
+        foreach ($now as $detail => $has) {
+            if ($has && ! $had[$detail]) {
+                \App\Services\Points::award($user, \App\Services\Points::ITEM_DETAIL, "item_{$detail}", 'item', $item->id);
+            }
+        }
     }
 }

@@ -404,6 +404,32 @@ class Chat
         return $this->updated($message->refresh());
     }
 
+    /** I'm on it / let go / done / reopen / cancel, on a task. */
+    public function task(User $me, Conversation $conversation, Message $message, string $action): Message
+    {
+        abort_unless($this->isMember($me, $conversation) && $message->conversation_id === $conversation->id, 403);
+        abort_unless($message->kind === 'task' && $message->deleted_at === null, 404);
+
+        DB::transaction(function () use ($me, $message, $action) {
+            $fresh = Message::lockForUpdate()->findOrFail($message->id);
+            $fresh->forceFill(['meta' => Tasks::act($fresh->meta, $fresh, $me, $action)])->save();
+        });
+        $message->refresh();
+
+        // Tell the one who made it that it's done (the title stays end-to-end encrypted).
+        if ($action === 'done' && $message->meta['created_by'] !== $me->id && ($maker = User::find($message->meta['created_by']))) {
+            \Illuminate\Support\defer(function () use ($maker, $me, $conversation) {
+                try {
+                    $this->pusher->send([$maker], '✅ Task done', "{$me->name} finished your task.", "/chat/{$conversation->id}");
+                } catch (Throwable $e) {
+                    report($e);
+                }
+            });
+        }
+
+        return $this->updated($message);
+    }
+
     /** A move (checked here: whose turn it is, and that the move is allowed). */
     public function playMove(User $me, Conversation $conversation, Message $message, int $at): Message
     {
@@ -574,11 +600,12 @@ class Chat
         };
 
         // Voice notes, files, locations, contacts, games: say what it is (the details are encrypted).
-        if (in_array($message->kind, [...Message::ATTACHMENT_KINDS, 'location', 'contact', 'game'], true)) {
+        if (in_array($message->kind, [...Message::ATTACHMENT_KINDS, 'location', 'contact', 'game', 'task'], true)) {
             $what = match ($message->kind) {
                 'voice' => '🎤 Voice message',
                 'location' => '📍 Location',
                 'contact' => '👤 Contact',
+                'task' => ($message->meta['assignee'] ?? null) ? '📋 New task for '.(User::find($message->meta['assignee'])?->name ?? 'someone') : '📋 New task',
                 'game' => ($message->meta['game'] ?? null) === 'likely'
                     ? '🎮 Who’s most likely to…? Come vote!'
                     : '🎮 '.Games::title($message->meta['game'] ?? '').': your move!',

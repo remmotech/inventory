@@ -88,7 +88,7 @@ class Message extends Model
     public const ATTACHMENT_KINDS = ['voice', 'file'];
 
     /** Messages people send (count as unread, can get reactions, can be deleted for everyone). */
-    public const SENT_KINDS = ['text', 'voice', 'file', 'location', 'contact', 'game'];
+    public const SENT_KINDS = ['text', 'voice', 'file', 'location', 'contact', 'game', 'task'];
 
     /** Where an attachment's encrypted file is kept (private disk). */
     public function attachmentPath(): ?string

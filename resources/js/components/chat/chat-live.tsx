@@ -86,6 +86,7 @@ export function ChatLive() {
                         e.message.kind !== 'file' &&
                         e.message.kind !== 'location' &&
                         e.message.kind !== 'contact' &&
+                        e.message.kind !== 'task' &&
                         e.message.kind !== 'game')
                 ) {
                     return;
@@ -125,6 +126,7 @@ export function ChatLive() {
                             e.message.kind === 'file' ||
                             e.message.kind === 'location' ||
                             e.message.kind === 'contact' ||
+                            e.message.kind === 'task' ||
                             e.message.kind === 'game'
                         ) {
                             show(
@@ -135,6 +137,7 @@ export function ChatLive() {
                                           file: '📎 File',
                                           location: '📍 Location',
                                           contact: '👤 Contact',
+                                          task: '📋 New task',
                                           game: '🎮 Let’s play a game!',
                                       }[e.message.kind] ?? 'New message'),
                             );

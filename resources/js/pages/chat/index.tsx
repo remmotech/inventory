@@ -110,6 +110,7 @@ const KIND_LABELS: Partial<Record<string, string>> = {
     file: '📎 File',
     location: '📍 Location',
     contact: '👤 Contact',
+    task: '📋 Task',
     game: '🎮 Game',
 };
 

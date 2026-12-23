@@ -1,0 +1,179 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Message;
+use App\Models\Point;
+use App\Models\Reward;
+use App\Models\RewardRedemption;
+use App\Models\User;
+use App\Services\Points;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Gold points: my points and badges, the team leaderboard, rewards to spend points on,
+ * people's profiles (tap someone in a chat), and Admin → Rewards.
+ */
+class PointsController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $me = $request->user();
+
+        return Inertia::render('points/index', [
+            'balance' => Points::balance($me),
+            'earned' => Points::earned($me),
+            'badges' => Points::badges($me),
+            'allBadges' => collect(Points::BADGES)->map(fn ($b, $k) => ['key' => $k, ...$b])->values(),
+            'week' => Points::leaderboard(CarbonImmutable::now()->startOfWeek()),
+            'allTime' => Points::leaderboard(),
+            'history' => Point::where('user_id', $me->id)->latest('created_at')->latest('id')->limit(50)->get()
+                ->map(fn (Point $p) => [
+                    'id' => $p->id,
+                    'amount' => $p->amount,
+                    'label' => $p->note ?: (Points::LABELS[$p->reason] ?? $p->reason),
+                    'at' => $p->created_at?->toIso8601String(),
+                ]),
+            'rewards' => Reward::where('active', true)->orderBy('cost')->get(['id', 'title', 'description', 'cost', 'stock']),
+            'redemptions' => RewardRedemption::where('user_id', $me->id)->latest()->limit(20)->get(['id', 'title', 'cost', 'status', 'created_at']),
+            'howToEarn' => [
+                ['label' => 'Finish a task in a chat', 'points' => Points::TASK_DONE],
+                ['label' => 'Finish it by its due date', 'points' => Points::TASK_ON_TIME],
+                ['label' => 'A task done 5 days in a row', 'points' => Points::STREAK],
+                ['label' => 'Add a missing purchase price, photo or serial number to an item', 'points' => Points::ITEM_DETAIL],
+            ],
+        ]);
+    }
+
+    /** Spend points on a reward: waits for an admin to hand it over. */
+    public function redeem(Request $request, Reward $reward): RedirectResponse
+    {
+        $me = $request->user();
+        abort_unless($reward->active, 404);
+
+        DB::transaction(function () use ($me, $reward) {
+            $reward = Reward::lockForUpdate()->find($reward->id);
+
+            if ($reward->stock !== null && $reward->stock < 1) {
+                throw ValidationException::withMessages(['reward' => 'That reward is all gone.']);
+            }
+
+            if (Points::balance($me) < $reward->cost) {
+                throw ValidationException::withMessages(['reward' => 'Not enough points yet.']);
+            }
+
+            RewardRedemption::create(['reward_id' => $reward->id, 'user_id' => $me->id, 'title' => $reward->title, 'cost' => $reward->cost, 'status' => 'pending']);
+
+            if ($reward->stock !== null) {
+                $reward->decrement('stock');
+            }
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Requested: {$reward->title}. An admin will hand it over."]);
+
+        return back();
+    }
+
+    /** Tap someone in a chat: their profile. */
+    public function profile(Request $request, User $user): JsonResponse
+    {
+        $tasks = (int) Point::where('user_id', $user->id)->where('reason', 'task_done')->count();
+
+        return response()->json([
+            'id' => $user->id,
+            'name' => $user->name,
+            'username' => $user->setup_required ? null : $user->username,
+            'email' => $user->email,
+            'role' => $user->is_admin ? 'Admin' : ($user->role === 'limited' ? 'Limited' : 'Staff'),
+            'last_seen_at' => $user->last_seen_at?->toIso8601String(),
+            'member_since' => $user->created_at?->toDateString(),
+            'points' => Points::earned($user),
+            'this_week' => (int) Point::where('user_id', $user->id)->where('amount', '>', 0)->where('created_at', '>=', now()->startOfWeek())->sum('amount'),
+            'tasks_done' => $tasks,
+            'open_tasks' => Message::where('kind', 'task')->whereNull('deleted_at')->get(['meta'])
+                ->filter(fn (Message $m) => ($m->meta['status'] ?? null) === 'open'
+                    && (in_array($user->id, $m->meta['volunteers'] ?? [], true) || ($m->meta['assignee'] ?? null) === $user->id))
+                ->count(),
+            'badges' => Points::badges($user),
+            'is_me' => $user->id === $request->user()->id,
+        ]);
+    }
+
+    // ---------------------------------------------------------------- Admin → Rewards
+
+    public function admin(): Response
+    {
+        return Inertia::render('admin/rewards', [
+            'rewards' => Reward::orderBy('cost')->get(),
+            'redemptions' => RewardRedemption::with('user:id,name')->latest()->limit(100)->get()
+                ->map(fn (RewardRedemption $r) => [
+                    'id' => $r->id, 'title' => $r->title, 'cost' => $r->cost, 'status' => $r->status,
+                    'user' => $r->user?->name ?? 'Former member', 'at' => $r->created_at->toIso8601String(),
+                ]),
+        ]);
+    }
+
+    public function storeReward(Request $request): RedirectResponse
+    {
+        Reward::create($this->rewardData($request));
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Reward added.']);
+
+        return back();
+    }
+
+    public function updateReward(Request $request, Reward $reward): RedirectResponse
+    {
+        $reward->update($this->rewardData($request));
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Reward saved.']);
+
+        return back();
+    }
+
+    public function destroyReward(Reward $reward): RedirectResponse
+    {
+        $reward->delete(); // requests already made keep its name
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Reward deleted.']);
+
+        return back();
+    }
+
+    /** Handed over, or declined (the points come back). */
+    public function handle(Request $request, RewardRedemption $redemption): RedirectResponse
+    {
+        $status = $request->validate(['status' => ['required', 'in:given,declined']])['status'];
+        abort_unless($redemption->status === 'pending', 422, 'Already handled.');
+
+        DB::transaction(function () use ($redemption, $status, $request) {
+            $redemption->forceFill(['status' => $status, 'handled_by' => $request->user()->id, 'handled_at' => now()])->save();
+
+            if ($status === 'declined' && $redemption->reward_id && ($reward = Reward::find($redemption->reward_id)) && $reward->stock !== null) {
+                $reward->increment('stock');
+            }
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $status === 'given' ? 'Marked as given.' : 'Declined: the points went back.']);
+
+        return back();
+    }
+
+    /** @return array<string, mixed> */
+    private function rewardData(Request $request): array
+    {
+        $data = $request->validate([
+            'title' => ['required', 'string', 'max:120'],
+            'description' => ['nullable', 'string', 'max:1000'],
+            'cost' => ['required', 'integer', 'min:1', 'max:1000000'],
+            'stock' => ['nullable', 'integer', 'min:0', 'max:100000'],
+            'active' => ['boolean'],
+        ]);
+
+        return [...$data, 'active' => $data['active'] ?? true];
+    }
+}

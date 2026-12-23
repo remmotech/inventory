@@ -13,6 +13,7 @@ import {
     Lock,
     MapPin,
     Contact as Contact2,
+    ListTodo,
     Mic,
     MoreHorizontal,
     MoreVertical,
@@ -64,6 +65,9 @@ import {
     securityCode,
     shareMissingKeys,
 } from '@/lib/e2e';
+import { ProfileSheet } from '@/components/chat/profile-sheet';
+import { parseTask, TaskCard, TaskComposer } from '@/components/chat/task-card';
+import type { TaskState } from '@/components/chat/task-card';
 import {
     ContactCard,
     ContactPicker,
@@ -113,7 +117,8 @@ export type OpenChat = {
     has_more: boolean;
     reads: Record<string, number>;
     my_last_read: number;
-    people: { id: number; name: string }[];
+    /** Badge emojis show next to names (gold points). */
+    people: { id: number; name: string; badges?: string[] }[];
     /** Joined later, can't see earlier messages yet (any member can share them). */
     without_history?: number[];
 };
@@ -409,6 +414,8 @@ export function Conversation({
     const [codeOpen, setCodeOpen] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
     const [contactOpen, setContactOpen] = useState(false);
+    const [taskOpen, setTaskOpen] = useState(false);
+    const [profileId, setProfileId] = useState<number | null>(null);
     const [clearOpen, setClearOpen] = useState(false);
     const [recorder, setRecorderState] = useState<Recorder | null>(null);
     // The live one, for throwing it away when leaving the chat mid-recording.
@@ -455,6 +462,11 @@ export function Conversation({
         () => Object.fromEntries(open.people.map((p) => [p.id, p.name])),
         [open.people],
     );
+    const badgesOf = (id: number | null) =>
+        open.people
+            .find((p) => p.id === id)
+            ?.badges?.slice(0, 3)
+            .join('') || '';
 
     /** What a message says, as this person sees it. */
     const textOf = useCallback(
@@ -1030,7 +1042,11 @@ export function Conversation({
     };
 
     /** A location or contact card: end-to-end encrypted like a message. */
-    const sendCard = async (kind: 'location' | 'contact', payload: unknown) => {
+    const sendCard = async (
+        kind: 'location' | 'contact' | 'task',
+        payload: unknown,
+        extra: { task_assignee?: number | null; task_due?: string | null } = {},
+    ) => {
         const json = JSON.stringify(payload);
         const clientId = crypto.randomUUID();
         const replyId = replyTo?.id ?? null;
@@ -1044,6 +1060,21 @@ export function Conversation({
                 user_id: me.id,
                 user_name: me.name,
                 kind,
+                // A task shows straight away, waiting for the server.
+                meta:
+                    kind === 'task'
+                        ? ({
+                              task: true,
+                              created_by: me.id,
+                              assignee: extra.task_assignee ?? null,
+                              due: extra.task_due ?? null,
+                              volunteers: [],
+                              status: 'open',
+                              done_by: null,
+                              done_at: null,
+                              credited: [],
+                          } as unknown as ChatMessage['meta'])
+                        : null,
                 body: '',
                 cipher: null,
                 client_id: clientId,
@@ -1075,6 +1106,7 @@ export function Conversation({
                     client_id: clientId,
                     reply_to_id: replyId,
                     kind,
+                    ...extra,
                 },
             );
             setPlain((p) => ({ ...p, [`id:${r.message.id}`]: json }));
@@ -1352,25 +1384,27 @@ export function Conversation({
                     ? 'Message deleted'
                     : original.kind === 'location'
                       ? '📍 Location'
-                      : original.kind === 'contact'
-                        ? `👤 ${parseContact(textOf(original))?.contact.name ?? 'Contact'}`
-                        : original.kind === 'game'
-                          ? '🎮 Game'
-                          : original.kind === 'voice' ||
-                              original.kind === 'file'
-                            ? (() => {
-                                  const p = parsePayload(textOf(original));
+                      : original.kind === 'task'
+                        ? `📋 ${parseTask(textOf(original))?.task.title ?? 'Task'}`
+                        : original.kind === 'contact'
+                          ? `👤 ${parseContact(textOf(original))?.contact.name ?? 'Contact'}`
+                          : original.kind === 'game'
+                            ? '🎮 Game'
+                            : original.kind === 'voice' ||
+                                original.kind === 'file'
+                              ? (() => {
+                                    const p = parsePayload(textOf(original));
 
-                                  return p
-                                      ? attachmentLabel(p)
-                                      : original.kind === 'voice'
-                                        ? '🎤 Voice message'
-                                        : '📎 File';
-                              })()
-                            : (textOf(original) ??
-                              (original.cipher
-                                  ? '🔒 Encrypted message'
-                                  : original.body)),
+                                    return p
+                                        ? attachmentLabel(p)
+                                        : original.kind === 'voice'
+                                          ? '🎤 Voice message'
+                                          : '📎 File';
+                                })()
+                              : (textOf(original) ??
+                                (original.cipher
+                                    ? '🔒 Encrypted message'
+                                    : original.body)),
             };
         }
 
@@ -1401,12 +1435,34 @@ export function Conversation({
                         <ArrowLeft />
                     </Link>
                 </Button>
-                <ChatAvatar
-                    name={open.title}
-                    type={open.type}
-                    online={otherOnline}
-                    className="size-9"
-                />
+                {(() => {
+                    // One-to-one chats: tap the picture for their profile.
+                    const other =
+                        open.type === 'direct' || open.type === 'secure'
+                            ? open.people.find((p) => p.id !== me.id)
+                            : undefined;
+                    const avatar = (
+                        <ChatAvatar
+                            name={open.title}
+                            type={open.type}
+                            online={otherOnline}
+                            className="size-9"
+                        />
+                    );
+
+                    return other ? (
+                        <button
+                            type="button"
+                            aria-label={`${other.name}’s profile`}
+                            onClick={() => setProfileId(other.id)}
+                            className="rounded-full"
+                        >
+                            {avatar}
+                        </button>
+                    ) : (
+                        avatar
+                    );
+                })()}
                 <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1.5 truncate font-medium">
                         {open.title}
@@ -1535,6 +1591,31 @@ export function Conversation({
                 </DropdownMenu>
             </header>
 
+            <ProfileSheet
+                userId={profileId}
+                online={profileId !== null && online.has(profileId)}
+                onClose={() => setProfileId(null)}
+            />
+            <TaskComposer
+                open={taskOpen}
+                onOpenChange={setTaskOpen}
+                people={open.people}
+                meId={me.id}
+                onSend={(t) => {
+                    setTaskOpen(false);
+                    void sendCard(
+                        'task',
+                        {
+                            v: 1,
+                            task: {
+                                title: t.title,
+                                ...(t.details ? { details: t.details } : {}),
+                            },
+                        },
+                        { task_assignee: t.assignee, task_due: t.due },
+                    );
+                }}
+            />
             <ContactPicker
                 open={contactOpen}
                 onOpenChange={setContactOpen}
@@ -1668,6 +1749,7 @@ export function Conversation({
                         m.kind !== 'file' &&
                         m.kind !== 'location' &&
                         m.kind !== 'contact' &&
+                        m.kind !== 'task' &&
                         m.kind !== 'game'
                     ) {
                         return (
@@ -1877,11 +1959,29 @@ export function Conversation({
                                             {!mine &&
                                                 open.type === 'team' &&
                                                 !sameSender && (
-                                                    <p className="mb-0.5 text-xs font-semibold opacity-80">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            m.user_id &&
+                                                            setProfileId(
+                                                                m.user_id,
+                                                            )
+                                                        }
+                                                        className="mb-0.5 block text-left text-xs font-semibold opacity-80 hover:underline"
+                                                    >
                                                         {names[
                                                             m.user_id ?? 0
                                                         ] ?? m.user_name}
-                                                    </p>
+                                                        {badgesOf(
+                                                            m.user_id,
+                                                        ) && (
+                                                            <span className="ml-1 font-normal">
+                                                                {badgesOf(
+                                                                    m.user_id,
+                                                                )}
+                                                            </span>
+                                                        )}
+                                                    </button>
                                                 )}
                                             {m.reply_to_id !== null &&
                                                 !m.deleted &&
@@ -1983,6 +2083,35 @@ export function Conversation({
                                                         }
                                                     }}
                                                 />
+                                            ) : m.kind === 'task' && m.meta ? (
+                                                (() => {
+                                                    const task =
+                                                        parseTask(body);
+
+                                                    return task ? (
+                                                        <TaskCard
+                                                            payload={task}
+                                                            state={
+                                                                m.meta as unknown as TaskState
+                                                            }
+                                                            conversationId={
+                                                                open.id
+                                                            }
+                                                            messageId={m.id}
+                                                            meId={me.id}
+                                                            names={names}
+                                                            onUpdate={(x) =>
+                                                                replace(
+                                                                    x as ChatMessage,
+                                                                )
+                                                            }
+                                                        />
+                                                    ) : (
+                                                        <p className="italic opacity-80">
+                                                            📋 Task
+                                                        </p>
+                                                    );
+                                                })()
                                             ) : m.kind === 'contact' ? (
                                                 (() => {
                                                     const card =
@@ -2408,6 +2537,11 @@ export function Conversation({
                                     >
                                         <Contact2 /> Contact
                                     </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        onSelect={() => setTaskOpen(true)}
+                                    >
+                                        <ListTodo /> Task
+                                    </DropdownMenuItem>
                                     {!notes && (
                                         <>
                                             <DropdownMenuSeparator />
@@ -2527,15 +2661,27 @@ export function Conversation({
                                 key={p.id}
                                 className="flex items-center gap-3 px-3 py-2.5 text-sm"
                             >
-                                <ChatAvatar
-                                    name={p.name}
-                                    online={online.has(p.id)}
-                                    className="size-8"
-                                />
+                                <button
+                                    type="button"
+                                    aria-label={`${p.name}’s profile`}
+                                    onClick={() => setProfileId(p.id)}
+                                    className="rounded-full"
+                                >
+                                    <ChatAvatar
+                                        name={p.name}
+                                        online={online.has(p.id)}
+                                        className="size-8"
+                                    />
+                                </button>
                                 <span className="min-w-0 flex-1 truncate">
                                     {p.id === me.id
                                         ? `${p.name} (you)`
                                         : p.name}
+                                    {p.badges?.length ? (
+                                        <span className="ml-1.5">
+                                            {p.badges.join('')}
+                                        </span>
+                                    ) : null}
                                 </span>
                                 {withoutHistory.includes(p.id) &&
                                     !withoutHistory.includes(me.id) && (

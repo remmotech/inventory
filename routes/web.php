@@ -52,6 +52,9 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::get('calls/{call}/signals/{ref}', [\App\Http\Controllers\CallController::class, 'fetchSignal'])->middleware('throttle:120,1,calls.fetch-signal')->name('calls.fetch-signal');
     Route::post('calls/{call}/ping', [\App\Http\Controllers\CallController::class, 'ping'])->middleware('throttle:60,1,calls.ping')->name('calls.ping');
 
+    Route::get('points', [\App\Http\Controllers\PointsController::class, 'index'])->name('points.index');
+    Route::post('points/rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'redeem'])->middleware('throttle:10,1,points.redeem')->name('points.redeem');
+    Route::get('people/{user}', [\App\Http\Controllers\PointsController::class, 'profile'])->middleware('throttle:120,1,people.profile')->name('people.show');
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
     Route::get('chat/contacts', [\App\Http\Controllers\ChatController::class, 'contacts'])->middleware('throttle:60,1,chat.contacts')->name('chat.contacts');
     Route::get('chat/with/{user}', [\App\Http\Controllers\ChatController::class, 'direct'])->name('chat.direct');
@@ -63,6 +66,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::post('chat/{conversation}/attachments', [\App\Http\Controllers\ChatController::class, 'attachment'])->middleware('throttle:30,1,chat.attachment')->name('chat.attachment');
     Route::get('chat/{conversation}/attachments/{message}', [\App\Http\Controllers\ChatController::class, 'attachmentFile'])->middleware('throttle:300,1,chat.attachment-file')->name('chat.attachment-file');
     Route::post('chat/{conversation}/games', [\App\Http\Controllers\ChatController::class, 'startGame'])->middleware('throttle:20,1,chat.game')->name('chat.game');
+    Route::post('chat/{conversation}/tasks/{message}', [\App\Http\Controllers\ChatController::class, 'task'])->middleware('throttle:120,1,chat.task')->name('chat.task');
     Route::post('chat/{conversation}/games/{message}/likely', [\App\Http\Controllers\ChatController::class, 'likely'])->middleware('throttle:120,1,chat.game-likely')->name('chat.game-likely');
     Route::post('chat/{conversation}/games/{message}', [\App\Http\Controllers\ChatController::class, 'playMove'])->middleware('throttle:120,1,chat.game-move')->name('chat.game-move');
     Route::post('chat/{conversation}/clear', [\App\Http\Controllers\ChatController::class, 'clear'])->middleware('throttle:30,1,chat.clear')->name('chat.clear');
@@ -138,6 +142,11 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
 
         Route::get('activity', [\App\Http\Controllers\ActivityController::class, 'index'])->name('activity.index');
 
+        Route::get('rewards', [\App\Http\Controllers\PointsController::class, 'admin'])->name('rewards.index');
+        Route::post('rewards', [\App\Http\Controllers\PointsController::class, 'storeReward'])->name('rewards.store');
+        Route::put('rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'updateReward'])->name('rewards.update');
+        Route::delete('rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'destroyReward'])->name('rewards.destroy');
+        Route::post('rewards/requests/{redemption}', [\App\Http\Controllers\PointsController::class, 'handle'])->name('rewards.handle');
         Route::get('storage', [\App\Http\Controllers\StorageController::class, 'index'])->name('storage.index');
         Route::post('storage/orphans', [\App\Http\Controllers\StorageController::class, 'cleanOrphans'])->name('storage.orphans');
         Route::post('storage/old-chat-files', [\App\Http\Controllers\StorageController::class, 'cleanOldChatFiles'])->name('storage.old-chat-files');

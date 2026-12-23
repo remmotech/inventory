@@ -93,8 +93,16 @@ class ChatController extends Controller
             'client_id' => ['nullable', 'uuid'],
             'reply_to_id' => ['nullable', 'integer'],
             // A one-time location or a contact card is an encrypted message too (the kind says what it is).
-            'kind' => ['nullable', 'in:text,location,contact'],
+            'kind' => ['nullable', 'in:text,location,contact,task'],
+            // A task: who it's for (or anyone in the chat) and when it's due.
+            'task_assignee' => ['nullable', 'integer'],
+            'task_due' => ['nullable', 'date_format:Y-m-d'],
         ]);
+
+        $kind = $data['kind'] ?? 'text';
+        $meta = $kind === 'task'
+            ? \App\Services\Chat\Tasks::start($conversation, $request->user(), $data['task_assignee'] ?? null, $data['task_due'] ?? null)
+            : null;
 
         $message = $this->chat->send(
             $request->user(),
@@ -103,7 +111,8 @@ class ChatController extends Controller
             $data['client_id'] ?? null,
             $data['reply_to_id'] ?? null,
             $data['cipher'] ?? null,
-            $data['kind'] ?? 'text',
+            $kind,
+            $meta,
         );
 
         return response()->json(['message' => $message->present()], 201);
@@ -329,6 +338,13 @@ class ChatController extends Controller
         return response()->json(['message' => $this->chat->likely($request->user(), $conversation, $message, $data['action'], $data['choice'] ?? null)->present()]);
     }
 
+    public function task(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $data = $request->validate(['action' => ['required', 'in:volunteer,letgo,done,reopen,cancel']]);
+
+        return response()->json(['message' => $this->chat->task($request->user(), $conversation, $message, $data['action'])->present()]);
+    }
+
     public function playMove(Request $request, Conversation $conversation, Message $message): JsonResponse
     {
         $data = $request->validate(['at' => ['required', 'integer', 'min:0', 'max:41']]);
@@ -480,6 +496,7 @@ class ChatController extends Controller
                     $last->kind === 'file' => '📎 File',
                     $last->kind === 'location' => '📍 Location',
                     $last->kind === 'contact' => '👤 Contact',
+                    $last->kind === 'task' => '📋 Task',
                     $last->kind === 'game' => '🎮 '.\App\Services\Chat\Games::title($last->meta['game'] ?? ''),
                     $last->cipher !== null => '🔒 Message',
                     default => Str::limit((string) $last->body, 80),
@@ -487,7 +504,7 @@ class ChatController extends Controller
                 'user_name' => $last->user?->name ?? 'Former member',
                 'user_id' => $last->user_id,
                 // End-to-end: the device reads the preview itself.
-                'cipher' => $last->deleted_at || in_array($last->kind, [...Message::ATTACHMENT_KINDS, 'location', 'contact', 'game'], true) ? null : $last->cipher,
+                'cipher' => $last->deleted_at || in_array($last->kind, [...Message::ATTACHMENT_KINDS, 'location', 'contact', 'game', 'task'], true) ? null : $last->cipher,
                 'mine' => $last->user_id === $me->id && $last->kind === 'text',
                 'at' => $last->created_at?->toIso8601String(),
             ] : null,
@@ -508,7 +525,7 @@ class ChatController extends Controller
             'reads' => $this->reads($c),
             // Where "New messages" starts for me.
             'my_last_read' => (int) DB::table('conversation_user')->where('conversation_id', $c->id)->where('user_id', $me->id)->value('last_read_message_id'),
-            'people' => $c->members->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])->values(),
+            'people' => $c->members->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'badges' => array_column(\App\Services\Points::badges($u), 'emoji')])->values(),
             // Joined later and can't see the earlier messages yet (any member can share them).
             'without_history' => DB::table('conversation_user')->where('conversation_id', $c->id)
                 ->whereNotNull('history_from_id')->pluck('user_id')->values(),
