@@ -1,9 +1,56 @@
 import { Head, router } from '@inertiajs/react';
-import { Coins, Gift, Lock, Trophy } from 'lucide-react';
+import { Coins, Gift, Loader2, Lock, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+
+type Redemption = {
+    id: number;
+    title: string;
+    cost: number;
+    status: 'pending' | 'given' | 'declined' | 'cancelled';
+    created_at: string;
+};
+type RewardRow = {
+    id: number;
+    title: string;
+    description: string | null;
+    cost: number;
+    stock: number | null;
+};
+
+const STATUS: Record<
+    Redemption['status'],
+    { label: string; className: string }
+> = {
+    pending: {
+        label: 'Waiting for an admin',
+        className:
+            'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+    },
+    given: {
+        label: 'Given ✓',
+        className:
+            'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
+    },
+    declined: {
+        label: 'Declined, points back',
+        className: 'bg-muted text-muted-foreground',
+    },
+    cancelled: {
+        label: 'Cancelled, points back',
+        className: 'bg-muted text-muted-foreground',
+    },
+};
 
 type Badge = { key: string; title: string; emoji: string; hint: string };
 type Row = { user_id: number; name: string; points: number };
@@ -15,20 +62,8 @@ type Props = {
     week: Row[];
     allTime: Row[];
     history: { id: number; amount: number; label: string; at: string | null }[];
-    rewards: {
-        id: number;
-        title: string;
-        description: string | null;
-        cost: number;
-        stock: number | null;
-    }[];
-    redemptions: {
-        id: number;
-        title: string;
-        cost: number;
-        status: 'pending' | 'given' | 'declined';
-        created_at: string;
-    }[];
+    rewards: RewardRow[];
+    redemptions: Redemption[];
     howToEarn: { label: string; points: number }[];
 };
 
@@ -36,6 +71,20 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 
 export default function PointsPage(p: Props) {
     const [board, setBoard] = useState<'week' | 'all'>('week');
+    const [spending, setSpending] = useState<RewardRow | null>(null);
+    const [cancelling, setCancelling] = useState<Redemption | null>(null);
+    const [busy, setBusy] = useState(false);
+    const send = (url: string, done: () => void) =>
+        router.post(
+            url,
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => setBusy(true),
+                onFinish: () => setBusy(false),
+                onSuccess: done,
+            },
+        );
     const rows = board === 'week' ? p.week : p.allTime;
     const have = new Set(p.badges.map((b) => b.key));
 
@@ -214,16 +263,7 @@ export default function PointsPage(p: Props) {
                                         disabled={
                                             p.balance < r.cost || r.stock === 0
                                         }
-                                        onClick={() =>
-                                            confirm(
-                                                `Spend ${r.cost} points on “${r.title}”?`,
-                                            ) &&
-                                            router.post(
-                                                `/points/rewards/${r.id}`,
-                                                {},
-                                                { preserveScroll: true },
-                                            )
-                                        }
+                                        onClick={() => setSpending(r)}
                                     >
                                         <Coins /> {r.cost}
                                     </Button>
@@ -237,18 +277,56 @@ export default function PointsPage(p: Props) {
                         </p>
                     )}
                     {p.redemptions.length > 0 && (
-                        <ul className="border-t px-4 py-2 text-xs text-muted-foreground">
-                            {p.redemptions.map((r) => (
-                                <li key={r.id} className="py-1">
-                                    {r.title} · {r.cost} ·{' '}
-                                    {r.status === 'pending'
-                                        ? 'waiting for an admin'
-                                        : r.status === 'given'
-                                          ? 'given ✓'
-                                          : 'declined (points back)'}
-                                </li>
-                            ))}
-                        </ul>
+                        <div className="border-t">
+                            <p className="px-4 pt-3 text-xs font-medium text-muted-foreground">
+                                Your requests
+                            </p>
+                            <ul className="divide-y">
+                                {p.redemptions.map((r) => (
+                                    <li
+                                        key={r.id}
+                                        className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
+                                    >
+                                        <div className="min-w-0 flex-1">
+                                            <p className="text-sm">{r.title}</p>
+                                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                                <span>
+                                                    {r.cost} points ·{' '}
+                                                    {new Date(
+                                                        r.created_at,
+                                                    ).toLocaleDateString(
+                                                        undefined,
+                                                        {
+                                                            month: 'short',
+                                                            day: 'numeric',
+                                                        },
+                                                    )}
+                                                </span>
+                                                <span
+                                                    className={cn(
+                                                        'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                                                        STATUS[r.status]
+                                                            .className,
+                                                    )}
+                                                >
+                                                    {STATUS[r.status].label}
+                                                </span>
+                                            </p>
+                                        </div>
+                                        {r.status === 'pending' && (
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-8 shrink-0 px-2 text-muted-foreground"
+                                                onClick={() => setCancelling(r)}
+                                            >
+                                                Cancel request
+                                            </Button>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
                     )}
                 </Panel>
 
@@ -299,6 +377,122 @@ export default function PointsPage(p: Props) {
                     )}
                 </Panel>
             </PageShell>
+
+            <Dialog
+                open={spending !== null}
+                onOpenChange={(o) => !o && !busy && setSpending(null)}
+            >
+                <DialogContent className="sm:max-w-sm">
+                    {spending && (
+                        <>
+                            <DialogHeader className="items-center text-center">
+                                <span className="flex size-14 items-center justify-center rounded-full bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                                    <Gift className="size-7" />
+                                </span>
+                                <DialogTitle className="pt-1">
+                                    {spending.title}
+                                </DialogTitle>
+                                <DialogDescription>
+                                    {spending.description ??
+                                        'Spend your points on this reward?'}
+                                </DialogDescription>
+                            </DialogHeader>
+                            <div className="space-y-1.5 rounded-xl bg-muted/60 p-3 text-sm">
+                                <p className="flex justify-between">
+                                    <span className="text-muted-foreground">
+                                        Costs
+                                    </span>
+                                    <span className="flex items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                                        <Coins className="size-3.5" />
+                                        {spending.cost}
+                                    </span>
+                                </p>
+                                <p className="flex justify-between">
+                                    <span className="text-muted-foreground">
+                                        Left to spend after
+                                    </span>
+                                    <span className="font-semibold tabular-nums">
+                                        {p.balance - spending.cost}
+                                    </span>
+                                </p>
+                            </div>
+                            <p className="text-center text-xs text-muted-foreground">
+                                An admin hands it over. Until then you can
+                                cancel and get your points back.
+                            </p>
+                            <DialogFooter className="gap-2 sm:justify-center">
+                                <Button
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => setSpending(null)}
+                                >
+                                    Not now
+                                </Button>
+                                <Button
+                                    disabled={busy}
+                                    onClick={() =>
+                                        send(
+                                            `/points/rewards/${spending.id}`,
+                                            () => setSpending(null),
+                                        )
+                                    }
+                                >
+                                    {busy ? (
+                                        <Loader2 className="animate-spin" />
+                                    ) : (
+                                        <Coins />
+                                    )}
+                                    Spend {spending.cost} points
+                                </Button>
+                            </DialogFooter>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={cancelling !== null}
+                onOpenChange={(o) => !o && !busy && setCancelling(null)}
+            >
+                <DialogContent className="sm:max-w-sm">
+                    {cancelling && (
+                        <>
+                            <DialogHeader>
+                                <DialogTitle>Cancel this request?</DialogTitle>
+                                <DialogDescription>
+                                    “{cancelling.title}” won’t be handed over,
+                                    and your {cancelling.cost} points come back
+                                    right away.
+                                </DialogDescription>
+                            </DialogHeader>
+                            <DialogFooter className="gap-2">
+                                <Button
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => setCancelling(null)}
+                                >
+                                    Keep it
+                                </Button>
+                                <Button
+                                    variant="destructive"
+                                    disabled={busy}
+                                    onClick={() =>
+                                        send(
+                                            `/points/requests/${cancelling.id}/cancel`,
+                                            () => setCancelling(null),
+                                        )
+                                    }
+                                >
+                                    {busy && (
+                                        <Loader2 className="animate-spin" />
+                                    )}
+                                    Cancel request
+                                </Button>
+                            </DialogFooter>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     );
 }

@@ -81,6 +81,32 @@ class PointsController extends Controller
         return back();
     }
 
+    /** Changed my mind: cancel my own request while it's still waiting (points come back). */
+    public function cancelRequest(Request $request, RewardRedemption $redemption): RedirectResponse
+    {
+        abort_unless($redemption->user_id === $request->user()->id, 403);
+
+        DB::transaction(function () use ($redemption) {
+            $r = RewardRedemption::lockForUpdate()->find($redemption->id);
+
+            if ($r->status !== 'pending') {
+                throw ValidationException::withMessages(['reward' => $r->status === 'given'
+                    ? 'An admin already handed this one over.'
+                    : 'This request was already closed.']);
+            }
+
+            $r->forceFill(['status' => 'cancelled', 'handled_at' => now()])->save();
+
+            if ($r->reward_id && ($reward = Reward::find($r->reward_id)) && $reward->stock !== null) {
+                $reward->increment('stock');
+            }
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => "Request cancelled: your {$redemption->cost} points are back."]);
+
+        return back();
+    }
+
     /** Tap someone in a chat: their profile. */
     public function profile(Request $request, User $user): JsonResponse
     {
@@ -148,7 +174,12 @@ class PointsController extends Controller
     public function handle(Request $request, RewardRedemption $redemption): RedirectResponse
     {
         $status = $request->validate(['status' => ['required', 'in:given,declined']])['status'];
-        abort_unless($redemption->status === 'pending', 422, 'Already handled.');
+
+        if ($redemption->status !== 'pending') {
+            throw ValidationException::withMessages(['reward' => $redemption->status === 'cancelled'
+                ? 'They cancelled this request.'
+                : 'Already handled.']);
+        }
 
         DB::transaction(function () use ($redemption, $status, $request) {
             $redemption->forceFill(['status' => $status, 'handled_by' => $request->user()->id, 'handled_at' => now()])->save();

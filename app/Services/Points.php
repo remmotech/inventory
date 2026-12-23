@@ -91,7 +91,7 @@ class Points
     /** What's left to spend: earned, minus rewards that weren't declined. */
     public static function balance(User $user): int
     {
-        return self::earned($user) - (int) RewardRedemption::where('user_id', $user->id)->where('status', '!=', 'declined')->sum('cost');
+        return self::earned($user) - (int) RewardRedemption::where('user_id', $user->id)->whereNotIn('status', ['declined', 'cancelled'])->sum('cost');
     }
 
     /** After a task is done: a bonus for 5 days in a row (once per streak). */

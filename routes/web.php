@@ -54,6 +54,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
 
     Route::get('points', [\App\Http\Controllers\PointsController::class, 'index'])->name('points.index');
     Route::post('points/rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'redeem'])->middleware('throttle:10,1,points.redeem')->name('points.redeem');
+    Route::post('points/requests/{redemption}/cancel', [\App\Http\Controllers\PointsController::class, 'cancelRequest'])->middleware('throttle:20,1,points.cancel')->name('points.cancel');
     Route::get('people/{user}', [\App\Http\Controllers\PointsController::class, 'profile'])->middleware('throttle:120,1,people.profile')->name('people.show');
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
     Route::get('chat/contacts', [\App\Http\Controllers\ChatController::class, 'contacts'])->middleware('throttle:60,1,chat.contacts')->name('chat.contacts');

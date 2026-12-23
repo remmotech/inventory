@@ -149,6 +149,24 @@ class ChatTasksTest extends TestCase
         $this->assertSame(85, Points::balance($this->dovid));
         $this->assertSame(1, $reward->fresh()->stock);
 
+        // Cancelling my own request while it waits: points and stock come back; then it can't be handed over.
+        $this->actingAs($this->dovid)->post("/points/rewards/{$reward->id}")->assertSessionHasNoErrors();
+        $mine = \App\Models\RewardRedemption::latest('id')->first();
+        $this->assertSame(35, Points::balance($this->dovid));
+        $this->actingAs($this->shiya)->post("/points/requests/{$mine->id}/cancel")->assertForbidden(); // not hers
+        $this->actingAs($this->dovid)->post("/points/requests/{$mine->id}/cancel")->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('cancelled', $mine->fresh()->status);
+        $this->assertSame(85, Points::balance($this->dovid));
+        $this->assertSame(1, $reward->fresh()->stock);
+        $this->actingAs($admin)->post("/admin/rewards/requests/{$mine->id}", ['status' => 'given'])->assertSessionHasErrors('reward');
+        $this->actingAs($this->dovid)->post("/points/requests/{$mine->id}/cancel")->assertSessionHasErrors('reward'); // already closed
+
+        // Once given, it can't be cancelled.
+        $this->actingAs($this->dovid)->post("/points/rewards/{$reward->id}");
+        $given = \App\Models\RewardRedemption::latest('id')->first();
+        $this->actingAs($admin)->post("/admin/rewards/requests/{$given->id}", ['status' => 'given'])->assertSessionHasNoErrors();
+        $this->actingAs($this->dovid)->post("/points/requests/{$given->id}/cancel")->assertSessionHasErrors(['reward' => 'An admin already handed this one over.']);
+
         // Profile (tap someone in a chat) and badges next to names.
         $this->actingAs($this->shiya)->getJson("/people/{$this->dovid->id}")->assertOk()
             ->assertJsonPath('name', 'Dovid')->assertJsonPath('points', 85)->assertJsonPath('tasks_done', 6)->assertJsonPath('is_me', false);

@@ -26,7 +26,7 @@ type Request = {
     id: number;
     title: string;
     cost: number;
-    status: 'pending' | 'given' | 'declined';
+    status: 'pending' | 'given' | 'declined' | 'cancelled';
     user: string;
     at: string;
 };
@@ -301,7 +301,9 @@ export default function AdminRewards({
                                 .map((r) => (
                                     <li key={r.id} className="px-4 py-2">
                                         {r.user}: {r.title} ({r.cost}) ·{' '}
-                                        {r.status}
+                                        {r.status === 'cancelled'
+                                            ? 'they cancelled it'
+                                            : r.status}
                                     </li>
                                 ))}
                         </ul>
