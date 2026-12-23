@@ -34,20 +34,46 @@ class PointsController extends Controller
             'allBadges' => collect(Points::BADGES)->map(fn ($b, $k) => ['key' => $k, ...$b])->values(),
             'week' => Points::leaderboard(CarbonImmutable::now()->startOfWeek()),
             'allTime' => Points::leaderboard(),
-            'history' => Point::where('user_id', $me->id)->latest('created_at')->latest('id')->limit(50)->get()
-                ->map(fn (Point $p) => [
-                    'id' => $p->id,
-                    'amount' => $p->amount,
-                    'label' => $p->note ?: (Points::LABELS[$p->reason] ?? $p->reason),
-                    'at' => $p->created_at?->toIso8601String(),
-                ]),
+            'history' => $this->history($me),
             'rewards' => Reward::where('active', true)->orderBy('cost')->get(['id', 'title', 'description', 'cost', 'stock']),
-            'redemptions' => RewardRedemption::where('user_id', $me->id)->latest()->limit(20)->get(['id', 'title', 'cost', 'status', 'created_at']),
+            'redemptions' => RewardRedemption::where('user_id', $me->id)->latest()->limit(50)->get(['id', 'title', 'cost', 'status', 'created_at', 'handled_at']),
             'howToEarn' => collect(Points::values())
                 // Autotask ways only when Autotask is connected.
                 ->filter(fn ($v, $k) => ! str_starts_with($k, 'autotask_') || app(\App\Services\Autotask\AutotaskClient::class)->configured())
                 ->map(fn ($v, $k) => ['label' => Points::VALUES[$k]['label'], 'points' => $v])->values(),
         ]);
+    }
+
+    /**
+     * Points in and out, newest first: what was earned, and what was spent on rewards (with
+     * the refund when a request was declined or cancelled).
+     *
+     * @return list<array{id: string, kind: string, amount: int, label: string, at: ?string}>
+     */
+    private function history(User $me): array
+    {
+        $earned = Point::where('user_id', $me->id)->latest('created_at')->latest('id')->limit(50)->get()
+            ->map(fn (Point $p) => [
+                'id' => "p{$p->id}",
+                'kind' => 'earned',
+                'amount' => $p->amount,
+                'label' => $p->note ?: (Points::LABELS[$p->reason] ?? $p->reason),
+                'at' => $p->created_at?->toIso8601String(),
+            ]);
+
+        $rewards = RewardRedemption::where('user_id', $me->id)->latest()->limit(50)->get()
+            ->flatMap(fn (RewardRedemption $r) => array_filter([
+                ['id' => "r{$r->id}", 'kind' => 'reward', 'amount' => -$r->cost, 'label' => $r->title, 'at' => $r->created_at->toIso8601String()],
+                in_array($r->status, ['declined', 'cancelled'], true) ? [
+                    'id' => "f{$r->id}",
+                    'kind' => 'refund',
+                    'amount' => $r->cost,
+                    'label' => $r->title.($r->status === 'cancelled' ? ' (you cancelled)' : ' (declined)'),
+                    'at' => ($r->handled_at ?? $r->updated_at)->toIso8601String(),
+                ] : null,
+            ]));
+
+        return $earned->concat($rewards)->sortByDesc('at')->take(50)->values()->all();
     }
 
     /** Spend points on a reward: waits for an admin to hand it over. */

@@ -1,5 +1,14 @@
 import { Head, router } from '@inertiajs/react';
-import { Coins, Gift, Loader2, Lock, Trophy } from 'lucide-react';
+import {
+    Coins,
+    Gift,
+    Hourglass,
+    Loader2,
+    Lock,
+    PartyPopper,
+    RotateCcw,
+    Trophy,
+} from 'lucide-react';
 import { useState } from 'react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
@@ -19,6 +28,7 @@ type Redemption = {
     cost: number;
     status: 'pending' | 'given' | 'declined' | 'cancelled';
     created_at: string;
+    handled_at: string | null;
 };
 type RewardRow = {
     id: number;
@@ -38,7 +48,7 @@ const STATUS: Record<
             'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
     },
     given: {
-        label: 'Given ✓',
+        label: 'Given — enjoy!',
         className:
             'bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200',
     },
@@ -52,6 +62,110 @@ const STATUS: Record<
     },
 };
 
+const day = (iso: string) =>
+    new Date(iso).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+    });
+
+/** History rows: points earned, spent on a reward, or given back. */
+const KIND = {
+    earned: {
+        Icon: Coins,
+        prefix: '',
+        icon: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+        amount: 'text-amber-700 dark:text-amber-300',
+    },
+    reward: {
+        Icon: Gift,
+        prefix: 'Reward:',
+        icon: 'bg-[#F07569]/15 text-[#D45F54]',
+        amount: 'text-[#D45F54]',
+    },
+    refund: {
+        Icon: RotateCcw,
+        prefix: 'Points back:',
+        icon: 'bg-muted text-muted-foreground',
+        amount: 'text-green-700 dark:text-green-400',
+    },
+} as const;
+
+/** One reward request: what, how much, and where it stands. */
+function RewardCard({ r, onCancel }: { r: Redemption; onCancel: () => void }) {
+    const done = r.status === 'given';
+    const back = r.status === 'declined' || r.status === 'cancelled';
+
+    return (
+        <li
+            className={cn(
+                'flex items-start gap-3 rounded-xl border p-3',
+                r.status === 'pending' &&
+                    'border-amber-200 bg-amber-50/60 dark:border-amber-900 dark:bg-amber-950/30',
+                back && 'opacity-75',
+            )}
+        >
+            <span
+                className={cn(
+                    'flex size-10 shrink-0 items-center justify-center rounded-full',
+                    done
+                        ? 'bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300'
+                        : back
+                          ? 'bg-muted text-muted-foreground'
+                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+                )}
+            >
+                {done ? (
+                    <PartyPopper className="size-5" />
+                ) : back ? (
+                    <RotateCcw className="size-5" />
+                ) : (
+                    <Hourglass className="size-5" />
+                )}
+            </span>
+            <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                    <p
+                        className={cn(
+                            'text-sm font-medium break-words',
+                            back && 'line-through decoration-1',
+                        )}
+                    >
+                        {r.title}
+                    </p>
+                    <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-amber-700 tabular-nums dark:text-amber-300">
+                        <Coins className="size-3.5" /> {r.cost}
+                    </span>
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                    Asked {day(r.created_at)}
+                    {r.handled_at &&
+                        ` · ${done ? 'given' : r.status === 'cancelled' ? 'cancelled' : 'declined'} ${day(r.handled_at)}`}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <span
+                        className={cn(
+                            'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                            STATUS[r.status].className,
+                        )}
+                    >
+                        {STATUS[r.status].label}
+                    </span>
+                    {r.status === 'pending' && (
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            className="ml-auto h-7 px-2 text-xs text-muted-foreground"
+                            onClick={onCancel}
+                        >
+                            Cancel request
+                        </Button>
+                    )}
+                </div>
+            </div>
+        </li>
+    );
+}
+
 type Badge = { key: string; title: string; emoji: string; hint: string };
 type Row = { user_id: number; name: string; points: number };
 type Props = {
@@ -61,7 +175,13 @@ type Props = {
     allBadges: Badge[];
     week: Row[];
     allTime: Row[];
-    history: { id: number; amount: number; label: string; at: string | null }[];
+    history: {
+        id: string;
+        kind: 'earned' | 'reward' | 'refund';
+        amount: number;
+        label: string;
+        at: string | null;
+    }[];
     rewards: RewardRow[];
     redemptions: Redemption[];
     howToEarn: { label: string; points: number }[];
@@ -74,6 +194,10 @@ export default function PointsPage(p: Props) {
     const [spending, setSpending] = useState<RewardRow | null>(null);
     const [cancelling, setCancelling] = useState<Redemption | null>(null);
     const [busy, setBusy] = useState(false);
+    const counts = {
+        given: p.redemptions.filter((r) => r.status === 'given').length,
+        pending: p.redemptions.filter((r) => r.status === 'pending').length,
+    };
     const send = (url: string, done: () => void) =>
         router.post(
             url,
@@ -276,99 +400,95 @@ export default function PointsPage(p: Props) {
                             some.
                         </p>
                     )}
-                    {p.redemptions.length > 0 && (
-                        <div className="border-t">
-                            <p className="px-4 pt-3 text-xs font-medium text-muted-foreground">
-                                Your requests
-                            </p>
-                            <ul className="divide-y">
-                                {p.redemptions.map((r) => (
-                                    <li
-                                        key={r.id}
-                                        className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5"
-                                    >
-                                        <div className="min-w-0 flex-1">
-                                            <p className="text-sm">{r.title}</p>
-                                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                                                <span>
-                                                    {r.cost} points ·{' '}
-                                                    {new Date(
-                                                        r.created_at,
-                                                    ).toLocaleDateString(
-                                                        undefined,
-                                                        {
-                                                            month: 'short',
-                                                            day: 'numeric',
-                                                        },
-                                                    )}
-                                                </span>
-                                                <span
-                                                    className={cn(
-                                                        'rounded-full px-2 py-0.5 text-[11px] font-medium',
-                                                        STATUS[r.status]
-                                                            .className,
-                                                    )}
-                                                >
-                                                    {STATUS[r.status].label}
-                                                </span>
-                                            </p>
-                                        </div>
-                                        {r.status === 'pending' && (
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                className="h-8 shrink-0 px-2 text-muted-foreground"
-                                                onClick={() => setCancelling(r)}
-                                            >
-                                                Cancel request
-                                            </Button>
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
                 </Panel>
+
+                {p.redemptions.length > 0 && (
+                    <Panel
+                        title={
+                            <span className="flex items-center gap-1.5">
+                                <Gift className="size-4" /> Your rewards
+                            </span>
+                        }
+                        action={
+                            <span className="text-xs text-muted-foreground">
+                                {[
+                                    counts.given && `${counts.given} given`,
+                                    counts.pending &&
+                                        `${counts.pending} waiting`,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </span>
+                        }
+                    >
+                        <ul className="space-y-2 p-3">
+                            {p.redemptions.map((r) => (
+                                <RewardCard
+                                    key={r.id}
+                                    r={r}
+                                    onCancel={() => setCancelling(r)}
+                                />
+                            ))}
+                        </ul>
+                    </Panel>
+                )}
 
                 <Panel title="Your history">
                     {p.history.length ? (
                         <ul className="divide-y">
-                            {p.history.map((h) => (
-                                <li
-                                    key={h.id}
-                                    className="flex items-center justify-between gap-3 px-4 py-2 text-sm"
-                                >
-                                    <span className="min-w-0">
-                                        <span className="block truncate">
-                                            {h.label}
-                                        </span>
-                                        {h.at && (
-                                            <span className="text-[11px] text-muted-foreground">
-                                                {new Date(h.at).toLocaleString(
-                                                    undefined,
-                                                    {
-                                                        month: 'short',
-                                                        day: 'numeric',
-                                                        hour: 'numeric',
-                                                        minute: '2-digit',
-                                                    },
-                                                )}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span
-                                        className={cn(
-                                            'shrink-0 font-semibold tabular-nums',
-                                            h.amount > 0
-                                                ? 'text-amber-700 dark:text-amber-300'
-                                                : 'text-muted-foreground',
-                                        )}
+                            {p.history.map((h) => {
+                                const k = KIND[h.kind];
+
+                                return (
+                                    <li
+                                        key={h.id}
+                                        className="flex items-center gap-3 px-4 py-2.5 text-sm"
                                     >
-                                        {h.amount > 0 ? '+' : ''}
-                                        {h.amount}
-                                    </span>
-                                </li>
-                            ))}
+                                        <span
+                                            className={cn(
+                                                'flex size-8 shrink-0 items-center justify-center rounded-full',
+                                                k.icon,
+                                            )}
+                                        >
+                                            <k.Icon className="size-4" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate">
+                                                {k.prefix && (
+                                                    <span className="text-muted-foreground">
+                                                        {k.prefix}{' '}
+                                                    </span>
+                                                )}
+                                                {h.label}
+                                            </span>
+                                            {h.at && (
+                                                <span className="text-[11px] text-muted-foreground">
+                                                    {new Date(
+                                                        h.at,
+                                                    ).toLocaleString(
+                                                        undefined,
+                                                        {
+                                                            month: 'short',
+                                                            day: 'numeric',
+                                                            hour: 'numeric',
+                                                            minute: '2-digit',
+                                                        },
+                                                    )}
+                                                </span>
+                                            )}
+                                        </span>
+                                        <span
+                                            className={cn(
+                                                'shrink-0 font-semibold tabular-nums',
+                                                k.amount,
+                                            )}
+                                        >
+                                            {h.amount > 0 ? '+' : '−'}
+                                            {Math.abs(h.amount)}
+                                        </span>
+                                    </li>
+                                );
+                            })}
                         </ul>
                     ) : (
                         <p className="p-4 text-sm text-muted-foreground">
