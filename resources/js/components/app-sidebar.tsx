@@ -61,7 +61,6 @@ export function AppSidebar() {
             icon: CalendarClock,
             badge: overdueRentals,
         },
-        { title: 'Points', href: '/points', icon: Coins },
         {
             title: 'Customers',
             href: '/customers',
@@ -251,6 +250,20 @@ export function AppSidebar() {
                                             {unreadAlerts}
                                         </SidebarMenuBadge>
                                     )}
+                                </SidebarMenuItem>
+                                <SidebarMenuItem>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentOrParentUrl(
+                                            '/points',
+                                        )}
+                                        tooltip={{ children: 'Points' }}
+                                    >
+                                        <Link href="/points" prefetch>
+                                            <Coins />
+                                            <span>Points</span>
+                                        </Link>
+                                    </SidebarMenuButton>
                                 </SidebarMenuItem>
                                 <SidebarMenuItem>
                                     <SidebarMenuButton
