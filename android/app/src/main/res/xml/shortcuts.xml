@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="scan" android:enabled="true" android:icon="@drawable/ic_shortcut_scan" android:shortcutShortLabel="@string/shortcut_scan">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.remmotech.inventory" android:targetClass="com.remmotech.inventory.MainActivity">
+            <extra android:name="open_path" android:value="/scan" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="new_rental" android:enabled="true" android:icon="@drawable/ic_shortcut_rental" android:shortcutShortLabel="@string/shortcut_rental">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.remmotech.inventory" android:targetClass="com.remmotech.inventory.MainActivity">
+            <extra android:name="open_path" android:value="/rentals/create" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="team_clock" android:enabled="true" android:icon="@drawable/ic_shortcut_clock" android:shortcutShortLabel="@string/shortcut_clock">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.remmotech.inventory" android:targetClass="com.remmotech.inventory.MainActivity">
+            <extra android:name="open_path" android:value="/tools/team-clock" />
+        </intent>
+    </shortcut>
+</shortcuts>

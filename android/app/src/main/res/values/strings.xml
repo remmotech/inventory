@@ -4,4 +4,8 @@
     <string name="title_activity_main">Remmo Inventory</string>
     <string name="package_name">com.remmotech.inventory</string>
     <string name="custom_url_scheme">com.remmotech.inventory</string>
+    <string name="shortcut_scan">Scan</string>
+    <string name="shortcut_rental">New rental</string>
+    <string name="shortcut_clock">Team clock</string>
+    <string name="widget_description">Your Team clock % today and your Remmies</string>
 </resources>

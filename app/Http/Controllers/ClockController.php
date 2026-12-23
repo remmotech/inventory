@@ -54,4 +54,23 @@ class ClockController extends Controller
             'meId' => $request->user()->id,
         ]);
     }
+
+    /** The phone's home-screen widget: my Team clock today and my Remmies. */
+    public function widget(Request $request, AutotaskClient $client): \Illuminate\Http\JsonResponse
+    {
+        $me = $request->user();
+        $clock = $client->configured() && $me->autotask_resource_id;
+        $today = WorkClock::today();
+        $hours = $clock ? (float) (\App\Models\WorkDay::where('user_id', $me->id)->whereDate('date', $today->toDateString())->value('hours') ?? 0) : 0.0;
+        $target = $clock ? WorkClock::target($today, $me->id) : 0.0;
+
+        return response()->json([
+            'name' => $me->name,
+            'clock' => (bool) ($clock && $target > 0),
+            'percent' => $clock ? WorkClock::percent($hours, $today, $me->id) : null,
+            'level' => $clock ? WorkClock::level($hours, $today, $me->id) : null,
+            'hours' => $clock ? sprintf('%.1f of %.0f h', $hours, $target) : null,
+            'remmies' => Points::balance($me),
+        ]);
+    }
 }

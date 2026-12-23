@@ -24,6 +24,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Long-press the app icon: Scan, New rental, Team clock. -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+
         </activity>
 
         <provider
@@ -55,6 +58,14 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Home screen widget: Team clock % and Remmies. -->
+        <receiver android:name=".RemmoWidget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/remmo_widget_info" />
+        </receiver>
 
         <!-- Calls: Decline / Hang up from notifications, and the ongoing call. -->
         <receiver android:name=".CallActionReceiver" android:exported="false" />

@@ -101,4 +101,18 @@ class TeamClockTest extends TestCase
         $this->actingAs(User::factory()->create())->get('/tools/team-clock')->assertOk()
             ->assertInertia(fn ($page) => $page->where('connected', false)->where('board.people', []));
     }
+
+    public function test_the_phone_widget_gets_my_clock_and_remmies()
+    {
+        $me = User::factory()->create(['email' => 'ssherman@remmotech.com', 'autotask_resource_id' => 29682]);
+        $me->forceFill(['autotask_resource_id' => 29682])->save();
+        \App\Models\WorkDay::create(['user_id' => $me->id, 'date' => '2026-12-23', 'hours' => 6.5, 'billable_hours' => 5]);
+        \App\Services\Points::award($me, 12, 'task_done', 'message', 1);
+
+        $this->actingAs($me)->getJson('/me/widget')->assertOk()
+            ->assertJson(['clock' => true, 'percent' => 72, 'level' => 'silver', 'hours' => '6.5 of 9 h', 'remmies' => 12]);
+
+        // Not on Autotask: just the Remmies.
+        $this->actingAs(User::factory()->create())->getJson('/me/widget')->assertJson(['clock' => false, 'percent' => null, 'remmies' => 0]);
+    }
 }

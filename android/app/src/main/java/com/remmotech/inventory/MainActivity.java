@@ -10,6 +10,9 @@ import android.util.Rational;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    /** A page to open (from a long-press shortcut or the widget). */
+    public static final String EXTRA_OPEN_PATH = "open_path";
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // The app's own plugin: self-updates.
@@ -22,6 +25,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CallNativePlugin.class);
         // Saving files (chat attachments) to Downloads.
         registerPlugin(FileSaverPlugin.class);
+        // Home screen: widget numbers and long-press shortcuts.
+        registerPlugin(HomePlugin.class);
         super.onCreate(savedInstanceState);
         // Normal downloads (CSV reports, statements…): hand them to Android's download manager,
         // signed in with the app's cookies, into Downloads.
@@ -31,12 +36,28 @@ public class MainActivity extends BridgeActivity {
         // Tools shown inside the app (Remmo Clock) stay signed in: allow their cookies.
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(getBridge().getWebView(), true);
         handleCall(getIntent());
+        handleOpenPath(getIntent());
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         handleCall(intent);
+        handleOpenPath(intent);
+    }
+
+    /** A shortcut or the widget: open that page in the app. */
+    private void handleOpenPath(Intent intent) {
+        if (intent == null) {
+            return;
+        }
+
+        String path = intent.getStringExtra(EXTRA_OPEN_PATH);
+
+        if (path != null) {
+            intent.removeExtra(EXTRA_OPEN_PATH);
+            HomePlugin.openPath(path);
+        }
     }
 
     /** Opened from a ringing call: show it over the lock screen and tell the app. */

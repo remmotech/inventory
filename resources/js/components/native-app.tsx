@@ -251,11 +251,91 @@ function useRefreshOnReturn(afterMs = 30_000) {
  * Inside the Android app: checks the server for a newer APK and offers it.
  * Page and data changes never need an update — the app loads them from the server.
  */
+type HomeApi = {
+    getShortcut(): Promise<{ path: string | null }>;
+    updateWidget(data: Record<string, string | boolean>): Promise<void>;
+    addListener(
+        event: 'shortcut',
+        cb: (e: { path: string }) => void,
+    ): Promise<{ remove: () => void }>;
+};
+
+/** The phone's home screen: keep the widget's numbers fresh, and follow long-press shortcuts. */
+function useHomeScreen() {
+    useEffect(() => {
+        if (!isNativeApp()) {
+            return;
+        }
+
+        let home: HomeApi | null = null;
+        let sub: { remove: () => void } | null = null;
+        const refresh = () =>
+            void fetch('/me/widget', {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                    if (d && home) {
+                        void home
+                            .updateWidget({
+                                clock: !!d.clock,
+                                percent:
+                                    d.percent === null ? '' : String(d.percent),
+                                level: d.level ?? '',
+                                hours: d.hours ?? '',
+                                remmies: String(d.remmies ?? 0),
+                                name: d.name ?? '',
+                            })
+                            .catch(() => undefined);
+                    }
+                })
+                .catch(() => undefined);
+        const go = (path: string | null) => {
+            if (
+                path &&
+                path.startsWith('/') &&
+                path !== window.location.pathname
+            ) {
+                router.visit(path);
+            }
+        };
+
+        void import('@capacitor/core').then(async ({ registerPlugin }) => {
+            home = registerPlugin<HomeApi>('Home');
+
+            try {
+                // Older app versions don't have it: nothing happens.
+                go((await home.getShortcut()).path);
+                sub = await home.addListener('shortcut', (e) => go(e.path));
+            } catch {
+                home = null;
+
+                return;
+            }
+
+            refresh();
+        });
+
+        const t = window.setInterval(refresh, 10 * 60_000);
+        const onVisible = () =>
+            document.visibilityState === 'visible' && refresh();
+        document.addEventListener('visibilitychange', onVisible);
+
+        return () => {
+            window.clearInterval(t);
+            document.removeEventListener('visibilitychange', onVisible);
+            sub?.remove();
+        };
+    }, []);
+}
+
 export function NativeAppBridge() {
     const [update, setUpdate] = useState<Latest | null>(null);
     const [hidden, setHidden] = useState(false);
 
     useRefreshOnReturn();
+    useHomeScreen();
 
     // Tell the phone whether this person wants "Updated to …" after a quiet update while the
     // app was closed (Settings → Notifications → New Android app version).
