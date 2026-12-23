@@ -1,6 +1,15 @@
 import { Head, router } from '@inertiajs/react';
-import { Eraser, FileText, HardDrive, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import {
+    CloudUpload,
+    Eraser,
+    FileText,
+    HardDrive,
+    Loader2,
+    ShieldAlert,
+    ShieldCheck,
+    Trash2,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -18,6 +27,7 @@ type Props = {
     limitPerPerson: number;
     orphans: { count: number; bytes: number };
     oldChatFiles: Record<string, number>;
+    backup: BackupInfo;
 };
 
 export function human(bytes: number): string {
@@ -63,6 +73,143 @@ function Bar({
     );
 }
 
+type BackupInfo = {
+    status: {
+        at: string;
+        ok: boolean;
+        offsite: boolean;
+        bytes: number;
+        error: string | null;
+        file: string;
+        seconds?: number;
+        last_ok_at?: string | null;
+        last_offsite_at?: string | null;
+    } | null;
+    offsite: boolean;
+    encrypted: boolean;
+    running: boolean;
+};
+
+const ago = (iso?: string | null) => {
+    if (!iso) {
+        return 'never';
+    }
+
+    const h = (Date.now() - new Date(iso).getTime()) / 3_600_000;
+
+    return h < 1
+        ? `${Math.max(1, Math.round(h * 60))} min ago`
+        : h < 48
+          ? `${Math.round(h)} h ago`
+          : `${Math.round(h / 24)} days ago`;
+};
+
+/** Nightly backups: when the last one ran, whether it left the server, and Back up now. */
+function BackupPanel({ backup }: { backup: BackupInfo }) {
+    const s = backup.status;
+    const lastOffsite = s?.last_offsite_at
+        ? new Date(s.last_offsite_at).getTime()
+        : 0;
+    const fresh = Date.now() - lastOffsite < 36 * 3_600_000;
+    const good = backup.offsite && backup.encrypted && fresh;
+
+    // While it runs: check every few seconds.
+    useEffect(() => {
+        if (!backup.running) {
+            return;
+        }
+
+        const t = window.setInterval(
+            () => router.reload({ only: ['backup'] }),
+            4000,
+        );
+
+        return () => window.clearInterval(t);
+    }, [backup.running]);
+
+    return (
+        <Panel title="Backups">
+            <div className="space-y-3 p-4 text-sm">
+                <p
+                    className={cn(
+                        'flex items-start gap-2 rounded-lg px-3 py-2',
+                        good
+                            ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                            : 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
+                    )}
+                >
+                    {good ? (
+                        <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+                    ) : (
+                        <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                    )}
+                    <span>
+                        {good
+                            ? `Safe: last sent off-site ${ago(s?.last_offsite_at)}, encrypted.`
+                            : !backup.offsite
+                              ? 'Backups only stay on this server. If the server is lost, so are they — set up off-site storage (deploy/BACKUPS.md).'
+                              : !backup.encrypted
+                                ? 'Off-site storage is set, but BACKUP_PASSWORD isn’t, so nothing is sent (backups go out encrypted only).'
+                                : `The last off-site backup was ${ago(s?.last_offsite_at)}. Check the error below.`}
+                    </span>
+                </p>
+                {s && (
+                    <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+                        <div>
+                            <dt className="text-muted-foreground">Last run</dt>
+                            <dd>{ago(s.at)}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">Result</dt>
+                            <dd className={s.ok ? '' : 'text-red-600'}>
+                                {s.ok
+                                    ? s.offsite
+                                        ? 'Sent off-site'
+                                        : 'On this server'
+                                    : 'Failed'}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">Size</dt>
+                            <dd>{human(s.bytes)}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted-foreground">Took</dt>
+                            <dd>{s.seconds ?? '–'} s</dd>
+                        </div>
+                    </dl>
+                )}
+                {s?.error && <p className="text-xs text-red-600">{s.error}</p>}
+                <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={backup.running}
+                        onClick={() =>
+                            router.post(
+                                '/admin/storage/backup',
+                                {},
+                                { preserveScroll: true },
+                            )
+                        }
+                    >
+                        {backup.running ? (
+                            <Loader2 className="animate-spin" />
+                        ) : (
+                            <CloudUpload />
+                        )}
+                        {backup.running ? 'Backing up…' : 'Back up now'}
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                        Runs every night at 2:40. The database and all uploaded
+                        files, encrypted.
+                    </span>
+                </div>
+            </div>
+        </Panel>
+    );
+}
+
 export default function AdminStorage({
     disk,
     parts,
@@ -70,6 +217,7 @@ export default function AdminStorage({
     limitPerPerson,
     orphans,
     oldChatFiles,
+    backup,
 }: Props) {
     const [months, setMonths] = useState('12');
     const used = disk.total - disk.free;
@@ -85,6 +233,8 @@ export default function AdminStorage({
                     title="Storage"
                     description="What takes up space on the server, and tools to free some up."
                 />
+
+                <BackupPanel backup={backup} />
 
                 <Panel title="Server disk">
                     <div className="space-y-2 p-4">

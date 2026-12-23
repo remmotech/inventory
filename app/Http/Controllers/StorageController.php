@@ -55,7 +55,31 @@ class StorageController extends Controller
             'limitPerPerson' => 1024 * 1024 * 1024,
             'orphans' => ['count' => count($orphans), 'bytes' => (int) collect($orphans)->sum(fn ($f) => @filesize($f) ?: 0)],
             'oldChatFiles' => collect([3, 6, 12])->mapWithKeys(fn ($m) => [$m => $this->oldChatFiles($m)->count()]),
+            'backup' => [
+                'status' => \App\Models\Setting::get(\App\Services\Backup\Backup::STATUS),
+                'offsite' => \App\Services\Backup\S3::fromConfig() !== null,
+                'encrypted' => filled(config('inventory.backup.password')),
+                'running' => \Illuminate\Support\Facades\Cache::has('backup:running'),
+            ],
         ]);
+    }
+
+    /** Back up now (runs after the page answers; the status shows when it's done). */
+    public function backupNow(): RedirectResponse
+    {
+        if (\Illuminate\Support\Facades\Cache::add('backup:running', true, now()->addHour())) {
+            dispatch(function () {
+                try {
+                    \Illuminate\Support\Facades\Artisan::call('backup:run');
+                } finally {
+                    \Illuminate\Support\Facades\Cache::forget('backup:running');
+                }
+            })->afterResponse();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Backing up… this page shows when it’s done.']);
+
+        return back();
     }
 
     /** Delete files on disk that nothing points to any more (left over from deletes or failed uploads). */

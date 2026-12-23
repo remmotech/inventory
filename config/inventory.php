@@ -101,4 +101,21 @@ return [
         ],
     ],
 
+    // Nightly backups (deploy/BACKUPS.md). Off-site needs all of BACKUP_S3_* and a password.
+    'backup' => [
+        // Encrypts every backup (AES-256). Keep it somewhere safe too: without it a backup can't be opened.
+        'password' => env('BACKUP_PASSWORD', ''),
+        's3' => [
+            // e.g. https://s3.us-west-004.backblazeb2.com or https://us-east-1.linodeobjects.com
+            'endpoint' => env('BACKUP_S3_ENDPOINT'),
+            'region' => env('BACKUP_S3_REGION', 'us-east-1'),
+            'bucket' => env('BACKUP_S3_BUCKET'),
+            'key' => env('BACKUP_S3_KEY'),
+            'secret' => env('BACKUP_S3_SECRET'),
+            'prefix' => env('BACKUP_S3_PREFIX', 'remmo-inventory'),
+        ],
+        'keep_days' => (int) env('BACKUP_KEEP_DAYS', 30),
+        'local_keep' => (int) env('BACKUP_LOCAL_KEEP', 3),
+    ],
+
 ];

@@ -157,6 +157,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
         Route::post('storage/orphans', [\App\Http\Controllers\StorageController::class, 'cleanOrphans'])->name('storage.orphans');
         Route::post('storage/old-chat-files', [\App\Http\Controllers\StorageController::class, 'cleanOldChatFiles'])->name('storage.old-chat-files');
         Route::post('storage/logs', [\App\Http\Controllers\StorageController::class, 'clearLogs'])->name('storage.logs');
+        Route::post('storage/backup', [\App\Http\Controllers\StorageController::class, 'backupNow'])->middleware('throttle:6,60,storage.backup')->name('storage.backup');
 
         // Game questions ("Who's most likely to…").
         Route::get('games', [\App\Http\Controllers\GameQuestionController::class, 'index'])->name('games.index');

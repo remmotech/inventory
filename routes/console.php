@@ -41,3 +41,6 @@ Schedule::command('customers:statements')->monthlyOn(1, '09:30')->withoutOverlap
 
 // Gold points for Autotask time entries and closed tickets (does nothing if Autotask isn't set up).
 Schedule::command('autotask:points')->everyThirtyMinutes()->withoutOverlapping();
+
+// Nightly backup: database + uploaded files, encrypted, off-site when set up (deploy/BACKUPS.md).
+Schedule::command('backup:run')->dailyAt('02:40')->withoutOverlapping();

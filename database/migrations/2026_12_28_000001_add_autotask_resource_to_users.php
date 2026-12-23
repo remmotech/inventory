@@ -16,6 +16,9 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::table('users', fn (Blueprint $table) => $table->dropColumn('autotask_resource_id'));
+        Schema::table('users', function (Blueprint $table) {
+            $table->dropIndex(['autotask_resource_id']);
+            $table->dropColumn('autotask_resource_id');
+        });
     }
 };
