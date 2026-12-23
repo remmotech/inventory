@@ -37,6 +37,9 @@ class Rental extends Model
 
     protected $appends = ['status', 'days_left'];
 
+    /** Signature images are private: shown through the signature route, never as a path. */
+    protected $hidden = ['out_signature_path', 'in_signature_path'];
+
     protected function casts(): array
     {
         return [
@@ -49,6 +52,8 @@ class Rental extends Model
             'deposit' => 'decimal:2',
             'last_alerted_at' => 'datetime',
             'customer_noticed_at' => 'datetime',
+            'out_signed_at' => 'datetime',
+            'in_signed_at' => 'datetime',
         ];
     }
 

@@ -129,6 +129,21 @@ class CheckInventoryAlerts extends Command
             ];
         }
 
+        // Maintenance: once when it comes due, then weekly while it's late.
+        $maintenance = \App\Models\MaintenanceTask::with('item:id,name')->due()
+            ->where(fn ($q) => $q->whereNull('alerted_at')->orWhere('alerted_at', '<=', now()->subDays(7)))->get();
+
+        foreach ($maintenance as $task) {
+            $late = (int) $task->next_due->diffInDays(today());
+            $lines[] = [
+                'kind' => 'maintenance',
+                'level' => $late > 0 ? 'overdue' : 'due',
+                'title' => $task->title.($task->item ? " — {$task->item->name}" : ''),
+                'detail' => $late > 0 ? "maintenance {$late} ".str('day')->plural($late).' late' : 'maintenance due today',
+                'url' => '/maintenance',
+            ];
+        }
+
         if ($lines === []) {
             $this->info('Nothing needs attention.');
 
@@ -149,6 +164,10 @@ class CheckInventoryAlerts extends Command
 
         foreach ($warranties as $item) {
             $item->forceFill(['warranty_alerted_at' => now()])->saveQuietly();
+        }
+
+        foreach ($maintenance as $task) {
+            $task->forceFill(['alerted_at' => now()])->save();
         }
 
         foreach ($rentalsToMark as [$rental, $level]) {

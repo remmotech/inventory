@@ -142,12 +142,72 @@ class RentalController extends Controller
     {
         $item = $rental->item;
         $rental->photos->each->delete(); // and their files
+        \Illuminate\Support\Facades\Storage::disk('local')->deleteDirectory("rental-signatures/{$rental->id}");
         $rental->delete();
         Rental::syncItemStatus($item);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Rental deleted.']);
 
         return back();
+    }
+
+    /**
+     * The customer signs on the phone (going out or coming back): a PNG from the signature
+     * pad, kept privately with the rental, with the name they gave and when.
+     */
+    public function sign(Request $request, Rental $rental): RedirectResponse
+    {
+        $data = $request->validate([
+            'stage' => ['required', Rule::in(RentalPhoto::STAGES)],
+            'name' => ['required', 'string', 'max:120'],
+            'image' => ['required', 'string', 'max:700000', 'starts_with:data:image/png;base64,'],
+        ]);
+
+        if ($data['stage'] === 'in' && ! $rental->returned_at) {
+            throw ValidationException::withMessages(['stage' => 'It isn’t back yet.']);
+        }
+
+        $this->saveSignature($rental, $data['stage'], $data['name'], $data['image']);
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Signature saved.']);
+
+        return back();
+    }
+
+    /** The signature image (signed-in staff only). */
+    public function signature(Rental $rental, string $stage): \Symfony\Component\HttpFoundation\StreamedResponse
+    {
+        abort_unless(in_array($stage, RentalPhoto::STAGES, true), 404);
+        $path = $rental->{"{$stage}_signature_path"};
+        abort_unless($path && \Illuminate\Support\Facades\Storage::disk('local')->exists($path), 404);
+
+        return \Illuminate\Support\Facades\Storage::disk('local')->response($path, "signature-{$rental->id}-{$stage}.png", [
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
+    }
+
+    private function saveSignature(Rental $rental, string $stage, string $name, string $dataUrl): void
+    {
+        $png = base64_decode(substr($dataUrl, strlen('data:image/png;base64,')), true);
+
+        // A real PNG, and not too big.
+        if ($png === false || ! str_starts_with($png, "\x89PNG\r\n\x1a\n") || strlen($png) > 500_000 || @getimagesizefromstring($png) === false) {
+            throw ValidationException::withMessages(['image' => 'That signature didn’t come through. Try again.']);
+        }
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        $old = $rental->{"{$stage}_signature_path"};
+        $path = "rental-signatures/{$rental->id}/{$stage}-".now()->format('YmdHis').'.png';
+        $disk->put($path, $png);
+
+        if ($old && $old !== $path) {
+            $disk->delete($old);
+        }
+
+        $rental->forceFill([
+            "{$stage}_signature_path" => $path,
+            "{$stage}_signed_by" => $name,
+            "{$stage}_signed_at" => now(),
+        ])->save();
     }
 
     /** "We have it back." Ends the rental and its alerts; optionally how it came back. */
@@ -158,6 +218,8 @@ class RentalController extends Controller
             'photos' => ['nullable', 'array', 'max:'.RentalPhoto::MAX_PER_STAGE],
             'photos.*' => self::PHOTO_RULES,
             'whole_kit' => ['nullable', 'boolean'],
+            'signature' => ['nullable', 'string', 'max:700000', 'starts_with:data:image/png;base64,'],
+            'signed_by' => ['nullable', 'required_with:signature', 'string', 'max:120'],
         ]);
 
         if (! $rental->returned_at) {
@@ -172,6 +234,10 @@ class RentalController extends Controller
             }
 
             $this->storePhotos($request, $rental, 'in');
+
+            if (! empty($data['signature'])) {
+                $this->saveSignature($rental, 'in', $data['signed_by'], $data['signature']);
+            }
 
             if ($together->count() > 1) {
                 Inertia::flash('toast', ['type' => 'success', 'message' => "Marked returned: the whole kit ({$together->count()} items)."]);

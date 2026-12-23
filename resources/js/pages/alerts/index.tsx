@@ -6,6 +6,7 @@ import {
     CheckCheck,
     Megaphone,
     PackageMinus,
+    Wrench,
 } from 'lucide-react';
 import {
     EmptyState,
@@ -41,6 +42,8 @@ const dot = {
     due_soon: 'bg-amber-500',
     low_stock: 'bg-amber-400',
     info: 'bg-sky-500',
+    due: 'bg-amber-500',
+    expiring: 'bg-amber-400',
 } as const;
 
 export default function AlertsIndex({
@@ -134,6 +137,8 @@ export default function AlertsIndex({
                                                 <BatteryWarning className="size-4 shrink-0 text-muted-foreground" />
                                             ) : line.kind === 'announcement' ? (
                                                 <Megaphone className="size-4 shrink-0 text-muted-foreground" />
+                                            ) : line.kind === 'maintenance' ? (
+                                                <Wrench className="size-4 shrink-0 text-muted-foreground" />
                                             ) : (
                                                 <PackageMinus className="size-4 shrink-0 text-muted-foreground" />
                                             )}

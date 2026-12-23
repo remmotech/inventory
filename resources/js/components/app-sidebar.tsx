@@ -2,6 +2,7 @@ import { Link, router, usePage } from '@inertiajs/react';
 import {
     ChartNoAxesCombined,
     Heart,
+    Wrench,
     ArrowLeft,
     Bell,
     Boxes,
@@ -42,9 +43,16 @@ export function AppSidebar() {
         unreadAlerts: number;
         overdueRentals: number;
         failedCharges: number;
+        maintenanceDue?: number;
         auth: { user: { is_admin?: boolean; role?: string } | null };
     }>();
-    const { unreadAlerts, overdueRentals, failedCharges, auth } = page.props;
+    const {
+        unreadAlerts,
+        overdueRentals,
+        failedCharges,
+        auth,
+        maintenanceDue = 0,
+    } = page.props;
     // Unread chat messages, kept live (see components/chat/chat-live.tsx).
     const chatUnreadCount = useChatUnread();
     // In Settings the side menu shows the Settings links instead.
@@ -75,6 +83,12 @@ export function AppSidebar() {
                     href: '/rentals',
                     icon: CalendarClock,
                     badge: overdueRentals,
+                },
+                {
+                    title: 'Maintenance',
+                    href: '/maintenance',
+                    icon: Wrench,
+                    badge: maintenanceDue,
                 },
                 { title: 'Trackers', href: '/trackers', icon: Radar },
             ],

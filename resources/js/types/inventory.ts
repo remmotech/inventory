@@ -126,8 +126,14 @@ export type Paginated<T> = {
 };
 
 export type AlertLine = {
-    kind: 'battery' | 'stock' | 'rental' | 'announcement';
-    level: 'overdue' | 'due_soon' | 'low_stock' | 'info';
+    kind:
+        | 'battery'
+        | 'stock'
+        | 'rental'
+        | 'announcement'
+        | 'warranty'
+        | 'maintenance';
+    level: 'overdue' | 'due_soon' | 'low_stock' | 'info' | 'due' | 'expiring';
     title: string;
     detail: string;
     url: string;

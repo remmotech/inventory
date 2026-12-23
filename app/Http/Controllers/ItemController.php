@@ -141,6 +141,8 @@ class ItemController extends Controller
                 ->latest('id')->limit(20)->get()->map->present(),
             'rentals' => $rentals,
             'unitsOut' => (int) $item->rentals()->active()->sum('quantity'),
+            'maintenance' => \App\Models\MaintenanceTask::where('item_id', $item->id)->orderBy('next_due')->get()
+                ->map(fn ($t) => ['id' => $t->id, 'title' => $t->title, 'next_due' => $t->next_due->toDateString(), 'status' => $t->status]),
             'possibleDuplicates' => $duplicates->sameBarcode($item->barcode, $item->id)
                 ->concat($duplicates->similarTo($item->name, $item->id))
                 ->unique('id')->take(5)->values(),

@@ -40,6 +40,7 @@ export default function ItemShow({
     rentals = [],
     unitsOut = 0,
     possibleDuplicates = [],
+    maintenance = [],
     history = [],
 }: {
     item: Item;
@@ -47,6 +48,12 @@ export default function ItemShow({
     rentals?: Rental[];
     unitsOut?: number;
     possibleDuplicates?: SimilarItem[];
+    maintenance?: {
+        id: number;
+        title: string;
+        next_due: string;
+        status: 'overdue' | 'due' | 'soon' | 'ok';
+    }[];
     history?: ActivityEntry[];
 }) {
     // Up to 5 photos; older items may only have the single cover photo.
@@ -490,6 +497,57 @@ export default function ItemShow({
                                     className="text-sm text-primary underline-offset-2 hover:underline"
                                 >
                                     Other sizes, or print several
+                                </Link>
+                            </div>
+                        </Panel>
+                        <Panel title="Maintenance" className="print:hidden">
+                            <div className="space-y-2 p-4 text-sm">
+                                {maintenance.length ? (
+                                    <ul className="space-y-1">
+                                        {maintenance.map((m) => (
+                                            <li
+                                                key={m.id}
+                                                className="flex items-center justify-between gap-2"
+                                            >
+                                                <span className="min-w-0 truncate">
+                                                    {m.title}
+                                                </span>
+                                                <span
+                                                    className={
+                                                        m.status === 'overdue'
+                                                            ? 'shrink-0 text-xs font-medium text-red-600'
+                                                            : m.status === 'due'
+                                                              ? 'shrink-0 text-xs font-medium text-amber-600'
+                                                              : 'shrink-0 text-xs text-muted-foreground'
+                                                    }
+                                                >
+                                                    {m.status === 'overdue'
+                                                        ? 'Late · '
+                                                        : m.status === 'due'
+                                                          ? 'Today · '
+                                                          : ''}
+                                                    {new Date(
+                                                        `${m.next_due}T12:00:00`,
+                                                    ).toLocaleDateString([], {
+                                                        month: 'short',
+                                                        day: 'numeric',
+                                                    })}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                ) : (
+                                    <p className="text-muted-foreground">
+                                        No repeating checks for this item.
+                                    </p>
+                                )}
+                                <Link
+                                    href="/maintenance"
+                                    className="inline-block text-primary underline-offset-2 hover:underline"
+                                >
+                                    {maintenance.length
+                                        ? 'Open maintenance'
+                                        : 'Add a check'}
                                 </Link>
                             </div>
                         </Panel>

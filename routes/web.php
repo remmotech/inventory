@@ -124,6 +124,13 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::post('rentals/{rental}/condition', [RentalController::class, 'condition'])->middleware('throttle:30,1,rentals.condition')->name('rentals.condition');
     Route::delete('rentals/{rental}/photos/{photo}', [RentalController::class, 'destroyPhoto'])->name('rentals.photos.destroy');
     Route::post('rentals/{rental}/paid', [RentalController::class, 'paid'])->name('rentals.paid');
+    Route::get('maintenance', [\App\Http\Controllers\MaintenanceController::class, 'index'])->name('maintenance.index');
+    Route::post('maintenance', [\App\Http\Controllers\MaintenanceController::class, 'store'])->name('maintenance.store');
+    Route::put('maintenance/{task}', [\App\Http\Controllers\MaintenanceController::class, 'update'])->name('maintenance.update');
+    Route::delete('maintenance/{task}', [\App\Http\Controllers\MaintenanceController::class, 'destroy'])->name('maintenance.destroy');
+    Route::post('maintenance/{task}/done', [\App\Http\Controllers\MaintenanceController::class, 'done'])->middleware('throttle:60,1,maintenance.done')->name('maintenance.done');
+    Route::post('rentals/{rental}/sign', [RentalController::class, 'sign'])->middleware('throttle:30,1,rentals.sign')->name('rentals.sign');
+    Route::get('rentals/{rental}/signature/{stage}', [RentalController::class, 'signature'])->name('rentals.signature');
 
     Route::resource('customers', CustomerController::class);
     Route::get('customers/{customer}/statement', [CustomerController::class, 'statement'])->name('customers.statement');

@@ -37,6 +37,7 @@ class Points
         'task_done' => ['points' => 10, 'label' => 'Finish a task in a chat'],
         'task_on_time' => ['points' => 3, 'label' => 'Finish it by its due date'],
         'streak' => ['points' => 25, 'label' => 'A task done 5 days in a row'],
+        'maintenance_done' => ['points' => 5, 'label' => 'Do a maintenance check when it’s due'],
         'item_detail' => ['points' => 2, 'label' => 'Add a missing purchase price, photo or serial number to an item'],
     ];
 
@@ -67,6 +68,7 @@ class Points
         'streak' => '5 days in a row with a task done',
         'autotask_time' => 'Time on an Autotask ticket',
         'autotask_ticket' => 'Closed an Autotask ticket',
+        'maintenance_done' => 'Did a maintenance check',
         'clock_silver' => 'Silver day on the clock',
         'clock_gold' => 'Gold day on the clock',
         'clock_diamond' => 'Diamond day on the clock',

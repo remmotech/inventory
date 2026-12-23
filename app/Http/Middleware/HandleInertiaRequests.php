@@ -57,6 +57,8 @@ class HandleInertiaRequests extends Middleware
             'autotaskOn' => fn () => app(\App\Services\Autotask\AutotaskClient::class)->configured(),
             // Changes when you get points or a reward is handed over: the app celebrates.
             'pointsPulse' => fn () => $request->user() ? \App\Http\Controllers\PointsController::pulse($request->user()) : null,
+            // Maintenance checks due today or late (side menu badge).
+            'maintenanceDue' => fn () => $request->user() ? \App\Models\MaintenanceTask::due()->count() : 0,
             'overdueRentals' => fn () => $request->user() ? \App\Models\Rental::overdue()->count() : 0,
             // Charges Autotask didn't accept — shown on Customers until retried.
             'failedCharges' => fn () => $request->user() ? \App\Models\Charge::where('status', 'failed')->count() : 0,

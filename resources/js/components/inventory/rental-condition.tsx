@@ -1,5 +1,12 @@
 import { router } from '@inertiajs/react';
-import { Camera, CheckCircle2, Loader2, Trash2, X } from 'lucide-react';
+import {
+    Camera,
+    CheckCircle2,
+    Loader2,
+    PenLine,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Textarea } from '@/components/inventory/fields';
 import { Button } from '@/components/ui/button';
@@ -12,6 +19,9 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { SignaturePad } from '@/components/inventory/signature-pad';
+import type { SignaturePadHandle } from '@/components/inventory/signature-pad';
+import { Input } from '@/components/ui/input';
 import { shrinkImage } from '@/lib/shrink-image';
 import { cn } from '@/lib/utils';
 
@@ -202,6 +212,156 @@ function Stage({
     );
 }
 
+type Signed = {
+    out_signed_by?: string | null;
+    out_signed_at?: string | null;
+    in_signed_by?: string | null;
+    in_signed_at?: string | null;
+};
+
+/** The customer's signature for a stage: shown once signed, or "Customer signs" to get it. */
+function SignatureBlock({
+    rentalId,
+    stage,
+    signedBy,
+    signedAt,
+    customerName,
+}: {
+    rentalId: number;
+    stage: 'out' | 'in';
+    signedBy: string | null;
+    signedAt: string | null;
+    customerName: string;
+}) {
+    const [open, setOpen] = useState(false);
+    const [name, setName] = useState(customerName);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const pad = useRef<SignaturePadHandle>(null);
+
+    return (
+        <div className="rounded-lg border bg-muted/30 p-3">
+            {signedBy && signedAt ? (
+                <div className="flex flex-wrap items-center gap-3">
+                    <img
+                        src={`/rentals/${rentalId}/signature/${stage}?v=${encodeURIComponent(signedAt)}`}
+                        alt={`Signature of ${signedBy}`}
+                        className="h-16 max-w-[60%] rounded border bg-white object-contain p-1"
+                    />
+                    <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+                        <p className="font-medium text-foreground">
+                            Signed by {signedBy}
+                        </p>
+                        {new Date(signedAt).toLocaleString([], {
+                            month: 'short',
+                            day: 'numeric',
+                            hour: 'numeric',
+                            minute: '2-digit',
+                        })}
+                    </div>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setOpen(true)}
+                    >
+                        Sign again
+                    </Button>
+                </div>
+            ) : (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setOpen(true)}
+                >
+                    <PenLine />{' '}
+                    {stage === 'out'
+                        ? 'Customer signs for it'
+                        : 'Customer signs it’s back'}
+                </Button>
+            )}
+
+            <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>
+                            {stage === 'out'
+                                ? 'Signing for the rental'
+                                : 'Signing it’s back'}
+                        </DialogTitle>
+                        <DialogDescription>
+                            {stage === 'out'
+                                ? 'I received the equipment in the condition noted, and will return it by the due date.'
+                                : 'I returned the equipment in the condition noted.'}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <Input
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="Name"
+                        aria-label="Name of the person signing"
+                        maxLength={120}
+                    />
+                    <SignaturePad ref={pad} />
+                    {error && <p className="text-sm text-red-600">{error}</p>}
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => setOpen(false)}
+                            disabled={busy}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            disabled={busy}
+                            onClick={() => {
+                                const image = pad.current?.toDataUrl();
+
+                                if (!name.trim()) {
+                                    setError(
+                                        'Type the name of the person signing.',
+                                    );
+
+                                    return;
+                                }
+
+                                if (!image) {
+                                    setError('Sign in the box first.');
+
+                                    return;
+                                }
+
+                                setError(null);
+                                router.post(
+                                    `/rentals/${rentalId}/sign`,
+                                    { stage, name: name.trim(), image },
+                                    {
+                                        preserveScroll: true,
+                                        onStart: () => setBusy(true),
+                                        onFinish: () => setBusy(false),
+                                        onSuccess: () => setOpen(false),
+                                        onError: (e) =>
+                                            setError(
+                                                Object.values(e)[0] ??
+                                                    'It didn’t save. Try again.',
+                                            ),
+                                    },
+                                );
+                            }}
+                        >
+                            {busy ? (
+                                <Loader2 className="animate-spin" />
+                            ) : (
+                                <PenLine />
+                            )}
+                            Save signature
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </div>
+    );
+}
+
 /** On a rental's page: how it looked going out, and coming back once it's returned. */
 export function RentalCondition({
     rental,
@@ -212,9 +372,12 @@ export function RentalCondition({
         out_condition?: string | null;
         in_condition?: string | null;
         photos?: RentalPhoto[];
-    };
+        customer_name?: string | null;
+        customer?: { name: string } | null;
+    } & Signed;
 }) {
     const photos = rental.photos ?? [];
+    const customerName = rental.customer?.name ?? rental.customer_name ?? '';
 
     return (
         <div className="space-y-5">
@@ -225,14 +388,30 @@ export function RentalCondition({
                 note={rental.out_condition ?? null}
                 photos={photos.filter((p) => p.stage === 'out')}
             />
+            <SignatureBlock
+                rentalId={rental.id}
+                stage="out"
+                signedBy={rental.out_signed_by ?? null}
+                signedAt={rental.out_signed_at ?? null}
+                customerName={customerName}
+            />
             {rental.returned_at ? (
-                <Stage
-                    rentalId={rental.id}
-                    stage="in"
-                    title="Coming back"
-                    note={rental.in_condition ?? null}
-                    photos={photos.filter((p) => p.stage === 'in')}
-                />
+                <>
+                    <Stage
+                        rentalId={rental.id}
+                        stage="in"
+                        title="Coming back"
+                        note={rental.in_condition ?? null}
+                        photos={photos.filter((p) => p.stage === 'in')}
+                    />
+                    <SignatureBlock
+                        rentalId={rental.id}
+                        stage="in"
+                        signedBy={rental.in_signed_by ?? null}
+                        signedAt={rental.in_signed_at ?? null}
+                        customerName={customerName}
+                    />
+                </>
             ) : (
                 <p className="text-sm text-muted-foreground">
                     When it comes back, Mark returned asks how it looks.
@@ -253,6 +432,8 @@ export function ReturnDialog({
         item?: { name: string } | null;
         kit?: { name: string } | null;
         batch?: string | null;
+        customer_name?: string | null;
+        customer?: { name: string } | null;
     };
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -261,6 +442,11 @@ export function ReturnDialog({
     const [files, setFiles] = useState<File[]>([]);
     const [busy, setBusy] = useState(false);
     const [wholeKit, setWholeKit] = useState(true);
+    const [signing, setSigning] = useState(false);
+    const [signer, setSigner] = useState(
+        rental.customer?.name ?? rental.customer_name ?? '',
+    );
+    const pad = useRef<SignaturePadHandle>(null);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -285,6 +471,28 @@ export function ReturnDialog({
                     onChange={setFiles}
                     room={MAX_PHOTOS}
                 />
+                {signing ? (
+                    <div className="space-y-2">
+                        <Input
+                            value={signer}
+                            onChange={(e) => setSigner(e.target.value)}
+                            placeholder="Name of the person returning it"
+                            aria-label="Name of the person signing"
+                            maxLength={120}
+                        />
+                        <SignaturePad ref={pad} />
+                    </div>
+                ) : (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="self-start"
+                        onClick={() => setSigning(true)}
+                    >
+                        <PenLine /> Customer signs it’s back
+                    </Button>
+                )}
                 {rental.batch && (
                     <label className="flex cursor-pointer items-center gap-2 text-sm">
                         <Checkbox
@@ -312,6 +520,18 @@ export function ReturnDialog({
                                     in_condition: note || null,
                                     photos: files,
                                     whole_kit: !!rental.batch && wholeKit,
+                                    ...(() => {
+                                        const image = signing
+                                            ? pad.current?.toDataUrl()
+                                            : null;
+
+                                        return image && signer.trim()
+                                            ? {
+                                                  signature: image,
+                                                  signed_by: signer.trim(),
+                                              }
+                                            : {};
+                                    })(),
                                 },
                                 {
                                     forceFormData: files.length > 0,
