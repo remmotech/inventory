@@ -10,12 +10,23 @@ import {
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import type { NavItem } from '@/types';
 
-export function NavMain({ items }: { items: NavItem[] }) {
+/** One labelled section of the side menu. */
+export function NavMain({
+    label,
+    items,
+}: {
+    label?: string;
+    items: NavItem[];
+}) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
+
+    if (!items.length) {
+        return null;
+    }
 
     return (
         <SidebarGroup className="px-2 py-0">
-            <SidebarGroupLabel>Inventory</SidebarGroupLabel>
+            {label && <SidebarGroupLabel>{label}</SidebarGroupLabel>}
             <SidebarMenu>
                 {items.map((item) => (
                     <SidebarMenuItem key={item.title}>
@@ -35,8 +46,13 @@ export function NavMain({ items }: { items: NavItem[] }) {
                             </Link>
                         </SidebarMenuButton>
                         {!!item.badge && (
-                            <SidebarMenuBadge className="bg-red-500 text-white">
-                                {item.badge}
+                            <SidebarMenuBadge
+                                className={
+                                    item.badgeClassName ??
+                                    'bg-red-500 text-white'
+                                }
+                            >
+                                {item.badgeText ?? item.badge}
                             </SidebarMenuBadge>
                         )}
                     </SidebarMenuItem>

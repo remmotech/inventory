@@ -15,7 +15,7 @@ import {
     ScanLine,
     Users,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { isSettingsUrl, settingsNavGroups } from '@/components/settings-nav';
@@ -28,9 +28,9 @@ import {
     SidebarGroupLabel,
     SidebarHeader,
     SidebarMenu,
-    SidebarMenuBadge,
     SidebarMenuButton,
     SidebarMenuItem,
+    SidebarSeparator,
     useSidebar,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
@@ -50,35 +50,72 @@ export function AppSidebar() {
     // In Settings the side menu shows the Settings links instead.
     const inSettings = isSettingsUrl(page.url);
 
-    const inventoryNav: NavItem[] = [
-        { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
-        { title: 'Scan', href: '/scan', icon: ScanLine },
-        { title: 'Items', href: '/items', icon: Boxes },
+    // The menu in sections, with a line between them (easier to find things on a tablet).
+    const sections: { label: string; items: NavItem[] }[] = [
         {
-            title: 'Rentals',
-            also: ['/kits', '/reservations'],
-            href: '/rentals',
-            icon: CalendarClock,
-            badge: overdueRentals,
+            label: 'Today',
+            items: [
+                { title: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+                { title: 'Scan', href: '/scan', icon: ScanLine },
+                {
+                    title: 'Alerts',
+                    href: '/alerts',
+                    icon: Bell,
+                    badge: unreadAlerts,
+                },
+            ],
         },
         {
-            title: 'Customers',
-            href: '/customers',
-            icon: Users,
-            badge: failedCharges,
+            label: 'Inventory',
+            items: [
+                { title: 'Items', href: '/items', icon: Boxes },
+                {
+                    title: 'Rentals',
+                    also: ['/kits', '/reservations'],
+                    href: '/rentals',
+                    icon: CalendarClock,
+                    badge: overdueRentals,
+                },
+                { title: 'Trackers', href: '/trackers', icon: Radar },
+            ],
         },
-        { title: 'Sales', href: '/sales', icon: Receipt },
-        { title: 'Trackers', href: '/trackers', icon: Radar },
-        // The Limited role doesn't see the money.
-        ...(auth.user?.role === 'limited' && !auth.user?.is_admin
-            ? []
-            : [
-                  {
-                      title: 'Reports',
-                      href: '/reports',
-                      icon: ChartNoAxesCombined,
-                  },
-              ]),
+        {
+            label: 'Customers & money',
+            items: [
+                {
+                    title: 'Customers',
+                    href: '/customers',
+                    icon: Users,
+                    badge: failedCharges,
+                },
+                { title: 'Sales', href: '/sales', icon: Receipt },
+                // The Limited role doesn't see the money.
+                ...(auth.user?.role === 'limited' && !auth.user?.is_admin
+                    ? []
+                    : [
+                          {
+                              title: 'Reports',
+                              href: '/reports',
+                              icon: ChartNoAxesCombined,
+                          },
+                      ]),
+            ],
+        },
+        {
+            label: 'Team',
+            items: [
+                {
+                    title: 'Chat',
+                    href: '/chat',
+                    icon: MessagesSquare,
+                    badge: chatUnreadCount,
+                    badgeClassName: 'bg-primary text-primary-foreground',
+                    badgeText:
+                        chatUnreadCount > 99 ? '99+' : String(chatUnreadCount),
+                },
+                { title: 'Points', href: '/points', icon: Coins },
+            ],
+        },
     ];
     const { isCurrentOrParentUrl } = useCurrentUrl();
     const { isMobile, openMobile, setOpenMobile, setOpen } = useSidebar();
@@ -190,7 +227,7 @@ export function AppSidebar() {
                             (group) => (
                                 <SidebarGroup
                                     key={group.title}
-                                    className="px-2 py-0"
+                                    className="border-t border-sidebar-border/70 px-2 py-0 pt-1"
                                 >
                                     <SidebarGroupLabel>
                                         {group.title}
@@ -228,64 +265,17 @@ export function AppSidebar() {
                     </>
                 ) : (
                     <>
-                        <NavMain items={inventoryNav} />
-
-                        <SidebarGroup className="px-2 py-0">
-                            <SidebarMenu>
-                                <SidebarMenuItem>
-                                    <SidebarMenuButton
-                                        asChild
-                                        isActive={isCurrentOrParentUrl(
-                                            '/alerts',
-                                        )}
-                                        tooltip={{ children: 'Alerts' }}
-                                    >
-                                        <Link href="/alerts" prefetch>
-                                            <Bell />
-                                            <span>Alerts</span>
-                                        </Link>
-                                    </SidebarMenuButton>
-                                    {unreadAlerts > 0 && (
-                                        <SidebarMenuBadge className="bg-red-500 text-white">
-                                            {unreadAlerts}
-                                        </SidebarMenuBadge>
-                                    )}
-                                </SidebarMenuItem>
-                                <SidebarMenuItem>
-                                    <SidebarMenuButton
-                                        asChild
-                                        isActive={isCurrentOrParentUrl(
-                                            '/points',
-                                        )}
-                                        tooltip={{ children: 'Points' }}
-                                    >
-                                        <Link href="/points" prefetch>
-                                            <Coins />
-                                            <span>Points</span>
-                                        </Link>
-                                    </SidebarMenuButton>
-                                </SidebarMenuItem>
-                                <SidebarMenuItem>
-                                    <SidebarMenuButton
-                                        asChild
-                                        isActive={isCurrentOrParentUrl('/chat')}
-                                        tooltip={{ children: 'Chat' }}
-                                    >
-                                        <Link href="/chat">
-                                            <MessagesSquare />
-                                            <span>Chat</span>
-                                        </Link>
-                                    </SidebarMenuButton>
-                                    {chatUnreadCount > 0 && (
-                                        <SidebarMenuBadge className="bg-primary text-primary-foreground">
-                                            {chatUnreadCount > 99
-                                                ? '99+'
-                                                : chatUnreadCount}
-                                        </SidebarMenuBadge>
-                                    )}
-                                </SidebarMenuItem>
-                            </SidebarMenu>
-                        </SidebarGroup>
+                        {sections.map((section, i) => (
+                            <Fragment key={section.label}>
+                                {i > 0 && (
+                                    <SidebarSeparator className="mx-3 my-1" />
+                                )}
+                                <NavMain
+                                    label={section.label}
+                                    items={section.items}
+                                />
+                            </Fragment>
+                        ))}
                     </>
                 )}
             </SidebarContent>

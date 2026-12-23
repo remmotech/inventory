@@ -15,4 +15,7 @@ export type NavItem = {
     badge?: number;
     /** Other pages that belong to this item (it stays highlighted there). */
     also?: string[];
+    /** Badge colour (default red) and text (default the number). */
+    badgeClassName?: string;
+    badgeText?: string;
 };

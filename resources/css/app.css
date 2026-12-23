@@ -239,8 +239,13 @@
         min-height: 2.75rem;
     }
 
+    /* Side menu: finger-sized, but every section still fits on a landscape tablet. */
     [data-sidebar='menu-button'] {
-        min-height: 2.75rem;
+        min-height: 2.5rem;
+    }
+
+    [data-sidebar='group-label'] {
+        height: 1.75rem;
     }
 
     /* Rows in tables are tapped too. */
