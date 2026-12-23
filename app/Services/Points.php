@@ -16,22 +16,46 @@ use Illuminate\Support\Facades\DB;
  */
 class Points
 {
-    /** What each thing is worth. */
-    public const TASK_DONE = 10;
-
-    public const TASK_ON_TIME = 5;
-
-    public const STREAK = 25;
-
     public const STREAK_DAYS = 5;
 
-    public const ITEM_DETAIL = 2;
+    /**
+     * What each thing is worth, scaled to Autotask time: half an hour of billable work
+     * (Regular Support B) is 2 points, any other half hour 1. Admins can change these
+     * (Admin → Rewards → What things are worth).
+     *
+     * @var array<string, array{points: int, label: string}>
+     */
+    public const VALUES = [
+        'autotask_billable' => ['points' => 2, 'label' => 'Each half hour of Regular Support B on an Autotask ticket'],
+        'autotask_other' => ['points' => 1, 'label' => 'Each half hour of any other work type on an Autotask ticket'],
+        'autotask_ticket' => ['points' => 3, 'label' => 'Your Autotask ticket moves past Waiting To Complete'],
+        'task_done' => ['points' => 4, 'label' => 'Finish a task in a chat'],
+        'task_on_time' => ['points' => 1, 'label' => 'Finish it by its due date'],
+        'streak' => ['points' => 10, 'label' => 'A task done 5 days in a row'],
+        'item_detail' => ['points' => 1, 'label' => 'Add a missing purchase price, photo or serial number to an item'],
+    ];
+
+    /** The current value of something (an admin may have changed it). */
+    public static function value(string $key): int
+    {
+        return (int) (self::values()[$key] ?? 0);
+    }
+
+    /** @return array<string, int> */
+    public static function values(): array
+    {
+        $saved = (array) \App\Models\Setting::get('points_values', []);
+
+        return collect(self::VALUES)->map(fn ($v, $k) => isset($saved[$k]) ? (int) $saved[$k] : $v['points'])->all();
+    }
 
     /** Reason => how it reads in a person's history. */
     public const LABELS = [
         'task_done' => 'Finished a task',
         'task_on_time' => 'Task done on time',
         'streak' => '5 days in a row with a task done',
+        'autotask_time' => 'Time on an Autotask ticket',
+        'autotask_ticket' => 'Closed an Autotask ticket',
         'item_price' => 'Added a purchase price',
         'item_photo' => 'Added a photo',
         'item_serial' => 'Added a serial number',
@@ -112,7 +136,7 @@ class Points
         $last = Point::where('user_id', $user->id)->where('reason', 'streak')->max('source_id');
 
         if (! $last || $start > (int) CarbonImmutable::createFromFormat('Ymd', (string) $last)->addDays(self::STREAK_DAYS - 1)->format('Ymd')) {
-            self::award($user, self::STREAK, 'streak', 'streak', $start);
+            self::award($user, self::value('streak'), 'streak', 'streak', $start);
         }
     }
 

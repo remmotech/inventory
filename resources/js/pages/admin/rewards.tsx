@@ -165,12 +165,95 @@ function RewardDialog({
     );
 }
 
+type Value = { key: string; label: string; points: number; default: number };
+
+/** What each way of earning is worth (from now on; points already given stay). */
+function ValuesPanel({ values }: { values: Value[] }) {
+    const form = useForm({
+        values: Object.fromEntries(
+            values.map((v) => [v.key, String(v.points)]),
+        ),
+    });
+    const changed = values.some(
+        (v) => form.data.values[v.key] !== String(v.points),
+    );
+
+    return (
+        <Panel title="What things are worth">
+            <form
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    form.transform((d) => ({
+                        values: Object.fromEntries(
+                            Object.entries(d.values).map(([k, v]) => [
+                                k,
+                                Number(v) || 0,
+                            ]),
+                        ),
+                    }));
+                    form.put('/admin/rewards/values', { preserveScroll: true });
+                }}
+            >
+                <ul className="divide-y">
+                    {values.map((v) => (
+                        <li
+                            key={v.key}
+                            className="flex items-center gap-3 px-4 py-2.5"
+                        >
+                            <label
+                                htmlFor={`pv-${v.key}`}
+                                className="min-w-0 flex-1 text-sm"
+                            >
+                                {v.label}
+                                {String(v.default) !==
+                                    form.data.values[v.key] && (
+                                    <span className="block text-[11px] text-muted-foreground">
+                                        Normally {v.default}
+                                    </span>
+                                )}
+                            </label>
+                            <Input
+                                id={`pv-${v.key}`}
+                                type="number"
+                                min={0}
+                                inputMode="numeric"
+                                value={form.data.values[v.key]}
+                                onChange={(e) =>
+                                    form.setData('values', {
+                                        ...form.data.values,
+                                        [v.key]: e.target.value,
+                                    })
+                                }
+                                className="h-9 w-20 text-right"
+                            />
+                        </li>
+                    ))}
+                </ul>
+                <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
+                    <p className="text-xs text-muted-foreground">
+                        Changes count from now on; points already given stay.
+                    </p>
+                    <Button
+                        type="submit"
+                        size="sm"
+                        disabled={!changed || form.processing}
+                    >
+                        Save
+                    </Button>
+                </div>
+            </form>
+        </Panel>
+    );
+}
+
 export default function AdminRewards({
     rewards,
     redemptions,
+    values,
 }: {
     rewards: Reward[];
     redemptions: Request[];
+    values: Value[];
 }) {
     const [editing, setEditing] = useState<Reward | null | 'new'>(null);
     const pending = redemptions.filter((r) => r.status === 'pending');
@@ -181,7 +264,7 @@ export default function AdminRewards({
             <PageShell className="mx-0 max-w-none p-0 md:p-0">
                 <PageHeader
                     title="Rewards"
-                    description="Things people can spend their gold points on. When someone asks for one, hand it over and mark it given (or decline to give the points back)."
+                    description="Gold points: what people can spend them on, and what things are worth. When someone asks for a reward, hand it over and mark it given (or decline to give the points back)."
                     actions={
                         <Button onClick={() => setEditing('new')}>
                             <Plus /> New reward
@@ -292,6 +375,8 @@ export default function AdminRewards({
                         </p>
                     )}
                 </Panel>
+
+                <ValuesPanel values={values} />
 
                 {redemptions.some((r) => r.status !== 'pending') && (
                     <Panel title="History">

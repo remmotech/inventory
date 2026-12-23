@@ -27,6 +27,8 @@ class ChatTasksTest extends TestCase
         $this->withoutVite();
         $this->withoutDefer();
         Carbon::setTestNow('2026-06-10 10:00:00');
+        // These tests were written with these amounts (admins can change them).
+        \App\Models\Setting::put('points_values', ['task_done' => 10, 'task_on_time' => 5, 'streak' => 25, 'item_detail' => 2]);
         $this->shiya = User::factory()->create(['name' => 'Shiya']);
         $this->dovid = User::factory()->create(['name' => 'Dovid']);
     }

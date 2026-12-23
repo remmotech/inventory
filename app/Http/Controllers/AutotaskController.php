@@ -28,6 +28,15 @@ class AutotaskController extends Controller
                 'cost_type' => config('services.autotask.cost_type'),
             ],
             'lastSync' => cache('autotask-last-sync'),
+            // Gold points from Autotask: who's matched (by email), and the amounts.
+            'points' => [
+                'people' => \App\Models\User::whereNotNull('autotask_resource_id')->orderBy('name')->pluck('name'),
+                'checkedAt' => \App\Models\Setting::get('autotask_points_checked_at'),
+                'billable' => \App\Services\Points::value('autotask_billable'),
+                'other' => \App\Services\Points::value('autotask_other'),
+                'ticket' => \App\Services\Points::value('autotask_ticket'),
+                'billableTypes' => (string) config('services.autotask.billable_work_types', 'Regular Support B'),
+            ],
         ]);
     }
 

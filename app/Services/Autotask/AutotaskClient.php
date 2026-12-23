@@ -144,7 +144,7 @@ class AutotaskClient
     /**
      * Picklist values for a field, e.g. ('TicketCharges', 'chargeType').
      *
-     * @return array<int, array{value: string, label: string}>
+     * @return array<int, array{value: string, label: string, sortOrder: int}>
      */
     public function picklist(string $entity, string $field): array
     {
@@ -153,7 +153,7 @@ class AutotaskClient
         foreach ($res->json('fields') ?? [] as $f) {
             if (strcasecmp($f['name'] ?? '', $field) === 0) {
                 return array_map(
-                    fn ($v) => ['value' => (string) ($v['value'] ?? ''), 'label' => (string) ($v['label'] ?? '')],
+                    fn ($v) => ['value' => (string) ($v['value'] ?? ''), 'label' => (string) ($v['label'] ?? ''), 'sortOrder' => (int) ($v['sortOrder'] ?? 0)],
                     array_filter($f['picklistValues'] ?? [], fn ($v) => $v['isActive'] ?? true),
                 );
             }

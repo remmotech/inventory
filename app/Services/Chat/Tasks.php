@@ -70,10 +70,10 @@ class Tasks
                 $onTime = $t['due'] && CarbonImmutable::today()->toDateString() <= $t['due'];
 
                 foreach ($credited as $id) {
-                    Points::award($id, Points::TASK_DONE, 'task_done', 'task', $message->id);
+                    Points::award($id, Points::value('task_done'), 'task_done', 'task', $message->id);
 
                     if ($onTime) {
-                        Points::award($id, Points::TASK_ON_TIME, 'task_on_time', 'task', $message->id);
+                        Points::award($id, Points::value('task_on_time'), 'task_on_time', 'task', $message->id);
                     }
 
                     if ($user = User::find($id)) {

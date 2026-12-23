@@ -22,6 +22,14 @@ type Props = {
         cost_type: string | number | null;
     };
     lastSync: string | null;
+    points: {
+        people: string[];
+        checkedAt: string | null;
+        billable: number;
+        other: number;
+        ticket: number;
+        billableTypes: string;
+    };
 };
 
 type Pick = { value: string; label: string };
@@ -81,6 +89,7 @@ export default function AutotaskSettings({
     chargesConfigured,
     settings,
     lastSync,
+    points,
 }: Props) {
     const [testing, setTesting] = useState(false);
     const [syncing, setSyncing] = useState(false);
@@ -258,7 +267,7 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
                             ],
                             [
                                 'Reward the team for finishing work',
-                                'Autotask keeps track of the tickets and tasks your team closes. With it connected, finished work can be rewarded with the app’s gold points, so people are motivated to get tasks done.',
+                                `Time on tickets earns gold points: ${points.billable} for each half hour of ${points.billableTypes} (the work we can bill properly), ${points.other} for each half hour of any other work type, and ${points.ticket} more when a ticket moves past Waiting To Complete. People are motivated to get tasks done and log their time.`,
                             ],
                             [
                                 'Nothing is lost if it’s off',
@@ -279,6 +288,22 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
                         ))}
                     </ul>
                 </div>
+
+                {configured && (
+                    <div className="space-y-1.5 rounded-lg border p-4 text-sm">
+                        <p className="font-medium">Gold points from Autotask</p>
+                        <p className="text-muted-foreground">
+                            {points.people.length
+                                ? `Earning points: ${points.people.join(', ')} (matched to Autotask by email).`
+                                : 'Nobody matched yet: a team member’s email here has to be the same as in Autotask.'}{' '}
+                            Checked every half hour
+                            {points.checkedAt
+                                ? `, last at ${new Date(points.checkedAt).toLocaleString()}`
+                                : ''}
+                            . Amounts can be changed in Admin → Rewards.
+                        </p>
+                    </div>
+                )}
 
                 {result && !result.ok && (
                     <p className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">

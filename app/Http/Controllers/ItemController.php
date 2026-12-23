@@ -394,7 +394,7 @@ class ItemController extends Controller
 
         foreach ($now as $detail => $has) {
             if ($has && ! $had[$detail]) {
-                \App\Services\Points::award($user, \App\Services\Points::ITEM_DETAIL, "item_{$detail}", 'item', $item->id);
+                \App\Services\Points::award($user, \App\Services\Points::value('item_detail'), "item_{$detail}", 'item', $item->id);
             }
         }
     }

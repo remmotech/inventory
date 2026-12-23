@@ -144,6 +144,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
         Route::get('activity', [\App\Http\Controllers\ActivityController::class, 'index'])->name('activity.index');
 
         Route::get('rewards', [\App\Http\Controllers\PointsController::class, 'admin'])->name('rewards.index');
+        Route::put('rewards/values', [\App\Http\Controllers\PointsController::class, 'updateValues'])->name('rewards.values');
         Route::post('rewards', [\App\Http\Controllers\PointsController::class, 'storeReward'])->name('rewards.store');
         Route::put('rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'updateReward'])->name('rewards.update');
         Route::delete('rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'destroyReward'])->name('rewards.destroy');

@@ -38,3 +38,6 @@ Schedule::command('reports:weekly-summary')->weeklyOn(1, '07:45')->withoutOverla
 
 // Monthly statements to customers, on the 1st (only when an admin switches them on).
 Schedule::command('customers:statements')->monthlyOn(1, '09:30')->withoutOverlapping();
+
+// Gold points for Autotask time entries and closed tickets (does nothing if Autotask isn't set up).
+Schedule::command('autotask:points')->everyThirtyMinutes()->withoutOverlapping();

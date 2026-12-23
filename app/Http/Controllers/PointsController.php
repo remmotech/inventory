@@ -43,12 +43,10 @@ class PointsController extends Controller
                 ]),
             'rewards' => Reward::where('active', true)->orderBy('cost')->get(['id', 'title', 'description', 'cost', 'stock']),
             'redemptions' => RewardRedemption::where('user_id', $me->id)->latest()->limit(20)->get(['id', 'title', 'cost', 'status', 'created_at']),
-            'howToEarn' => [
-                ['label' => 'Finish a task in a chat', 'points' => Points::TASK_DONE],
-                ['label' => 'Finish it by its due date', 'points' => Points::TASK_ON_TIME],
-                ['label' => 'A task done 5 days in a row', 'points' => Points::STREAK],
-                ['label' => 'Add a missing purchase price, photo or serial number to an item', 'points' => Points::ITEM_DETAIL],
-            ],
+            'howToEarn' => collect(Points::values())
+                // Autotask ways only when Autotask is connected.
+                ->filter(fn ($v, $k) => ! str_starts_with($k, 'autotask_') || app(\App\Services\Autotask\AutotaskClient::class)->configured())
+                ->map(fn ($v, $k) => ['label' => Points::VALUES[$k]['label'], 'points' => $v])->values(),
         ]);
     }
 
@@ -137,6 +135,7 @@ class PointsController extends Controller
     public function admin(): Response
     {
         return Inertia::render('admin/rewards', [
+            'values' => collect(Points::values())->map(fn ($v, $k) => ['key' => $k, 'label' => Points::VALUES[$k]['label'], 'points' => $v, 'default' => Points::VALUES[$k]['points']])->values(),
             'rewards' => Reward::orderBy('cost')->get(),
             'redemptions' => RewardRedemption::with('user:id,name')->latest()->limit(100)->get()
                 ->map(fn (RewardRedemption $r) => [
@@ -144,6 +143,17 @@ class PointsController extends Controller
                     'user' => $r->user?->name ?? 'Former member', 'at' => $r->created_at->toIso8601String(),
                 ]),
         ]);
+    }
+
+    /** Admin → Rewards: change what things are worth (from now on; points already given stay). */
+    public function updateValues(Request $request): RedirectResponse
+    {
+        $rules = collect(Points::VALUES)->mapWithKeys(fn ($v, $k) => ["values.{$k}" => ['required', 'integer', 'min:0', 'max:1000']])->all();
+        $data = $request->validate(['values' => ['required', 'array'], ...$rules]);
+        \App\Models\Setting::put('points_values', collect($data['values'])->only(array_keys(Points::VALUES))->map(fn ($v) => (int) $v)->all());
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Points values saved.']);
+
+        return back();
     }
 
     public function storeReward(Request $request): RedirectResponse

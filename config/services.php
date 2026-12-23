@@ -63,6 +63,10 @@ return [
         // Picklist values for new charges (check them on the Autotask setup page).
         'charge_type' => (int) env('AUTOTASK_CHARGE_TYPE', 1),
         'cost_type' => (int) env('AUTOTASK_COST_TYPE', 1),
+        // Gold points: the work type(s) that pay most (comma-separated names) and, optionally,
+        // the ticket status IDs that count as done (otherwise: every status after "Waiting To Complete").
+        'billable_work_types' => env('AUTOTASK_BILLABLE_WORK_TYPES', 'Regular Support B'),
+        'closed_statuses' => env('AUTOTASK_CLOSED_STATUSES'),
     ],
 
 ];
