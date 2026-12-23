@@ -66,6 +66,8 @@ return [
         // Gold points: the work type(s) that pay most (comma-separated names) and, optionally,
         // the ticket status IDs that count as done (otherwise: every status after "Waiting To Complete").
         'billable_work_types' => env('AUTOTASK_BILLABLE_WORK_TYPES', 'Regular Support B'),
+        // Minimum service charge work types: worth a half hour's points even when shorter.
+        'minimum_work_types' => env('AUTOTASK_MINIMUM_WORK_TYPES', 'Regular Support NB'),
         'closed_statuses' => env('AUTOTASK_CLOSED_STATUSES'),
     ],
 

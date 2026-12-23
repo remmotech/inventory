@@ -26,6 +26,8 @@ type Props = {
         people: string[];
         checkedAt: string | null;
         billable: number;
+        minimum: number;
+        minimumTypes: string;
         other: number;
         ticket: number;
         billableTypes: string;
@@ -267,7 +269,7 @@ AUTOTASK_BILLING_CODE_NONTAXABLE=`}</pre>
                             ],
                             [
                                 'Reward the team for finishing work',
-                                `Time on tickets earns gold points: ${points.billable} for each half hour of ${points.billableTypes} (the work we can bill properly), ${points.other} for each half hour of any other work type, and ${points.ticket} more when a ticket moves past Waiting To Complete. People are motivated to get tasks done and log their time.`,
+                                `Time on tickets earns gold points: ${points.billable} for each half hour of ${points.billableTypes} (the work we can bill properly), ${points.minimum} for each half hour of ${points.minimumTypes} (minimum service charge, at least ${points.minimum} even under half an hour), ${points.other} for each half hour of any other work type, and ${points.ticket} more when a ticket moves past Waiting To Complete. People are motivated to get tasks done and log their time.`,
                             ],
                             [
                                 'Nothing is lost if it’s off',

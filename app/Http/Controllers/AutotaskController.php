@@ -33,6 +33,8 @@ class AutotaskController extends Controller
                 'people' => \App\Models\User::whereNotNull('autotask_resource_id')->orderBy('name')->pluck('name'),
                 'checkedAt' => \App\Models\Setting::get('autotask_points_checked_at'),
                 'billable' => \App\Services\Points::value('autotask_billable'),
+                'minimum' => \App\Services\Points::value('autotask_minimum'),
+                'minimumTypes' => (string) config('services.autotask.minimum_work_types', 'Regular Support NB'),
                 'other' => \App\Services\Points::value('autotask_other'),
                 'ticket' => \App\Services\Points::value('autotask_ticket'),
                 'billableTypes' => (string) config('services.autotask.billable_work_types', 'Regular Support B'),

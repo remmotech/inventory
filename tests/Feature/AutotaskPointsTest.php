@@ -65,19 +65,19 @@ class AutotaskPointsTest extends TestCase
         $other = User::factory()->create(['email' => 'nobody@remmotech.com']);
 
         $this->fake([
-            ['id' => 900, 'resourceID' => 29682, 'ticketID' => 1, 'hoursWorked' => 1.5, 'billingCodeID' => 1],  // 3 half hours × 2 = 6
-            ['id' => 901, 'resourceID' => 29682, 'ticketID' => 1, 'hoursWorked' => 1, 'billingCodeID' => 3],    // 2 × 1 = 2
-            ['id' => 902, 'resourceID' => 29682, 'ticketID' => 2, 'hoursWorked' => 0.5, 'billingCodeID' => 2],  // NB: 1
-            ['id' => 903, 'resourceID' => 29682, 'ticketID' => 2, 'hoursWorked' => 0.1, 'billingCodeID' => 3],  // a few minutes: 0
+            ['id' => 900, 'resourceID' => 29682, 'ticketID' => 1, 'hoursWorked' => 1.5, 'billingCodeID' => 1],  // billable: 3 half hours × 5 = 15
+            ['id' => 901, 'resourceID' => 29682, 'ticketID' => 1, 'hoursWorked' => 1, 'billingCodeID' => 3],    // other: 2 × 3 = 6
+            ['id' => 902, 'resourceID' => 29682, 'ticketID' => 2, 'hoursWorked' => 0.1, 'billingCodeID' => 2],  // minimum charge, 6 minutes: still 3
+            ['id' => 903, 'resourceID' => 29682, 'ticketID' => 2, 'hoursWorked' => 0.05, 'billingCodeID' => 3], // other, 3 minutes: 0
             ['id' => 904, 'resourceID' => 30000, 'ticketID' => 2, 'hoursWorked' => 3, 'billingCodeID' => 1],    // not on the team
         ], [
             ['id' => 77, 'ticketNumber' => 'T20261217.0010', 'assignedResourceID' => 29682, 'status' => 5],
         ]);
 
-        $this->artisan('autotask:points')->expectsOutputToContain('Matched 1 people; 3 time entries and 1 tickets rewarded (12 points).')->assertSuccessful();
+        $this->artisan('autotask:points')->expectsOutputToContain('Matched 1 people; 3 time entries and 1 tickets rewarded (32 points).')->assertSuccessful();
         $this->assertSame(29682, $shiya->fresh()->autotask_resource_id);
         $this->assertNull($other->fresh()->autotask_resource_id);
-        $this->assertSame(6 + 2 + 1 + 3, Points::earned($shiya));
+        $this->assertSame(15 + 6 + 3 + 8, Points::earned($shiya));
         $this->assertSame('1.5 h Regular Support B', Point::where('source_id', 900)->value('note'));
         $this->assertSame('Closed T20261217.0010', Point::where('reason', 'autotask_ticket')->value('note'));
 
@@ -91,7 +91,7 @@ class AutotaskPointsTest extends TestCase
         // Again: nothing paid twice; the next check starts from the last one.
         Carbon::setTestNow('2026-12-23 12:30:00');
         $this->artisan('autotask:points')->expectsOutputToContain('0 time entries and 0 tickets rewarded');
-        $this->assertSame(12, Points::earned($shiya));
+        $this->assertSame(32, Points::earned($shiya));
         $this->assertSame('2026-12-23T12:30:00+00:00', Setting::get('autotask_points_checked_at'));
     }
 
@@ -101,13 +101,13 @@ class AutotaskPointsTest extends TestCase
         $admin->forceFill(['is_admin' => true])->save();
         $values = array_map(fn ($v) => $v['points'], Points::VALUES);
 
-        $this->actingAs($admin)->get('/admin/rewards')->assertInertia(fn ($p) => $p->where('values.0.key', 'autotask_billable')->where('values.0.points', 2));
+        $this->actingAs($admin)->get('/admin/rewards')->assertInertia(fn ($p) => $p->where('values.0.key', 'autotask_billable')->where('values.0.points', 5));
         $this->actingAs($admin)->put('/admin/rewards/values', ['values' => [...$values, 'autotask_billable' => 4]])->assertSessionHasNoErrors();
         $this->assertSame(4, Points::value('autotask_billable'));
         $this->actingAs($admin)->put('/admin/rewards/values', ['values' => [...$values, 'task_done' => -1]])->assertSessionHasErrors('values.task_done');
         $this->actingAs(User::factory()->create())->put('/admin/rewards/values', ['values' => $values])->assertForbidden();
 
-        // 1 hour of Regular Support B is now 8.
+        // 1 hour of Regular Support B is now 2 × 4 = 8.
         $this->fake([['id' => 1, 'resourceID' => 29682, 'ticketID' => 1, 'hoursWorked' => 1, 'billingCodeID' => 1]], []);
         $this->artisan('autotask:points');
         $this->assertSame(8, Points::earned($admin));

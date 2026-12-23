@@ -10,8 +10,9 @@ use Illuminate\Support\Collection;
 
 /**
  * Gold points for work done in Autotask:
- *  - every time entry on a ticket: per half hour, 2 for the billable work type (Regular
- *    Support B) and 1 for any other (admins can change the amounts)
+ *  - every time entry on a ticket, per half hour: 5 for billable work (Regular Support B),
+ *    3 for minimum service charge work (Regular Support NB; at least 3 even under half an
+ *    hour) and 3 for any other work type (admins can change the amounts)
  *  - a ticket assigned to you moving past "Waiting To Complete" (done, as far as you're
  *    concerned): a bonus, once per ticket
  *
@@ -93,7 +94,8 @@ class AutotaskPoints
         ], ['id', 'resourceID', 'ticketID', 'hoursWorked', 'billingCodeID']);
 
         $types = $this->workTypes(collect($entries)->pluck('billingCodeID')->filter()->unique()->values()->all());
-        $billable = $this->billableNames();
+        $billable = $this->names('billable_work_types', 'Regular Support B');
+        $minimum = $this->names('minimum_work_types', 'Regular Support NB');
         $count = 0;
         $points = 0;
 
@@ -106,9 +108,18 @@ class AutotaskPoints
             }
 
             $type = $types[(int) ($e['billingCodeID'] ?? 0)] ?? 'Work';
-            $isBillable = in_array($this->plain($type), $billable, true);
-            $perHalfHour = Points::value($isBillable ? 'autotask_billable' : 'autotask_other');
+            $kind = match (true) {
+                in_array($this->plain($type), $billable, true) => 'autotask_billable',
+                in_array($this->plain($type), $minimum, true) => 'autotask_minimum',
+                default => 'autotask_other',
+            };
+            $perHalfHour = Points::value($kind);
             $amount = (int) round($hours * 2 * $perHalfHour);
+
+            // A minimum service charge is billed in full however short the work: so are the points.
+            if ($kind === 'autotask_minimum') {
+                $amount = max($amount, $perHalfHour);
+            }
 
             if ($amount < 1) {
                 continue; // a few minutes: nothing yet
@@ -191,9 +202,9 @@ class AutotaskPoints
     }
 
     /** @return list<string> */
-    private function billableNames(): array
+    private function names(string $setting, string $default): array
     {
-        return array_map(fn ($n) => $this->plain($n), explode(',', (string) config('services.autotask.billable_work_types', 'Regular Support B')));
+        return array_map(fn ($n) => $this->plain($n), explode(',', (string) config("services.autotask.{$setting}", $default)));
     }
 
     /** "*Regular Support B" → "regular support b". */
