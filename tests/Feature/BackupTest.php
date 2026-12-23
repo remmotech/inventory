@@ -37,7 +37,7 @@ class BackupTest extends TestCase
         Item::create(['name' => 'Backup canary drill', 'quantity' => 1, 'min_quantity' => 0, 'status' => 'available', 'type' => 'sellable']);
         config([
             'inventory.backup.password' => 'correct horse battery staple',
-            'inventory.backup.s3' => ['endpoint' => 's3.us-west-004.backblazeb2.com', // no https://: added 'region' => 'us-west-004', 'bucket' => 'remmo-backups', 'key' => 'KEY', 'secret' => 'SECRET', 'prefix' => 'remmo-inventory'],
+            'inventory.backup.s3' => ['endpoint' => 's3.us-west-004.backblazeb2.com', 'region' => 'us-west-004', 'bucket' => 'remmo-backups', 'key' => 'KEY', 'secret' => 'SECRET', 'prefix' => 'remmo-inventory'],
         ]);
         $old = now()->subDays(40)->toIso8601String();
         $monthly = now()->subDays(40)->format('Y-m').'-01';
