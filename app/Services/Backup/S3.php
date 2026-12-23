@@ -20,6 +20,13 @@ class S3
         private string $key,
         private string $secret,
     ) {
+        $endpoint = trim($endpoint);
+
+        // "s3.us-east-005.backblazeb2.com" (no https://) is fine too.
+        if (! preg_match('#^https?://#i', $endpoint)) {
+            $endpoint = 'https://'.$endpoint;
+        }
+
         $this->endpoint = rtrim($endpoint, '/');
     }
 
