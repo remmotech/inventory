@@ -1,6 +1,7 @@
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     ChartNoAxesCombined,
+    FileText,
     Heart,
     Wrench,
     ArrowLeft,
@@ -102,6 +103,7 @@ export function AppSidebar() {
                     icon: Users,
                     badge: failedCharges,
                 },
+                { title: 'Quotes', href: '/quotes', icon: FileText },
                 { title: 'Sales', href: '/sales', icon: Receipt },
                 // The Limited role doesn't see the money.
                 ...(auth.user?.role === 'limited' && !auth.user?.is_admin

@@ -15,7 +15,7 @@ class BlockLimitedUsers
     /** Route names a limited person can't use. */
     public const BLOCKED = [
         'items.destroy', 'items.merge', 'items.archive', 'items.unarchive',
-        'rentals.destroy', 'maintenance.destroy', 'rentals.photos.destroy', 'sales.destroy', 'customers.destroy', 'charges.destroy',
+        'rentals.destroy', 'quotes.destroy', 'maintenance.destroy', 'rentals.photos.destroy', 'sales.destroy', 'customers.destroy', 'charges.destroy',
         'categories.update', 'categories.destroy', 'locations.update', 'locations.destroy',
         'kits.update', 'kits.destroy',
         'reports.index', 'reports.export', 'customers.statement', 'customers.statement.email',

@@ -44,6 +44,10 @@ class SaleController extends Controller
             'customers' => Customer::pickerOptions(),
             'presetItemId' => $request->integer('item') ?: null,
             'presetCustomerId' => $request->integer('customer') ?: null,
+            // From an accepted quote: how many, what it cost, and whether it was bought tax-free.
+            'presetQuantity' => $request->integer('qty') ?: null,
+            'presetSellerPrice' => $request->filled('cost') ? (float) $request->input('cost') : null,
+            'presetExempt' => $request->has('exempt') ? $request->boolean('exempt') : null,
             'defaults' => [
                 'markup' => (float) config('inventory.sales.markup_percent'),
                 'tax' => (float) config('inventory.sales.tax_percent'),

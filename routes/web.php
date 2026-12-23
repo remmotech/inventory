@@ -134,6 +134,12 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::post('rentals/{rental}/condition', [RentalController::class, 'condition'])->middleware('throttle:30,1,rentals.condition')->name('rentals.condition');
     Route::delete('rentals/{rental}/photos/{photo}', [RentalController::class, 'destroyPhoto'])->name('rentals.photos.destroy');
     Route::post('rentals/{rental}/paid', [RentalController::class, 'paid'])->name('rentals.paid');
+    Route::get('quotes/drafts', [\App\Http\Controllers\QuoteController::class, 'drafts'])->name('quotes.drafts');
+    Route::post('quotes/from-calculator', [\App\Http\Controllers\QuoteController::class, 'fromCalculator'])->middleware('throttle:60,1,quotes.calc')->name('quotes.from-calculator');
+    Route::resource('quotes', \App\Http\Controllers\QuoteController::class)->only(['index', 'store', 'show', 'update', 'destroy']);
+    Route::post('quotes/{quote}/lines', [\App\Http\Controllers\QuoteController::class, 'addLine'])->name('quotes.lines.store');
+    Route::patch('quotes/{quote}/lines/{line}', [\App\Http\Controllers\QuoteController::class, 'updateLine'])->name('quotes.lines.update');
+    Route::delete('quotes/{quote}/lines/{line}', [\App\Http\Controllers\QuoteController::class, 'deleteLine'])->name('quotes.lines.destroy');
     Route::get('maintenance', [\App\Http\Controllers\MaintenanceController::class, 'index'])->name('maintenance.index');
     Route::post('maintenance', [\App\Http\Controllers\MaintenanceController::class, 'store'])->name('maintenance.store');
     Route::put('maintenance/{task}', [\App\Http\Controllers\MaintenanceController::class, 'update'])->name('maintenance.update');

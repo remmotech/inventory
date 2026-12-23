@@ -9,6 +9,7 @@ import {
     Tag,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { AddToQuote } from '@/components/inventory/add-to-quote';
 import { salePrice } from '@/components/inventory/pricing';
 import { cn } from '@/lib/utils';
 
@@ -424,6 +425,24 @@ function PriceTab() {
                             label="Put on the invoice"
                             value={result.unitInvoice}
                         />
+                        <AddToQuote
+                            line={{
+                                kind: 'product',
+                                description: '',
+                                quantity: 1,
+                                unit_price: result.unitCustomer,
+                                unit_invoice_price: result.unitInvoice,
+                                taxable: result.invoiceTaxable,
+                                calc: {
+                                    seller_price: parseFloat(
+                                        price.replace(/[^0-9.]/g, ''),
+                                    ),
+                                    bought_tax_exempt: exempt,
+                                    markup: parseFloat(markup),
+                                    tax: parseFloat(tax),
+                                },
+                            }}
+                        />
                         <ResetButton onClick={() => setPrice('')} />
                     </div>
                 )}
@@ -716,6 +735,14 @@ function TimeTab() {
                             </div>
                             <Breakdown lines={quote.lines} />
                             <Total label="Total due" value={quote.total} />
+                            <AddToQuote
+                                line={{
+                                    kind: 'labor',
+                                    description: `${service === 'onsite' ? 'On-site' : 'Remote'} support, ${fmtDur(quote.billed)}${visit === 'return' ? ' (return visit)' : ''}`,
+                                    quantity: 1,
+                                    unit_price: quote.total,
+                                }}
+                            />
                             <ResetButton onClick={reset} />
                         </div>
                     )}

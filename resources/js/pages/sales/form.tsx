@@ -38,6 +38,10 @@ type Props = {
     customers: CustomerOption[];
     presetItemId: number | null;
     presetCustomerId: number | null;
+    /** From an accepted quote. */
+    presetQuantity?: number | null;
+    presetSellerPrice?: number | null;
+    presetExempt?: boolean | null;
     defaults: { markup: number; tax: number };
     autotaskReady: boolean;
 };
@@ -47,6 +51,9 @@ export default function SaleForm({
     customers,
     presetItemId,
     presetCustomerId,
+    presetQuantity = null,
+    presetSellerPrice = null,
+    presetExempt = null,
     defaults,
     autotaskReady,
 }: Props) {
@@ -61,10 +68,13 @@ export default function SaleForm({
 
     const form = useForm({
         item_id: preset ? String(preset.id) : '',
-        quantity: '1',
+        quantity: String(presetQuantity ?? 1),
         sold_at: todayISO(),
-        seller_price: preset?.purchase_price ?? '',
-        bought_tax_exempt: preset?.bought_tax_exempt ?? true,
+        seller_price:
+            presetSellerPrice !== null
+                ? String(presetSellerPrice)
+                : (preset?.purchase_price ?? ''),
+        bought_tax_exempt: presetExempt ?? preset?.bought_tax_exempt ?? true,
         markup_percent: String(defaults.markup),
         tax_percent: String(defaults.tax),
         notes: '',
