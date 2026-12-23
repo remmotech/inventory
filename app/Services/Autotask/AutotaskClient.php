@@ -174,6 +174,56 @@ class AutotaskClient
         return $this->create("Tickets/{$ticketId}/Charges", ['ticketID' => $ticketId] + $charge);
     }
 
+    /**
+     * Open tickets assigned to someone (not in the closed statuses).
+     *
+     * @param  list<int>  $closed
+     * @return array<int, array<string, mixed>>
+     */
+    public function ticketsFor(int $resourceId, array $closed): array
+    {
+        $filter = [['op' => 'eq', 'field' => 'assignedResourceID', 'value' => $resourceId]];
+
+        if ($closed) {
+            $filter[] = ['op' => 'notIn', 'field' => 'status', 'value' => $closed];
+        }
+
+        return $this->query('Tickets', $filter, ['id', 'ticketNumber', 'title', 'description', 'status', 'priority', 'dueDateTime', 'companyID', 'lastActivityDate', 'createDate']);
+    }
+
+    /** The role a person logs ticket time under (their default service desk role). */
+    public function defaultRole(int $resourceId): ?int
+    {
+        $roles = $this->query('ResourceServiceDeskRoles', [
+            ['op' => 'eq', 'field' => 'resourceID', 'value' => $resourceId],
+            ['op' => 'eq', 'field' => 'isActive', 'value' => true],
+        ], ['roleID', 'isDefault']);
+        $pick = collect($roles)->firstWhere('isDefault', true) ?? ($roles[0] ?? null);
+
+        if ($pick) {
+            return (int) $pick['roleID'];
+        }
+
+        $any = $this->query('ResourceRoles', [
+            ['op' => 'eq', 'field' => 'resourceID', 'value' => $resourceId],
+            ['op' => 'eq', 'field' => 'isActive', 'value' => true],
+        ], ['roleID']);
+
+        return isset($any[0]['roleID']) ? (int) $any[0]['roleID'] : null;
+    }
+
+    /** @param  array<string, mixed>  $entry  @return int new time entry id */
+    public function createTimeEntry(array $entry): int
+    {
+        return $this->create('TimeEntries', $entry);
+    }
+
+    /** Change a ticket (e.g. its status). @param  array<string, mixed>  $fields */
+    public function updateTicket(int $ticketId, array $fields): void
+    {
+        $this->send(fn () => $this->http()->patch('Tickets', ['id' => $ticketId] + $fields));
+    }
+
     /** @param  array<string, mixed>  $body */
     private function create(string $path, array $body): int
     {
@@ -181,7 +231,7 @@ class AutotaskClient
         $id = $res->json('itemId') ?? $res->json('item.id') ?? $res->json('id');
 
         if (! $id) {
-            throw new AutotaskException('Autotask did not return the new charge id.');
+            throw new AutotaskException('Autotask did not return the new id.');
         }
 
         return (int) $id;

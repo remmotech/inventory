@@ -104,6 +104,8 @@ import { MAX_VOICE_SECONDS, startRecording } from '@/lib/voice-recorder';
 import type { Recorder } from '@/lib/voice-recorder';
 import { echo, echoConnected } from '@/lib/echo';
 import { cn } from '@/lib/utils';
+import { ClockWeekCard } from '@/components/chat/clock-week-card';
+import type { ClockWeek } from '@/components/chat/clock-week-card';
 import { lastSeen } from '@/lib/when';
 
 export type OpenChat = {
@@ -1752,6 +1754,21 @@ export function Conversation({
                         m.kind !== 'task' &&
                         m.kind !== 'game'
                     ) {
+                        if (m.kind === 'clock_week' && m.meta) {
+                            return (
+                                <div key={m.id} id={`msg-${m.id}`}>
+                                    {newDay && (
+                                        <p className="py-3 text-center text-xs text-muted-foreground">
+                                            {dayLabel(m.at)}
+                                        </p>
+                                    )}
+                                    <ClockWeekCard
+                                        meta={m.meta as unknown as ClockWeek}
+                                    />
+                                </div>
+                            );
+                        }
+
                         return (
                             <div key={m.id} id={`msg-${m.id}`}>
                                 {newDay && (

@@ -44,3 +44,7 @@ Schedule::command('autotask:points')->everyThirtyMinutes()->withoutOverlapping()
 
 // Nightly backup: database + uploaded files, encrypted, off-site when set up (deploy/BACKUPS.md).
 Schedule::command('backup:run')->dailyAt('02:40')->withoutOverlapping();
+
+// Team clock: a nudge an hour before the end of the day (under Silver), and the week on Friday.
+Schedule::command('clock:nudge')->weekdays()->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('clock:weekly')->weeklyOn(5, '12:20')->timezone(config('inventory.clock.timezone'))->withoutOverlapping();

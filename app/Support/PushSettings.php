@@ -15,6 +15,9 @@ class PushSettings
         'battery_due_soon' => 'Tracker batteries due soon',
         'low_stock' => 'Items low on stock',
         'warranty_expiring' => 'Warranties ending soon',
+        'maintenance_overdue' => 'Maintenance checks late',
+        'maintenance_due' => 'Maintenance checks due today',
+        'clock_nudge' => 'Team clock: a reminder an hour before the end of the day, when you’re under Silver',
         'app_update' => 'New Android app version',
         'chat_direct' => 'Chat: direct messages to me',
         'chat_team' => 'Chat: team chat messages',
@@ -28,7 +31,7 @@ class PushSettings
     public const EMAIL_ONLY = ['weekly_summary'];
 
     /** Phone only: no email for these (a chat message by email would be too much). */
-    public const PUSH_ONLY = ['chat_direct', 'chat_team'];
+    public const PUSH_ONLY = ['chat_direct', 'chat_team', 'clock_nudge'];
 
     /** The alert type of one line of the daily alert digest. */
     public static function kindOf(array $line): string

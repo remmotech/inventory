@@ -20,7 +20,9 @@ export type ChatMessage = {
         | 'location'
         | 'contact'
         | 'game'
-        | 'task';
+        | 'task'
+        /** Friday: the week on the Team clock (meta has the numbers). */
+        | 'clock_week';
     /** Call notes: which call, voice/video, how it went, how long (seconds). */
     meta?: {
         call_id?: number;

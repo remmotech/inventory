@@ -38,6 +38,9 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::inertia('tools', 'tools/index')->name('tools.index');
     Route::inertia('tools/calculator', 'tools/calculator')->name('tools.calculator');
     Route::inertia('tools/clock', 'tools/clock')->name('tools.clock');
+    Route::get('tools/tickets', [\App\Http\Controllers\MyTicketsController::class, 'index'])->middleware('throttle:30,1,tools.tickets')->name('tools.tickets');
+    Route::post('tools/tickets/{ticket}/time', [\App\Http\Controllers\MyTicketsController::class, 'logTime'])->whereNumber('ticket')->middleware('throttle:30,1,tools.tickets.time')->name('tools.tickets.time');
+    Route::post('tools/tickets/{ticket}/status', [\App\Http\Controllers\MyTicketsController::class, 'status'])->whereNumber('ticket')->middleware('throttle:30,1,tools.tickets.status')->name('tools.tickets.status');
     Route::get('tools/team-clock', [\App\Http\Controllers\ClockController::class, 'index'])->middleware('throttle:60,1,team-clock')->name('tools.team-clock');
 
     // Team chat and direct messages.

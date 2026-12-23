@@ -5,6 +5,7 @@ import {
     Clock,
     ExternalLink,
     Gauge,
+    Ticket,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/inventory/page';
@@ -36,6 +37,14 @@ const TOOLS: Tool[] = [
 ];
 
 /** Only once Autotask is connected. */
+const MY_TICKETS: Tool = {
+    title: 'My tickets',
+    description:
+        'Your open Autotask tickets: log time from your phone and change the status. Time counts toward the Team clock right away.',
+    href: '/tools/tickets',
+    icon: Ticket,
+};
+
 const TEAM_CLOCK: Tool = {
     title: 'Team clock',
     description:
@@ -46,7 +55,7 @@ const TEAM_CLOCK: Tool = {
 
 export default function ToolsIndex() {
     const { autotaskOn } = usePage().props as { autotaskOn?: boolean };
-    const tools = autotaskOn ? [TEAM_CLOCK, ...TOOLS] : TOOLS;
+    const tools = autotaskOn ? [TEAM_CLOCK, MY_TICKETS, ...TOOLS] : TOOLS;
 
     return (
         <>
