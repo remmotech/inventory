@@ -1,7 +1,7 @@
 import { usePage } from '@inertiajs/react';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
-import { CallScreen } from '@/components/call/call-screen';
+import { CallPopOut, CallScreen } from '@/components/call/call-screen';
 import { callNative } from '@/lib/call-native';
 import {
     answer,
@@ -16,10 +16,11 @@ import {
     setCallUser,
     setMinimized,
     setPip,
+    useCall,
 } from '@/lib/calls';
 import type { CallInfo } from '@/lib/calls';
 import type { Cipher } from '@/lib/e2e';
-import { echo } from '@/lib/echo';
+import { echo, echoConnected } from '@/lib/echo';
 
 async function fetchCall(url: string): Promise<CallInfo | null> {
     try {
@@ -174,13 +175,119 @@ export function CallLive() {
             }
         };
         document.addEventListener('visibilitychange', onVisible);
+        // A computer: clicking back onto the browser window doesn't always change "visible".
+        window.addEventListener('focus', onVisible);
+        // The live connection is down (sleeping laptop, flaky Wi-Fi): look every few seconds.
+        const poll = window.setInterval(() => {
+            if (!echoConnected() && callState().phase === 'idle') {
+                void check();
+            }
+        }, 5000);
 
         return () => {
             removed = true;
             document.removeEventListener('visibilitychange', onVisible);
+            window.removeEventListener('focus', onVisible);
+            window.clearInterval(poll);
             handles.forEach((h) => void h.remove());
         };
     }, [userId]);
 
-    return <CallScreen />;
+    return (
+        <>
+            <CallScreen />
+            <CallPopOut />
+            <RingingElsewhere />
+        </>
+    );
+}
+
+/**
+ * Ringing while you're in another tab or window (computer): the tab title flashes and a
+ * desktop notification shows; clicking it brings you to the call.
+ */
+function RingingElsewhere() {
+    const state = useCall();
+    const ringing = state.phase === 'incoming';
+    const name = state.peer?.name ?? 'Someone';
+    const video = state.call?.media === 'video';
+
+    // Ask once (after a click, as browsers want) whether calls may show desktop notifications.
+    useEffect(() => {
+        if (
+            typeof Notification === 'undefined' ||
+            Notification.permission !== 'default'
+        ) {
+            return;
+        }
+
+        const ask = () => {
+            try {
+                if (localStorage.getItem('calls:asked-notify')) {
+                    return;
+                }
+
+                localStorage.setItem('calls:asked-notify', '1');
+            } catch {
+                return;
+            }
+
+            void Notification.requestPermission().catch(() => undefined);
+        };
+        const onClick = () => {
+            if (window.location.pathname.startsWith('/chat')) {
+                ask();
+                window.removeEventListener('click', onClick);
+            }
+        };
+        window.addEventListener('click', onClick);
+
+        return () => window.removeEventListener('click', onClick);
+    }, []);
+
+    useEffect(() => {
+        if (
+            !ringing ||
+            (document.visibilityState === 'visible' && document.hasFocus())
+        ) {
+            return;
+        }
+
+        const title = document.title;
+        let on = false;
+        const flash = window.setInterval(() => {
+            on = !on;
+            document.title = on ? `📞 ${name} is calling…` : title;
+        }, 900);
+        let note: Notification | null = null;
+
+        try {
+            if (
+                typeof Notification !== 'undefined' &&
+                Notification.permission === 'granted'
+            ) {
+                note = new Notification(`${name} is calling`, {
+                    body: video
+                        ? 'Video call · tap to answer'
+                        : 'Voice call · tap to answer',
+                    tag: 'remmo-call',
+                    requireInteraction: true,
+                });
+                note.onclick = () => {
+                    window.focus();
+                    note?.close();
+                };
+            }
+        } catch {
+            // some browsers only allow notifications from a service worker
+        }
+
+        return () => {
+            window.clearInterval(flash);
+            document.title = title;
+            note?.close();
+        };
+    }, [ringing, name, video]);
+
+    return null;
 }

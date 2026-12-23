@@ -2,7 +2,10 @@ import {
     ChevronDown,
     Gauge,
     Lock,
+    Maximize2,
     MessageSquare,
+    Minimize2,
+    PictureInPicture2,
     Mic,
     MicOff,
     Phone,
@@ -36,6 +39,13 @@ import type { CallState } from '@/lib/calls';
 import { encryptFor, xsrf } from '@/lib/e2e';
 import { CallQuality } from '@/components/call/call-quality';
 import { setShowCallQuality, useShowCallQuality } from '@/lib/call-quality';
+import {
+    canPopOut,
+    closePopOut,
+    popOut,
+    usePopOutWindow,
+} from '@/lib/call-popout';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
 const QUICK_REPLIES = [
@@ -85,10 +95,13 @@ function StreamVideo({
     stream,
     className,
     mirror,
+    remote,
 }: {
     stream: MediaStream | null;
     className?: string;
     mirror?: boolean;
+    /** The other side's main video (the one that can go picture-in-picture). */
+    remote?: boolean;
 }) {
     const ref = useRef<HTMLVideoElement>(null);
 
@@ -104,6 +117,7 @@ function StreamVideo({
             autoPlay
             playsInline
             muted
+            data-remote-video={remote ? '' : undefined}
             className={cn(
                 'bg-black object-cover',
                 mirror && '-scale-x-100',
@@ -286,6 +300,35 @@ function Status({ state, timer }: { state: CallState; timer: string | null }) {
 /** Full-screen call: incoming, calling, and in the call. Minimized to a bar while you use the app. */
 export function CallScreen() {
     const showQuality = useShowCallQuality();
+    const popWin = usePopOutWindow();
+    // Their video: whole picture (fit) on wide screens, fill the screen on phones.
+    const [fit, setFit] = useState<'contain' | 'cover'>(() =>
+        typeof window !== 'undefined' && window.innerWidth >= 768
+            ? 'contain'
+            : 'cover',
+    );
+    const [wide, setWide] = useState(
+        () => typeof window !== 'undefined' && window.innerWidth >= 768,
+    );
+    const [ringFull, setRingFull] = useState(false);
+    // The pop-out was closed (its own ×) during a call: the call comes back here.
+    const hadPop = useRef(false);
+
+    useEffect(() => {
+        if (popWin) {
+            hadPop.current = true;
+        } else if (hadPop.current) {
+            hadPop.current = false;
+            setMinimized(false);
+        }
+    }, [popWin]);
+
+    useEffect(() => {
+        const on = () => setWide(window.innerWidth >= 768);
+        window.addEventListener('resize', on);
+
+        return () => window.removeEventListener('resize', on);
+    }, []);
     const state = useCall();
     const timer = useTimer(state.connectedAt);
     const [swapped, setSwapped] = useState(false);
@@ -324,6 +367,8 @@ export function CallScreen() {
             setSwapped(false);
             setControls(true);
             setReplies(false);
+            setRingFull(false);
+            closePopOut();
         }
     }, [state.phase]);
 
@@ -350,8 +395,20 @@ export function CallScreen() {
         );
     }
 
-    // Minimized: the green bar under the header (CallReturnBar) brings it back.
-    if (state.minimized && state.phase !== 'incoming') {
+    // Ringing on a computer: a banner at the top (the page stays usable). Phones: full screen.
+    if (state.phase === 'incoming' && wide && !native && !ringFull) {
+        return (
+            <>
+                <IncomingBanner
+                    state={state}
+                    onExpand={() => setRingFull(true)}
+                />
+            </>
+        );
+    }
+
+    // Minimized (or popped out): the green bar under the header (CallReturnBar) brings it back.
+    if ((state.minimized || popWin) && state.phase !== 'incoming') {
         return <RemoteAudio stream={state.remoteStream} />;
     }
 
@@ -408,10 +465,23 @@ export function CallScreen() {
 
             {/* Big picture: their video, or mine while calling / swapped. */}
             {big === 'remote' && (
-                <StreamVideo
-                    stream={state.remoteStream}
-                    className="absolute inset-0 size-full"
-                />
+                <>
+                    {fit === 'contain' && (
+                        <StreamVideo
+                            stream={state.remoteStream}
+                            className="absolute inset-0 size-full scale-110 opacity-50 blur-2xl"
+                        />
+                    )}
+                    <StreamVideo
+                        stream={state.remoteStream}
+                        remote
+                        className={cn(
+                            'absolute inset-0 size-full',
+                            fit === 'contain' &&
+                                'bg-transparent object-contain',
+                        )}
+                    />
+                </>
             )}
             {big === 'local' && (
                 <StreamVideo
@@ -478,32 +548,89 @@ export function CallScreen() {
                 <p className="flex flex-1 items-center justify-center gap-1.5 pt-2.5 text-xs text-white/70">
                     <Lock className="size-3" /> End-to-end encrypted
                 </p>
-                {state.phase === 'active' ? (
-                    <button
-                        type="button"
-                        aria-label={
-                            showQuality
-                                ? 'Hide call quality'
-                                : 'Show call quality'
-                        }
-                        aria-pressed={showQuality}
-                        title="Call quality (resolution, speed)"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            setShowCallQuality(!showQuality);
-                        }}
-                        className={cn(
-                            'flex size-10 items-center justify-center rounded-full',
-                            showQuality
-                                ? 'bg-white text-neutral-900'
-                                : 'bg-white/15',
+                <div className="flex items-start gap-2">
+                    {big === 'remote' && (
+                        <button
+                            type="button"
+                            aria-label={
+                                fit === 'contain'
+                                    ? 'Fill the screen'
+                                    : 'Show the whole picture'
+                            }
+                            title={
+                                fit === 'contain'
+                                    ? 'Fill the screen'
+                                    : 'Show the whole picture'
+                            }
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setFit((f) =>
+                                    f === 'contain' ? 'cover' : 'contain',
+                                );
+                            }}
+                            className="flex size-10 items-center justify-center rounded-full bg-white/15"
+                        >
+                            {fit === 'contain' ? (
+                                <Maximize2 className="size-5" />
+                            ) : (
+                                <Minimize2 className="size-5" />
+                            )}
+                        </button>
+                    )}
+                    {!native &&
+                        canPopOut() &&
+                        (state.phase === 'active' ||
+                            state.phase === 'outgoing') && (
+                            <button
+                                type="button"
+                                aria-label="Pop out"
+                                title="Pop out: a small window on top of everything"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    void popOut().then((how) => {
+                                        if (how === 'window') {
+                                            setMinimized(true);
+                                        }
+
+                                        if (how === 'none') {
+                                            toast(
+                                                'This browser can’t pop calls out. Chrome or Edge can.',
+                                            );
+                                        }
+                                    });
+                                }}
+                                className="flex size-10 items-center justify-center rounded-full bg-white/15"
+                            >
+                                <PictureInPicture2 className="size-5" />
+                            </button>
                         )}
-                    >
-                        <Gauge className="size-5" />
-                    </button>
-                ) : (
-                    <span className="size-10" />
-                )}
+                    {state.phase === 'active' ? (
+                        <button
+                            type="button"
+                            aria-label={
+                                showQuality
+                                    ? 'Hide call quality'
+                                    : 'Show call quality'
+                            }
+                            aria-pressed={showQuality}
+                            title="Call quality (resolution, speed)"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                setShowCallQuality(!showQuality);
+                            }}
+                            className={cn(
+                                'flex size-10 items-center justify-center rounded-full',
+                                showQuality
+                                    ? 'bg-white text-neutral-900'
+                                    : 'bg-white/15',
+                            )}
+                        >
+                            <Gauge className="size-5" />
+                        </button>
+                    ) : (
+                        <span className="size-10" />
+                    )}
+                </div>
             </div>
 
             {/* Call quality: stays on screen (even when the buttons hide) until turned off. */}
@@ -783,5 +910,191 @@ export function CallReturnBar() {
                 <PhoneOff className="size-4" />
             </button>
         </div>
+    );
+}
+
+/** Ringing on a computer: a banner at the top with Answer / Video / Decline. */
+function IncomingBanner({
+    state,
+    onExpand,
+}: {
+    state: CallState;
+    onExpand: () => void;
+}) {
+    const name = state.peer?.name ?? 'Someone';
+    const video = state.call?.media === 'video';
+
+    return (
+        <div
+            role="alertdialog"
+            aria-label={`${name} is calling`}
+            className="fixed top-3 left-1/2 z-[300] w-[min(30rem,calc(100vw-1.5rem))] -translate-x-1/2 animate-in rounded-2xl border border-white/10 bg-neutral-900/95 p-3 text-white shadow-2xl backdrop-blur slide-in-from-top-4"
+        >
+            <div className="flex items-center gap-3">
+                <span className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-[#F07569] font-semibold">
+                    <span className="absolute inset-0 animate-ping rounded-full bg-[#F07569]/50" />
+                    <span className="relative">
+                        {name
+                            .split(/\s+/)
+                            .map((w) => w[0])
+                            .slice(0, 2)
+                            .join('')
+                            .toUpperCase()}
+                    </span>
+                </span>
+                <button
+                    type="button"
+                    onClick={onExpand}
+                    className="min-w-0 flex-1 text-left"
+                    title="Show the full call screen"
+                >
+                    <p className="truncate font-semibold">{name}</p>
+                    <p className="text-xs text-white/70">
+                        {video ? 'Video call' : 'Voice call'} · ringing…
+                    </p>
+                </button>
+                <button
+                    type="button"
+                    aria-label="Decline"
+                    title="Decline"
+                    onClick={() => void decline()}
+                    className="flex size-11 items-center justify-center rounded-full bg-red-600 hover:bg-red-500"
+                >
+                    <PhoneOff className="size-5" />
+                </button>
+                {video && (
+                    <button
+                        type="button"
+                        aria-label="Answer with voice only"
+                        title="Answer with voice only"
+                        onClick={() => void answer(false)}
+                        className="flex size-11 items-center justify-center rounded-full bg-white/15 hover:bg-white/25"
+                    >
+                        <Phone className="size-5" />
+                    </button>
+                )}
+                <button
+                    type="button"
+                    aria-label={video ? 'Answer with video' : 'Answer'}
+                    title={video ? 'Answer with video' : 'Answer'}
+                    onClick={() => void answer()}
+                    className="flex size-11 items-center justify-center rounded-full bg-emerald-600 hover:bg-emerald-500"
+                >
+                    {video ? (
+                        <Video className="size-5" />
+                    ) : (
+                        <Phone className="size-5" />
+                    )}
+                </button>
+            </div>
+        </div>
+    );
+}
+
+/** The popped-out call: their video (or name), my small picture, and the main buttons. */
+export function CallPopOut() {
+    const win = usePopOutWindow();
+    const state = useCall();
+    const timer = useTimer(state.connectedAt);
+
+    if (!win || state.phase === 'idle') {
+        return null;
+    }
+
+    const name = state.peer?.name ?? 'Call';
+    const showVideo =
+        state.remoteCamera &&
+        (state.remoteStream?.getVideoTracks().length ?? 0) > 0;
+
+    return createPortal(
+        <div className="relative flex h-screen flex-col overflow-hidden bg-neutral-950 text-white select-none">
+            {showVideo ? (
+                <StreamVideo
+                    stream={state.remoteStream}
+                    className="absolute inset-0 size-full bg-transparent object-contain"
+                />
+            ) : (
+                <div className="flex flex-1 flex-col items-center justify-center gap-2">
+                    <Avatar name={name} size="sm" />
+                </div>
+            )}
+            {state.camera && (
+                <StreamVideo
+                    stream={state.localStream}
+                    mirror={state.facing === 'user'}
+                    className="absolute top-2 right-2 h-28 w-20 rounded-xl border border-white/20"
+                />
+            )}
+            <div className="relative z-10 mt-auto bg-gradient-to-t from-black/80 to-transparent px-3 pt-8 pb-3">
+                <p className="truncate text-center text-sm font-semibold">
+                    {name}
+                </p>
+                <p className="mb-2 text-center text-xs text-white/70 tabular-nums">
+                    <Status state={state} timer={timer} />
+                </p>
+                <div className="flex items-center justify-center gap-3">
+                    <button
+                        type="button"
+                        aria-label={state.muted ? 'Unmute' : 'Mute'}
+                        onClick={() => toggleMute()}
+                        className={cn(
+                            'flex size-11 items-center justify-center rounded-full',
+                            state.muted
+                                ? 'bg-white text-neutral-900'
+                                : 'bg-white/15',
+                        )}
+                    >
+                        {state.muted ? (
+                            <MicOff className="size-5" />
+                        ) : (
+                            <Mic className="size-5" />
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        aria-label={state.camera ? 'Camera off' : 'Camera on'}
+                        onClick={() =>
+                            void (state.camera
+                                ? setCamera(false)
+                                : setCamera(true))
+                        }
+                        className={cn(
+                            'flex size-11 items-center justify-center rounded-full',
+                            state.camera
+                                ? 'bg-white/15'
+                                : 'bg-white text-neutral-900',
+                        )}
+                    >
+                        {state.camera ? (
+                            <Video className="size-5" />
+                        ) : (
+                            <VideoOff className="size-5" />
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Back to the app"
+                        title="Back to the app"
+                        onClick={() => {
+                            closePopOut();
+                            setMinimized(false);
+                            window.focus();
+                        }}
+                        className="flex size-11 items-center justify-center rounded-full bg-white/15"
+                    >
+                        <Maximize2 className="size-5" />
+                    </button>
+                    <button
+                        type="button"
+                        aria-label="Hang up"
+                        onClick={() => void hangUp()}
+                        className="flex size-11 items-center justify-center rounded-full bg-red-600"
+                    >
+                        <PhoneOff className="size-5" />
+                    </button>
+                </div>
+            </div>
+        </div>,
+        win.document.body,
     );
 }
