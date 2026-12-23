@@ -14,7 +14,6 @@ import {
     Tags,
     UserRound,
     Users,
-    CalendarOff,
 } from 'lucide-react';
 import { edit as editAppearance } from '@/routes/appearance';
 import { edit as editProfile } from '@/routes/profile';
@@ -76,11 +75,8 @@ export function settingsNavGroups(isAdmin: boolean): SettingsNavGroup[] {
                 { title: 'Activity', href: '/admin/activity', icon: History },
                 { title: 'Storage', href: '/admin/storage', icon: HardDrive },
                 { title: 'Rewards', href: '/admin/rewards', icon: Gift },
-                {
-                    title: 'Days off',
-                    href: '/admin/days-off',
-                    icon: CalendarOff,
-                },
+                // Days off (/admin/days-off) is hidden for now: Yom Tov is a day off
+                // by itself. The page still works if it's ever needed again.
                 {
                     title: 'Game questions',
                     href: '/admin/games',

@@ -38,6 +38,31 @@ class DaysOffTest extends TestCase
         $this->assertSame('diamond', WorkClock::level(1.8, $this->day('2027-10-01'), $dov->id));
     }
 
+    public function test_yom_tov_is_a_day_off_by_itself_and_erev_is_a_normal_day()
+    {
+        // Nothing saved. 2027: Pesach Thu Apr 22, Erev Pesach Wed Apr 21; Shavuos Tue Jun 11 (2027-06-11 is Fri).
+        $this->assertSame(0.0, WorkClock::target($this->day('2027-04-22')));
+        $this->assertSame('Pesach', WorkClock::dayOff($this->day('2027-04-22'))?->label);
+        $this->assertSame(9.0, WorkClock::target($this->day('2027-04-21')));  // Erev Pesach: a full day
+        $this->assertSame(9.0, WorkClock::target($this->day('2027-04-20')));
+
+        $next = WorkClock::upcoming($this->day('2027-04-01'));
+        $this->assertSame('2027-04-22', $next[0]['date']);
+        $this->assertNotContains('Erev Pesach', array_column($next, 'label'));
+
+        // A saved day on a Yom Tov date wins.
+        DayOff::create(['date' => '2027-04-23', 'label' => 'Office closed']);
+        $this->assertSame('Office closed', WorkClock::upcoming($this->day('2027-04-01'))[1]['label']);
+    }
+
+    public function test_the_days_off_page_is_out_of_the_settings_menu_but_still_works()
+    {
+        $this->withoutVite();
+        $admin = User::factory()->create(['is_admin' => true]);
+        $this->actingAs($admin)->get('/admin/days-off')->assertOk();
+        $this->assertStringNotContainsString("href: '/admin/days-off'", file_get_contents(resource_path('js/components/settings-nav.ts')));
+    }
+
     public function test_admins_add_yom_tov_for_a_year_and_days_off()
     {
         $this->withoutVite();

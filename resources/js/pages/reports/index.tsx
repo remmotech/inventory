@@ -5,6 +5,15 @@ import { money } from '@/components/inventory/customer-bits';
 import { PageHeader, PageShell, Panel } from '@/components/inventory/page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+
+/** A report box: a Panel with room around what's inside. */
+function Section({ children, ...rest }: React.ComponentProps<typeof Panel>) {
+    return (
+        <Panel {...rest}>
+            <div className="p-4 sm:p-5">{children}</div>
+        </Panel>
+    );
+}
 import { cn } from '@/lib/utils';
 
 type Money = {
@@ -135,17 +144,23 @@ function Tile({
     tone?: 'warn';
 }) {
     return (
-        <div className="rounded-xl border bg-card p-4 shadow-xs">
-            <p className="text-sm text-muted-foreground">{label}</p>
+        <div className="rounded-lg bg-muted/50 p-3 sm:p-4">
+            <p className="text-xs font-medium text-muted-foreground sm:text-sm">
+                {label}
+            </p>
             <p
                 className={cn(
-                    'text-2xl font-semibold tabular-nums',
+                    'mt-0.5 text-xl font-semibold tabular-nums sm:text-2xl',
                     tone === 'warn' && 'text-amber-700 dark:text-amber-400',
                 )}
             >
                 {value}
             </p>
-            {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+            {sub && (
+                <p className="mt-0.5 text-xs leading-snug text-muted-foreground">
+                    {sub}
+                </p>
+            )}
         </div>
     );
 }
@@ -194,14 +209,20 @@ function Table({
     head,
     children,
     empty,
+    phoneHides,
 }: {
     head: string[];
+    /** Column numbers (from 1) to leave out on phones so the table fits. */
+    phoneHides?: number[];
     children: React.ReactNode;
     empty?: string | false;
 }) {
     return (
-        <div className="-mx-4 overflow-x-auto px-4">
-            <table className="w-full min-w-[32rem] text-sm">
+        <div className="-mx-4 overflow-x-auto px-4 sm:-mx-5 sm:px-5">
+            <table
+                data-phone-hide={phoneHides?.join(' ')}
+                className="w-full text-sm sm:min-w-[32rem] [&_td]:py-2.5 [&_th]:pb-2 [&_th]:font-medium"
+            >
                 <thead>
                     <tr className="border-b text-left text-xs text-muted-foreground">
                         {head.map((h, i) => (
@@ -283,7 +304,7 @@ export default function Reports(props: Props) {
                         ))}
                     </div>
                     <form
-                        className="flex flex-wrap items-center gap-2"
+                        className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:flex sm:flex-wrap"
                         onSubmit={(e) => {
                             e.preventDefault();
                             go(range);
@@ -295,7 +316,7 @@ export default function Reports(props: Props) {
                             onChange={(e) =>
                                 setRange({ ...range, from: e.target.value })
                             }
-                            className="w-auto"
+                            className="w-full sm:w-auto"
                             aria-label="From"
                         />
                         <span className="text-sm text-muted-foreground">
@@ -307,17 +328,21 @@ export default function Reports(props: Props) {
                             onChange={(e) =>
                                 setRange({ ...range, to: e.target.value })
                             }
-                            className="w-auto"
+                            className="w-full sm:w-auto"
                             aria-label="To"
                         />
-                        <Button type="submit" variant="outline" size="sm">
-                            Show
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            className="col-span-3 sm:col-span-1"
+                        >
+                            Show these dates
                         </Button>
                     </form>
                 </div>
 
-                <div className="space-y-4">
-                    <Panel
+                <div className="space-y-5 sm:space-y-6">
+                    <Section
                         title="Money"
                         action={
                             <CsvButton report="money" from={from} to={to} />
@@ -345,9 +370,9 @@ export default function Reports(props: Props) {
                                 sub={`${m.charges_count} billed`}
                             />
                         </div>
-                    </Panel>
+                    </Section>
 
-                    <Panel
+                    <Section
                         title="Top items"
                         action={
                             <CsvButton report="top-items" from={from} to={to} />
@@ -362,6 +387,7 @@ export default function Reports(props: Props) {
                                 'Sales',
                                 'Total',
                             ]}
+                            phoneHides={[3, 4, 5]}
                             empty={
                                 !topItems.length &&
                                 'No rentals or sales in these dates.'
@@ -397,9 +423,9 @@ export default function Reports(props: Props) {
                                 </tr>
                             ))}
                         </Table>
-                    </Panel>
+                    </Section>
 
-                    <Panel
+                    <Section
                         title="How much rental gear is used"
                         action={
                             <CsvButton
@@ -456,9 +482,9 @@ export default function Reports(props: Props) {
                                 No items are set as rentable.
                             </p>
                         )}
-                    </Panel>
+                    </Section>
 
-                    <Panel
+                    <Section
                         title={`Owed for rentals · ${money(owedTotal)}`}
                         action={
                             <CsvButton report="unpaid" from={from} to={to} />
@@ -497,6 +523,7 @@ export default function Reports(props: Props) {
                                     'Days late',
                                     'Amount',
                                 ]}
+                                phoneHides={[2, 4]}
                             >
                                 {aging.unpaid.map((u) => (
                                     <tr key={u.rental_id}>
@@ -535,9 +562,9 @@ export default function Reports(props: Props) {
                                 ))}
                             </Table>
                         )}
-                    </Panel>
+                    </Section>
 
-                    <Panel
+                    <Section
                         title={`Overdue to come back · ${aging.overdue.length}`}
                         action={
                             aging.overdue.length > 0 && (
@@ -558,6 +585,7 @@ export default function Reports(props: Props) {
                                     'Due',
                                     'Days late',
                                 ]}
+                                phoneHides={[3]}
                             >
                                 {aging.overdue.map((o) => (
                                     <tr key={o.rental_id}>
@@ -605,9 +633,9 @@ export default function Reports(props: Props) {
                                 Nothing is overdue.
                             </p>
                         )}
-                    </Panel>
+                    </Section>
 
-                    <Panel
+                    <Section
                         title={`Stock value · ${money(stock.total)}`}
                         action={
                             <CsvButton report="stock" from={from} to={to} />
@@ -654,7 +682,7 @@ export default function Reports(props: Props) {
                                 </tr>
                             ))}
                         </Table>
-                    </Panel>
+                    </Section>
                 </div>
             </PageShell>
         </>

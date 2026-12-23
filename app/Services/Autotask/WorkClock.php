@@ -33,12 +33,61 @@ class WorkClock
         return once(fn () => DayOff::whereDate('date', $date)->get());
     }
 
-    /** The day off (or short day) that applies to this person on this day: theirs first, then everyone's. */
+    /** The day off (or short day) that applies to this person on this day: theirs first, then everyone's, then Yom Tov. */
     public static function dayOff(CarbonImmutable $day, ?int $userId = null): ?DayOff
     {
         $all = self::daysOffOn($day->toDateString());
 
-        return ($userId ? $all->firstWhere('user_id', $userId) : null) ?? $all->firstWhere('user_id', null);
+        return ($userId ? $all->firstWhere('user_id', $userId) : null)
+            ?? $all->firstWhere('user_id', null)
+            ?? self::yomTov($day);
+    }
+
+    /**
+     * Yom Tov days (2 days, as outside Eretz Yisroel) in a Gregorian year, worked out on the spot:
+     * every one is a day off with nothing to set up. Erev Yom Tov is an ordinary day for now.
+     *
+     * @return array<string, string> date => name
+     */
+    public static function yomTovDates(int $year): array
+    {
+        static $years = [];
+
+        if (! function_exists('jewishtojd')) {
+            return [];
+        }
+
+        return $years[$year] ??= collect(\App\Http\Controllers\DaysOffController::yomTovDays($year))
+            ->reject(fn ($d) => $d[2])
+            ->mapWithKeys(fn ($d) => [$d[0] => $d[1]])
+            ->all();
+    }
+
+    /** Today's Yom Tov as an (unsaved) day off, if it is one. */
+    public static function yomTov(CarbonImmutable $day): ?DayOff
+    {
+        $name = self::yomTovDates($day->year)[$day->toDateString()] ?? null;
+
+        return $name ? new DayOff(['date' => $day->toDateString(), 'label' => $name, 'ends_at' => null]) : null;
+    }
+
+    /**
+     * The next few days off for everyone (saved ones and Yom Tov), after a day.
+     *
+     * @return list<array{date: string, label: string, ends_at: ?string}>
+     */
+    public static function upcoming(CarbonImmutable $after, int $limit = 4): array
+    {
+        $saved = DayOff::whereNull('user_id')->whereDate('date', '>', $after->toDateString())
+            ->orderBy('date')->limit($limit)->get()
+            ->mapWithKeys(fn (DayOff $d) => [$d->date->toDateString() => ['date' => $d->date->toDateString(), 'label' => $d->label, 'ends_at' => $d->ends_at]]);
+
+        $yomTov = collect(self::yomTovDates($after->year) + self::yomTovDates($after->year + 1))
+            ->filter(fn ($name, $date) => $date > $after->toDateString())
+            ->map(fn ($name, $date) => ['date' => $date, 'label' => $name, 'ends_at' => null]);
+
+        // A saved day wins over Yom Tov on the same date.
+        return $yomTov->merge($saved)->sortKeys()->take($limit)->values()->all();
     }
 
     /** [start, end] for this day (for this person), or null on a day off. */

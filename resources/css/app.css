@@ -593,3 +593,25 @@
         animation: fx-fade-in 300ms ease-out both !important;
     }
 }
+
+/* Reports: tables leave out their less important columns on phones. */
+@media (max-width: 639px) {
+    table[data-phone-hide~='1'] tr > :nth-child(1) {
+        display: none;
+    }
+    table[data-phone-hide~='2'] tr > :nth-child(2) {
+        display: none;
+    }
+    table[data-phone-hide~='3'] tr > :nth-child(3) {
+        display: none;
+    }
+    table[data-phone-hide~='4'] tr > :nth-child(4) {
+        display: none;
+    }
+    table[data-phone-hide~='5'] tr > :nth-child(5) {
+        display: none;
+    }
+    table[data-phone-hide~='6'] tr > :nth-child(6) {
+        display: none;
+    }
+}
