@@ -38,6 +38,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::inertia('tools', 'tools/index')->name('tools.index');
     Route::inertia('tools/calculator', 'tools/calculator')->name('tools.calculator');
     Route::inertia('tools/clock', 'tools/clock')->name('tools.clock');
+    Route::get('tools/team-clock', [\App\Http\Controllers\ClockController::class, 'index'])->middleware('throttle:60,1,team-clock')->name('tools.team-clock');
 
     // Team chat and direct messages.
     // Voice and video calls (set up here; the call itself goes phone to phone).
@@ -53,6 +54,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::post('calls/{call}/ping', [\App\Http\Controllers\CallController::class, 'ping'])->middleware('throttle:60,1,calls.ping')->name('calls.ping');
 
     Route::get('points', [\App\Http\Controllers\PointsController::class, 'index'])->name('points.index');
+
     Route::post('points/rewards/{reward}', [\App\Http\Controllers\PointsController::class, 'redeem'])->middleware('throttle:10,1,points.redeem')->name('points.redeem');
     Route::post('points/requests/{redemption}/cancel', [\App\Http\Controllers\PointsController::class, 'cancelRequest'])->middleware('throttle:20,1,points.cancel')->name('points.cancel');
     Route::get('people/{user}', [\App\Http\Controllers\PointsController::class, 'profile'])->middleware('throttle:120,1,people.profile')->name('people.show');

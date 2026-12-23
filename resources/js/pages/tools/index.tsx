@@ -1,5 +1,11 @@
-import { Head, Link } from '@inertiajs/react';
-import { Calculator, ChevronRight, Clock, ExternalLink } from 'lucide-react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import {
+    Calculator,
+    ChevronRight,
+    Clock,
+    ExternalLink,
+    Gauge,
+} from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { PageHeader, PageShell } from '@/components/inventory/page';
 
@@ -29,7 +35,19 @@ const TOOLS: Tool[] = [
     },
 ];
 
+/** Only once Autotask is connected. */
+const TEAM_CLOCK: Tool = {
+    title: 'Team clock',
+    description:
+        'Today’s Autotask ticket time for everyone, toward the working day — and your past days. Silver, Gold and Diamond days earn points.',
+    href: '/tools/team-clock',
+    icon: Gauge,
+};
+
 export default function ToolsIndex() {
+    const { autotaskOn } = usePage().props as { autotaskOn?: boolean };
+    const tools = autotaskOn ? [TEAM_CLOCK, ...TOOLS] : TOOLS;
+
     return (
         <>
             <Head title="Tools" />
@@ -39,7 +57,7 @@ export default function ToolsIndex() {
                     description="Handy extras for the job."
                 />
                 <ul className="grid gap-3 sm:grid-cols-2">
-                    {TOOLS.map((t) => (
+                    {tools.map((t) => (
                         <li key={t.href}>
                             {(() => {
                                 const body = (

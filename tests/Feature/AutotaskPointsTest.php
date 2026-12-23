@@ -86,7 +86,7 @@ class AutotaskPointsTest extends TestCase
             && collect($r['filter'])->firstWhere('field', 'status')['value'] === [5, 20]);
         // The first run only looks at today's work (minus a small overlap).
         Http::assertSent(fn (Request $r) => str_ends_with($r->url(), 'TimeEntries/query')
-            && str_starts_with(collect($r['filter'])->firstWhere('field', 'createDateTime')['value'], '2026-12-22T23:30'));
+            && str_starts_with(collect($r['filter'])->firstWhere('field', 'createDateTime')['value'] ?? '', '2026-12-22T23:30'));
 
         // Again: nothing paid twice; the next check starts from the last one.
         Carbon::setTestNow('2026-12-23 12:30:00');

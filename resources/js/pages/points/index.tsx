@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import {
     Coins,
     Gift,
@@ -184,7 +184,7 @@ type Props = {
     }[];
     rewards: RewardRow[];
     redemptions: Redemption[];
-    howToEarn: { label: string; points: number }[];
+    howToEarn: { label: string; points: number; group?: 'app' | 'autotask' }[];
 };
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -338,21 +338,49 @@ export default function PointsPage(p: Props) {
                     )}
                 </Panel>
 
-                <Panel title="How to earn">
-                    <ul className="divide-y">
-                        {p.howToEarn.map((h) => (
-                            <li
-                                key={h.label}
-                                className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
-                            >
-                                <span>{h.label}</span>
-                                <span className="shrink-0 font-semibold text-amber-700 dark:text-amber-300">
-                                    +{h.points}
-                                </span>
-                            </li>
-                        ))}
-                    </ul>
-                </Panel>
+                {(['app', 'autotask'] as const).map((g) => {
+                    const ways = p.howToEarn.filter(
+                        (w) => (w.group ?? 'app') === g,
+                    );
+
+                    return ways.length ? (
+                        <Panel
+                            key={g}
+                            title={
+                                g === 'app'
+                                    ? 'How to earn'
+                                    : 'How to earn from Autotask'
+                            }
+                        >
+                            {g === 'autotask' && (
+                                <p className="border-b px-4 py-2 text-xs text-muted-foreground">
+                                    From your Autotask time and tickets, plus
+                                    the daily{' '}
+                                    <Link
+                                        href="/tools/team-clock"
+                                        className="underline"
+                                    >
+                                        Team clock
+                                    </Link>{' '}
+                                    levels. These all add up.
+                                </p>
+                            )}
+                            <ul className="divide-y">
+                                {ways.map((w) => (
+                                    <li
+                                        key={w.label}
+                                        className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"
+                                    >
+                                        <span>{w.label}</span>
+                                        <span className="shrink-0 font-semibold text-amber-700 dark:text-amber-300">
+                                            +{w.points}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        </Panel>
+                    ) : null;
+                })}
 
                 <Panel title="Rewards">
                     {p.rewards.length ? (
@@ -537,8 +565,7 @@ export default function PointsPage(p: Props) {
                                 </p>
                             </div>
                             <p className="text-center text-xs text-muted-foreground">
-                                An admin hands it over. Until then you can
-                                cancel and get your points back.
+                                An admin hands it over.
                             </p>
                             <DialogFooter className="gap-2 sm:justify-center">
                                 <Button

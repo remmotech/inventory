@@ -53,6 +53,8 @@ class HandleInertiaRequests extends Middleware
                 }
             },
             // Stays up until the item is back (not cleared by reading the alert).
+            // The Clock (and Autotask points) only show once Autotask is connected.
+            'autotaskOn' => fn () => app(\App\Services\Autotask\AutotaskClient::class)->configured(),
             'overdueRentals' => fn () => $request->user() ? \App\Models\Rental::overdue()->count() : 0,
             // Charges Autotask didn't accept — shown on Customers until retried.
             'failedCharges' => fn () => $request->user() ? \App\Models\Charge::where('status', 'failed')->count() : 0,

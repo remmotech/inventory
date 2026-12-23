@@ -165,7 +165,13 @@ function RewardDialog({
     );
 }
 
-type Value = { key: string; label: string; points: number; default: number };
+type Value = {
+    key: string;
+    label: string;
+    points: number;
+    default: number;
+    group?: 'app' | 'autotask';
+};
 
 /** What each way of earning is worth (from now on; points already given stay). */
 function ValuesPanel({ values }: { values: Value[] }) {
@@ -194,41 +200,52 @@ function ValuesPanel({ values }: { values: Value[] }) {
                     form.put('/admin/rewards/values', { preserveScroll: true });
                 }}
             >
-                <ul className="divide-y">
-                    {values.map((v) => (
-                        <li
-                            key={v.key}
-                            className="flex items-center gap-3 px-4 py-2.5"
-                        >
-                            <label
-                                htmlFor={`pv-${v.key}`}
-                                className="min-w-0 flex-1 text-sm"
-                            >
-                                {v.label}
-                                {String(v.default) !==
-                                    form.data.values[v.key] && (
-                                    <span className="block text-[11px] text-muted-foreground">
-                                        Normally {v.default}
-                                    </span>
-                                )}
-                            </label>
-                            <Input
-                                id={`pv-${v.key}`}
-                                type="number"
-                                min={0}
-                                inputMode="numeric"
-                                value={form.data.values[v.key]}
-                                onChange={(e) =>
-                                    form.setData('values', {
-                                        ...form.data.values,
-                                        [v.key]: e.target.value,
-                                    })
-                                }
-                                className="h-9 w-20 text-right"
-                            />
-                        </li>
-                    ))}
-                </ul>
+                {(['app', 'autotask'] as const).map((g) => (
+                    <div key={g}>
+                        <p className="border-b bg-muted/40 px-4 py-1.5 text-xs font-semibold text-muted-foreground uppercase">
+                            {g === 'app'
+                                ? 'In the app'
+                                : 'Autotask (time, tickets and Team clock levels)'}
+                        </p>
+                        <ul className="divide-y">
+                            {values
+                                .filter((v) => (v.group ?? 'app') === g)
+                                .map((v) => (
+                                    <li
+                                        key={v.key}
+                                        className="flex items-center gap-3 px-4 py-2.5"
+                                    >
+                                        <label
+                                            htmlFor={`pv-${v.key}`}
+                                            className="min-w-0 flex-1 text-sm"
+                                        >
+                                            {v.label}
+                                            {String(v.default) !==
+                                                form.data.values[v.key] && (
+                                                <span className="block text-[11px] text-muted-foreground">
+                                                    Normally {v.default}
+                                                </span>
+                                            )}
+                                        </label>
+                                        <Input
+                                            id={`pv-${v.key}`}
+                                            type="number"
+                                            min={0}
+                                            inputMode="numeric"
+                                            value={form.data.values[v.key]}
+                                            onChange={(e) =>
+                                                form.setData('values', {
+                                                    ...form.data.values,
+                                                    [v.key]: e.target.value,
+                                                })
+                                            }
+                                            className="h-9 w-20 text-right"
+                                        />
+                                    </li>
+                                ))}
+                        </ul>
+                    </div>
+                ))}
                 <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
                     <p className="text-xs text-muted-foreground">
                         Changes count from now on; points already given stay.

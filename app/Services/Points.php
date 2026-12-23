@@ -31,6 +31,9 @@ class Points
         'autotask_minimum' => ['points' => 3, 'label' => 'Each half hour of Regular Support NB (minimum service charge), and at least this even under half an hour'],
         'autotask_other' => ['points' => 3, 'label' => 'Each half hour of any other work type on an Autotask ticket'],
         'autotask_ticket' => ['points' => 8, 'label' => 'Your Autotask ticket moves past Waiting To Complete'],
+        'clock_silver' => ['points' => 2, 'label' => 'Silver day: 70% of the day on the clock (Autotask time)'],
+        'clock_gold' => ['points' => 4, 'label' => 'Gold day: 80% on the clock (the day’s total)'],
+        'clock_diamond' => ['points' => 5, 'label' => 'Diamond day: 90% on the clock (the day’s total)'],
         'task_done' => ['points' => 10, 'label' => 'Finish a task in a chat'],
         'task_on_time' => ['points' => 3, 'label' => 'Finish it by its due date'],
         'streak' => ['points' => 25, 'label' => 'A task done 5 days in a row'],
@@ -44,6 +47,12 @@ class Points
     }
 
     /** @return array<string, int> */
+    /** Which list a way of earning goes in: Autotask (time, tickets, the Clock) or the app. */
+    public static function group(string $key): string
+    {
+        return str_starts_with($key, 'autotask_') || str_starts_with($key, 'clock_') ? 'autotask' : 'app';
+    }
+
     public static function values(): array
     {
         $saved = (array) \App\Models\Setting::get('points_values', []);
@@ -58,6 +67,9 @@ class Points
         'streak' => '5 days in a row with a task done',
         'autotask_time' => 'Time on an Autotask ticket',
         'autotask_ticket' => 'Closed an Autotask ticket',
+        'clock_silver' => 'Silver day on the clock',
+        'clock_gold' => 'Gold day on the clock',
+        'clock_diamond' => 'Diamond day on the clock',
         'item_price' => 'Added a purchase price',
         'item_photo' => 'Added a photo',
         'item_serial' => 'Added a serial number',

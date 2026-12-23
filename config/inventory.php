@@ -81,4 +81,24 @@ return [
         // on a server, use a fine-grained token with read-only "Contents" access.
         'github_token' => env('ANDROID_GITHUB_TOKEN', env('GITHUB_TOKEN')),
     ],
+    // The Clock page: Autotask ticket time counted toward a working day.
+    'clock' => [
+        // Working hours by weekday (1 = Monday … 7 = Sunday), in the office's time zone.
+        // The day's 100% is the hours between start and end; days not listed are off.
+        'schedule' => [
+            1 => ['09:00', '18:00'],
+            2 => ['09:00', '18:00'],
+            3 => ['09:00', '18:00'],
+            4 => ['09:00', '18:00'],
+            5 => ['09:00', '12:00'],
+        ],
+        'timezone' => env('CLOCK_TIMEZONE', 'America/New_York'),
+        // Daily levels: % of the day, and the points for reaching it (the day's total).
+        'levels' => [
+            'silver' => 70,
+            'gold' => 80,
+            'diamond' => 90,
+        ],
+    ],
+
 ];

@@ -39,8 +39,8 @@ class PointsController extends Controller
             'redemptions' => RewardRedemption::where('user_id', $me->id)->latest()->limit(50)->get(['id', 'title', 'cost', 'status', 'created_at', 'handled_at']),
             'howToEarn' => collect(Points::values())
                 // Autotask ways only when Autotask is connected.
-                ->filter(fn ($v, $k) => ! str_starts_with($k, 'autotask_') || app(\App\Services\Autotask\AutotaskClient::class)->configured())
-                ->map(fn ($v, $k) => ['label' => Points::VALUES[$k]['label'], 'points' => $v])->values(),
+                ->filter(fn ($v, $k) => ! (str_starts_with($k, 'autotask_') || str_starts_with($k, 'clock_')) || app(\App\Services\Autotask\AutotaskClient::class)->configured())
+                ->map(fn ($v, $k) => ['label' => Points::VALUES[$k]['label'], 'points' => $v, 'group' => Points::group($k)])->values(),
         ]);
     }
 
@@ -161,7 +161,7 @@ class PointsController extends Controller
     public function admin(): Response
     {
         return Inertia::render('admin/rewards', [
-            'values' => collect(Points::values())->map(fn ($v, $k) => ['key' => $k, 'label' => Points::VALUES[$k]['label'], 'points' => $v, 'default' => Points::VALUES[$k]['points']])->values(),
+            'values' => collect(Points::values())->map(fn ($v, $k) => ['key' => $k, 'label' => Points::VALUES[$k]['label'], 'points' => $v, 'default' => Points::VALUES[$k]['points'], 'group' => Points::group($k)])->values(),
             'rewards' => Reward::orderBy('cost')->get(),
             'redemptions' => RewardRedemption::with('user:id,name')->latest()->limit(100)->get()
                 ->map(fn (RewardRedemption $r) => [
