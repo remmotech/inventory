@@ -11,7 +11,7 @@ const HINTS: Record<string, string> = {
     Appearance: 'Light or dark',
     Locations: 'Rooms, shelves and where things live',
     Categories: 'Groups for your items',
-    'Android app': 'Updates and the app on your phone',
+    'Android app': 'Updates, and (admins) which phones have the app',
     Autotask: 'Customers and billing',
     Archive: 'Items you put away',
     Users: 'People, invites and access',
@@ -20,7 +20,6 @@ const HINTS: Record<string, string> = {
     Rewards: 'Prizes for gold points',
     'Game questions': '“Who’s most likely to…” questions',
     'Push notifications': 'Phone notification setup',
-    'App installs': 'Which phones have the app',
 };
 
 /** Settings home: every setting in groups, like a phone’s own Settings app. */

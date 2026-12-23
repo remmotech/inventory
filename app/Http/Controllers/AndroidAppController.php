@@ -40,14 +40,17 @@ class AndroidAppController extends Controller
         );
     }
 
-    /** Settings → Android app. */
-    public function settings(AppRelease $releases): Response
+    /** Settings → Android app (for admins, with the phones that have it). */
+    public function settings(\Illuminate\Http\Request $request, AppRelease $releases): Response
     {
         return Inertia::render('settings/android', [
             'latest' => $releases->latest(),
             'downloadUrl' => url('/app/android/download'),
             'serverUrl' => rtrim(config('app.url'), '/'),
             'repo' => config('inventory.android.github_repo'),
+            'installs' => $request->user()->is_admin
+                ? fn () => AppInstallController::overview($releases)
+                : null,
         ]);
     }
 }

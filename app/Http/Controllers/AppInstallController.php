@@ -46,7 +46,18 @@ class AppInstallController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    public function index(AppRelease $release): Response
+    /** The old Admin → App installs page now lives on Settings → Android app. */
+    public function index(): \Illuminate\Http\RedirectResponse
+    {
+        return redirect('/settings/android#phones');
+    }
+
+    /**
+     * Phones with the app, for admins (shown on Settings → Android app).
+     *
+     * @return array<string, mixed>
+     */
+    public static function overview(AppRelease $release): array
     {
         $latest = $release->latest();
         $activeSince = now()->subDays(self::ACTIVE_DAYS);
@@ -54,7 +65,7 @@ class AppInstallController extends Controller
         $active = $installs->filter(fn (AppInstall $i) => $i->last_seen_at->gte($activeSince));
         $onlineSince = now()->subMinutes(self::ONLINE_MINUTES);
 
-        return Inertia::render('admin/installs', [
+        return [
             'activeDays' => self::ACTIVE_DAYS,
             'latest' => $latest ? ['version' => $latest['version_name'] ?? null, 'build' => (int) $latest['version_code']] : null,
             'summary' => [
@@ -80,7 +91,7 @@ class AppInstallController extends Controller
                 'first_seen_at' => $i->first_seen_at->toIso8601String(),
                 'last_seen_at' => $i->last_seen_at->toIso8601String(),
             ]),
-        ]);
+        ];
     }
 
     public function destroy(AppInstall $install): \Illuminate\Http\RedirectResponse

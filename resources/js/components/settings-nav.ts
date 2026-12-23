@@ -5,7 +5,6 @@ import {
     Archive,
     Bell,
     BellRing,
-    ChartColumn,
     History,
     Lock,
     MapPin,
@@ -85,11 +84,6 @@ export function settingsNavGroups(isAdmin: boolean): SettingsNavGroup[] {
                     title: 'Push notifications',
                     href: '/admin/push',
                     icon: BellRing,
-                },
-                {
-                    title: 'App installs',
-                    href: '/admin/installs',
-                    icon: ChartColumn,
                 },
             ],
         });

@@ -2,6 +2,8 @@ import { Head, usePage } from '@inertiajs/react';
 import { Download, Smartphone } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import Heading from '@/components/heading';
+import { AppInstalls } from '@/components/inventory/app-installs';
+import type { InstallsData } from '@/components/inventory/app-installs';
 import { PhoneUpdateStatusPanel } from '@/components/inventory/phone-update-status';
 import { Button } from '@/components/ui/button';
 
@@ -22,11 +24,13 @@ export default function AndroidSettings({
     downloadUrl,
     serverUrl,
     repo,
+    installs,
 }: {
     latest: Latest;
     downloadUrl: string;
     serverUrl: string;
     repo: string;
+    installs: InstallsData | null;
 }) {
     // How to build a new version: only admins need that.
     const isAdmin =
@@ -144,6 +148,12 @@ export default function AndroidSettings({
                     </div>
                 )}
             </div>
+
+            {installs && (
+                <div className="mt-10 border-t pt-8">
+                    <AppInstalls {...installs} />
+                </div>
+            )}
         </>
     );
 }

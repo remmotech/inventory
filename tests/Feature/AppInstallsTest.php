@@ -55,22 +55,25 @@ class AppInstallsTest extends TestCase
         $this->checkin($other, str_repeat('c', 36), '1.0.0', 1);
         AppInstall::where('install_id', str_repeat('c', 36))->update(['last_seen_at' => now()->subDays(60)]);
 
-        $this->actingAs($other)->get('/admin/installs')->assertForbidden();
+        // The phones list is on Settings → Android app, for admins only.
+        $this->actingAs($other)->get('/settings/android')->assertOk()->assertInertia(fn ($page) => $page->where('installs', null));
+        $this->actingAs($admin)->get('/admin/installs')->assertRedirect('/settings/android#phones');
 
-        $this->actingAs($admin)->get('/admin/installs')->assertOk()
-            ->assertInertia(fn ($page) => $page->component('admin/installs')
-                ->where('summary.online', 2)
-                ->where('summary.active', 2)
-                ->where('summary.people', 2)
-                ->where('summary.total', 3)
-                ->has('versions', 2)
-                ->where('versions.0.version', '1.1.0')
-                ->has('installs', 3));
+        $this->actingAs($admin)->get('/settings/android')->assertOk()
+            ->assertInertia(fn ($page) => $page->component('settings/android')
+                ->where('installs.summary.online', 2)
+                ->where('installs.summary.active', 2)
+                ->where('installs.summary.people', 2)
+                ->where('installs.summary.total', 3)
+                ->has('installs.versions', 2)
+                ->where('installs.versions.0.version', '1.1.0')
+                ->has('installs.installs', 3));
 
         $this->travel(5)->minutes();
-        $this->actingAs($admin)->get('/admin/installs')
-            ->assertInertia(fn ($page) => $page->where('summary.online', 0)->where('installs.0.online', false));
+        $this->actingAs($admin)->get('/settings/android')
+            ->assertInertia(fn ($page) => $page->where('installs.summary.online', 0)->where('installs.installs.0.online', false));
 
+        $this->actingAs($other)->delete('/admin/installs/'.AppInstall::first()->id)->assertForbidden();
         $this->actingAs($admin)->delete('/admin/installs/'.AppInstall::first()->id)->assertRedirect();
         $this->assertSame(2, AppInstall::count());
     }
