@@ -49,6 +49,14 @@ class ChatController extends Controller
         return to_route('chat.show', $this->chat->direct($request->user(), $user));
     }
 
+    /** The direct chat with someone (started if new), for calling them from Contacts. */
+    public function directId(Request $request, User $user): JsonResponse
+    {
+        abort_if($user->is($request->user()), 422);
+
+        return response()->json(['id' => $this->chat->direct($request->user(), $user)->id]);
+    }
+
     /** Opens (or starts) your notes: a chat with just you. */
     public function notes(Request $request): RedirectResponse
     {
@@ -438,6 +446,11 @@ class ChatController extends Controller
             ])
             ->values();
 
+        // Contacts tab: person => our direct chat.
+        $directWith = $mine->filter(fn (Conversation $c) => $c->type === Conversation::DIRECT)
+            ->mapWithKeys(fn (Conversation $c) => [(int) $c->members->firstWhere('id', '!=', $me->id)?->id => $c->id])
+            ->forget(0)->all();
+
         // Calls tab: my recent calls.
         $calls = \App\Models\Call::with('caller:id,name', 'callee:id,name')
             ->where(fn ($q) => $q->where('caller_id', $me->id)->orWhere('callee_id', $me->id))
@@ -464,7 +477,13 @@ class ChatController extends Controller
             'conversations' => $conversations,
             'calls' => $calls,
             'people' => User::whereKeyNot($me->id)->orderBy('name')->get(['id', 'name', 'last_seen_at'])
-                ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'last_seen_at' => $u->last_seen_at?->toIso8601String()]),
+                ->map(fn (User $u) => [
+                    'id' => $u->id,
+                    'name' => $u->name,
+                    'last_seen_at' => $u->last_seen_at?->toIso8601String(),
+                    // Contacts tab: call them in your existing direct chat.
+                    'direct_id' => $directWith[$u->id] ?? null,
+                ]),
             'teamId' => $team->id,
             'timers' => Conversation::SECURE_TIMERS,
             'changeMinutes' => Message::CHANGE_MINUTES,

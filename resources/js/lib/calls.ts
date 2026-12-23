@@ -191,6 +191,15 @@ let statsTimer = 0;
 let disconnectTimer = 0;
 let endedTimer = 0;
 
+/** The live connection's numbers (resolution, frame rate, bitrate…), for "Call quality". */
+export async function callStats(): Promise<RTCStatsReport | null> {
+    try {
+        return pc ? await pc.getStats() : null;
+    } catch {
+        return null;
+    }
+}
+
 export function setCallUser(user: { id: number; name: string } | null) {
     me = user;
 }

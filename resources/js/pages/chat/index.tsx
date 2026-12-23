@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    Contact,
     Lock,
     MessageSquarePlus,
     MessagesSquare,
@@ -27,13 +28,19 @@ import type { OpenChat } from '@/components/chat/conversation';
 import { openChat, useChatEvents, useOnline } from '@/lib/chat-live';
 import type { ChatEvent } from '@/lib/chat-live';
 import { FullScreenCallsTip } from '@/components/call/full-screen-tip';
+import { ContactsList } from '@/components/chat/contacts-list';
 import { decrypt } from '@/lib/e2e';
 import type { Cipher } from '@/lib/e2e';
 import { echoConnected } from '@/lib/echo';
 import { cn } from '@/lib/utils';
 import { lastSeen } from '@/lib/when';
 
-type Person = { id: number; name: string; last_seen_at: string | null };
+type Person = {
+    id: number;
+    name: string;
+    last_seen_at: string | null;
+    direct_id?: number | null;
+};
 
 type Summary = {
     id: number;
@@ -247,12 +254,14 @@ export default function ChatPage({
     open,
 }: Props) {
     const [list, setList] = useState<Summary[]>(conversations);
-    const [tab, setTab] = useState<'chats' | 'calls'>(() =>
-        typeof window !== 'undefined' &&
-        new URLSearchParams(window.location.search).get('tab') === 'calls'
-            ? 'calls'
-            : 'chats',
-    );
+    const [tab, setTab] = useState<'chats' | 'calls' | 'contacts'>(() => {
+        const t =
+            typeof window !== 'undefined'
+                ? new URLSearchParams(window.location.search).get('tab')
+                : null;
+
+        return t === 'calls' || t === 'contacts' ? t : 'chats';
+    });
     const missedCalls = calls.filter(
         (c) =>
             !c.outgoing &&
@@ -411,8 +420,8 @@ export default function ChatPage({
                         </Button>
                     </div>
                     <FullScreenCallsTip />
-                    <div className="grid grid-cols-2 border-b p-1.5 text-sm">
-                        {(['chats', 'calls'] as const).map((t) => (
+                    <div className="grid grid-cols-3 border-b p-1.5 text-sm">
+                        {(['chats', 'calls', 'contacts'] as const).map((t) => (
                             <button
                                 key={t}
                                 type="button"
@@ -426,10 +435,16 @@ export default function ChatPage({
                             >
                                 {t === 'chats' ? (
                                     <MessagesSquare className="size-4" />
-                                ) : (
+                                ) : t === 'calls' ? (
                                     <Phone className="size-4" />
+                                ) : (
+                                    <Contact className="size-4" />
                                 )}
-                                {t === 'chats' ? 'Chats' : 'Calls'}
+                                {t === 'chats'
+                                    ? 'Chats'
+                                    : t === 'calls'
+                                      ? 'Calls'
+                                      : 'Contacts'}
                                 {t === 'calls' && missedCalls > 0 && (
                                     <span className="rounded-full bg-red-600 px-1.5 text-[11px] leading-4 text-white">
                                         {missedCalls}
@@ -439,6 +454,14 @@ export default function ChatPage({
                         ))}
                     </div>
                     {tab === 'calls' && <CallsList calls={calls} />}
+                    {tab === 'contacts' && (
+                        <ContactsList
+                            people={people.map((x) => ({
+                                ...x,
+                                direct_id: x.direct_id ?? null,
+                            }))}
+                        />
+                    )}
                     <ul
                         className={cn(
                             'min-h-0 flex-1 divide-y overflow-y-auto',

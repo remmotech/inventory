@@ -1,5 +1,6 @@
 import {
     ChevronDown,
+    Gauge,
     Lock,
     MessageSquare,
     Mic,
@@ -33,6 +34,8 @@ import {
 } from '@/lib/calls';
 import type { CallState } from '@/lib/calls';
 import { encryptFor, xsrf } from '@/lib/e2e';
+import { CallQuality } from '@/components/call/call-quality';
+import { setShowCallQuality, useShowCallQuality } from '@/lib/call-quality';
 import { cn } from '@/lib/utils';
 
 const QUICK_REPLIES = [
@@ -282,6 +285,7 @@ function Status({ state, timer }: { state: CallState; timer: string | null }) {
 
 /** Full-screen call: incoming, calling, and in the call. Minimized to a bar while you use the app. */
 export function CallScreen() {
+    const showQuality = useShowCallQuality();
     const state = useCall();
     const timer = useTimer(state.connectedAt);
     const [swapped, setSwapped] = useState(false);
@@ -474,8 +478,38 @@ export function CallScreen() {
                 <p className="flex flex-1 items-center justify-center gap-1.5 pt-2.5 text-xs text-white/70">
                     <Lock className="size-3" /> End-to-end encrypted
                 </p>
-                <span className="size-10" />
+                {state.phase === 'active' ? (
+                    <button
+                        type="button"
+                        aria-label={
+                            showQuality
+                                ? 'Hide call quality'
+                                : 'Show call quality'
+                        }
+                        aria-pressed={showQuality}
+                        title="Call quality (resolution, speed)"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setShowCallQuality(!showQuality);
+                        }}
+                        className={cn(
+                            'flex size-10 items-center justify-center rounded-full',
+                            showQuality
+                                ? 'bg-white text-neutral-900'
+                                : 'bg-white/15',
+                        )}
+                    >
+                        <Gauge className="size-5" />
+                    </button>
+                ) : (
+                    <span className="size-10" />
+                )}
             </div>
+
+            {/* Call quality: stays on screen (even when the buttons hide) until turned off. */}
+            {showQuality && state.phase === 'active' && (
+                <CallQuality className="absolute top-[calc(max(1rem,env(safe-area-inset-top))+3.25rem)] left-4 z-20 max-w-[calc(100vw-9rem)]" />
+            )}
 
             {/* Middle: who you're talking to (when there's no video to show). */}
             <div

@@ -62,6 +62,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::get('chat', [\App\Http\Controllers\ChatController::class, 'index'])->name('chat.index');
     Route::get('chat/contacts', [\App\Http\Controllers\ChatController::class, 'contacts'])->middleware('throttle:60,1,chat.contacts')->name('chat.contacts');
     Route::get('chat/with/{user}', [\App\Http\Controllers\ChatController::class, 'direct'])->name('chat.direct');
+    Route::post('chat/with/{user}/start', [\App\Http\Controllers\ChatController::class, 'directId'])->middleware('throttle:30,1,chat.direct-start')->name('chat.direct-start');
     Route::get('chat/secure/{user}', [\App\Http\Controllers\ChatController::class, 'secure'])->name('chat.secure');
     Route::get('chat/notes', [\App\Http\Controllers\ChatController::class, 'notes'])->name('chat.notes');
     Route::get('chat/{conversation}', [\App\Http\Controllers\ChatController::class, 'show'])->name('chat.show');

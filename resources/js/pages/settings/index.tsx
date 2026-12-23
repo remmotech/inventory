@@ -8,7 +8,7 @@ const HINTS: Record<string, string> = {
     Profile: 'Name, email, username',
     Security: 'Password, two-step sign-in, app lock',
     Notifications: 'Alerts by email and on your phone',
-    Appearance: 'Light or dark',
+    Appearance: 'Light or dark, call quality on calls',
     Locations: 'Rooms, shelves and where things live',
     Categories: 'Groups for your items',
     'Android app': 'Updates, and (admins) which phones have the app',
