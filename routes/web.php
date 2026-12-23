@@ -222,6 +222,7 @@ Route::middleware(['auth', \App\Http\Middleware\BlockLimitedUsers::class])->grou
     Route::post('trackers/{tracker}/archive', [TrackerController::class, 'archive'])->name('trackers.archive');
     Route::post('trackers/{tracker}/restore', [TrackerController::class, 'restore'])->name('trackers.restore');
     Route::delete('trackers/ignored/{ignored}', [TrackerController::class, 'unignore'])->name('trackers.unignore');
+    Route::get('trackers/map', [TrackerController::class, 'map'])->name('trackers.map');
     Route::resource('trackers', TrackerController::class);
     Route::post('trackers/{tracker}/battery', [TrackerController::class, 'replaceBattery'])->name('trackers.battery');
 

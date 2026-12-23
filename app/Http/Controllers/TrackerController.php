@@ -28,6 +28,28 @@ class TrackerController extends Controller
         Tracker::LEVEL_OK => 3,
     ];
 
+    /** Where everything with a tracker is right now, on a map. */
+    public function map(): Response
+    {
+        return Inertia::render('trackers/map', [
+            'points' => Tracker::with(['item:id,name,status', 'item.rentals' => fn ($q) => $q->active()->select('id', 'item_id', 'customer_name', 'due_at', 'returned_at')])
+                ->whereNull('archived_at')->whereNotNull('location_lat')->whereNotNull('location_lng')
+                ->get()
+                ->map(fn (Tracker $t) => [
+                    'id' => $t->id,
+                    'label' => $t->label,
+                    'lat' => (float) $t->location_lat,
+                    'lng' => (float) $t->location_lng,
+                    'accuracy' => $t->location_accuracy_m ? (int) $t->location_accuracy_m : null,
+                    'at' => $t->location_at?->toIso8601String(),
+                    'item' => $t->item ? ['id' => $t->item->id, 'name' => $t->item->name] : null,
+                    'rented_to' => $t->item?->rentals->first()?->customer_name,
+                    'home' => $t->home_lat && $t->home_lng ? ['lat' => (float) $t->home_lat, 'lng' => (float) $t->home_lng, 'name' => $t->home_name] : null,
+                ])->values(),
+            'total' => Tracker::whereNull('archived_at')->count(),
+        ]);
+    }
+
     public function index(Request $request, Connection $connection): Response
     {
         $filters = $request->only(['search', 'level', 'archived']);

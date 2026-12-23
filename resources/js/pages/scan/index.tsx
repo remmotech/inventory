@@ -4,8 +4,10 @@ import {
     ExternalLink,
     ImageIcon,
     Loader2,
+    Minus,
     PackagePlus,
     Plus,
+    Printer,
     RotateCcw,
     SearchX,
 } from 'lucide-react';
@@ -18,6 +20,7 @@ import { lookupCode, Scanner } from '@/components/inventory/scanner';
 import { Button } from '@/components/ui/button';
 import { LookupLimitNotice } from '@/components/inventory/lookup-limit';
 import ItemForm from '@/pages/items/form';
+import { cn } from '@/lib/utils';
 import type { Category, LookupResult, Option } from '@/types';
 
 type Phase =
@@ -59,28 +62,85 @@ export default function ScanPage({ itemForm }: { itemForm?: ItemFormOptions }) {
         return () => window.clearTimeout(t);
     }, [phase.step]);
 
-    const handleCode = useCallback(async (code: string) => {
-        setAdded(null);
-        setPhase({ step: 'looking', code });
+    // "Scan many for labels": each scan adds one label for that item; print them all at the end.
+    const [labelMode, setLabelMode] = useState(false);
+    const [tray, setTray] = useState<
+        { id: number; name: string; count: number }[]
+    >([]);
+    const [trayMsg, setTrayMsg] = useState<string | null>(null);
+    const lastScan = useRef<{ code: string; at: number } | null>(null);
+
+    const collect = useCallback(async (code: string) => {
+        // The camera sees the same barcode many times a second: one per 1.5 s.
+        const now = Date.now();
+
+        if (
+            lastScan.current?.code === code &&
+            now - lastScan.current.at < 1500
+        ) {
+            return;
+        }
+
+        lastScan.current = { code, at: now };
 
         try {
-            const result = await lookupCode(code);
-            setPhase({ step: 'result', result });
-        } catch (e) {
-            const offline =
-                !navigator.onLine ||
-                (e instanceof TypeError && /fetch|network/i.test(e.message));
-            setPhase({
-                step: 'error',
-                code,
-                message: offline
-                    ? 'No connection, so this can’t be looked up right now. You can still add it: it’s saved as a draft and sent when you’re back online.'
-                    : e instanceof Error
-                      ? e.message
-                      : 'Lookup failed.',
+            const r = await lookupCode(code, { local: true });
+
+            if (!r.existing) {
+                setTrayMsg(`Not in the inventory: ${code}`);
+
+                return;
+            }
+
+            const item = r.existing;
+            setTray((t) => {
+                const has = t.find((x) => x.id === item.id);
+
+                return has
+                    ? t.map((x) =>
+                          x.id === item.id ? { ...x, count: x.count + 1 } : x,
+                      )
+                    : [...t, { id: item.id, name: item.name, count: 1 }];
             });
+            setTrayMsg(`+1 ${item.name}`);
+            navigator.vibrate?.(30);
+        } catch {
+            setTrayMsg('Couldn’t look that up. Scan it again.');
         }
     }, []);
+
+    const handleCode = useCallback(
+        async (code: string) => {
+            if (labelMode) {
+                void collect(code);
+
+                return;
+            }
+
+            setAdded(null);
+            setPhase({ step: 'looking', code });
+
+            try {
+                const result = await lookupCode(code);
+                setPhase({ step: 'result', result });
+            } catch (e) {
+                const offline =
+                    !navigator.onLine ||
+                    (e instanceof TypeError &&
+                        /fetch|network/i.test(e.message));
+                setPhase({
+                    step: 'error',
+                    code,
+                    message: offline
+                        ? 'No connection, so this can’t be looked up right now. You can still add it: it’s saved as a draft and sent when you’re back online.'
+                        : e instanceof Error
+                          ? e.message
+                          : 'Lookup failed.',
+                });
+            }
+        },
+        [labelMode, collect],
+    );
 
     const again = () => {
         setAdded(null);
@@ -148,6 +208,117 @@ export default function ScanPage({ itemForm }: { itemForm?: ItemFormOptions }) {
                     </p>
                 </div>
 
+                <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                    <div className="min-w-0 text-sm">
+                        <p className="font-medium">Scan many for labels</p>
+                        <p className="text-xs text-muted-foreground">
+                            Each scan adds a label. Print them all at the end.
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={labelMode}
+                        aria-label="Scan many for labels"
+                        onClick={() => {
+                            setLabelMode((m) => !m);
+                            setPhase({ step: 'scanning' });
+                            setTrayMsg(null);
+                        }}
+                        className={cn(
+                            'relative h-6 w-11 shrink-0 rounded-full transition',
+                            labelMode
+                                ? 'bg-[#F07569]'
+                                : 'bg-muted-foreground/30',
+                        )}
+                    >
+                        <span
+                            className={cn(
+                                'absolute top-0.5 size-5 rounded-full bg-white shadow transition-all',
+                                labelMode ? 'left-[1.375rem]' : 'left-0.5',
+                            )}
+                        />
+                    </button>
+                </div>
+
+                {labelMode && (
+                    <Panel>
+                        <div className="space-y-2 p-3">
+                            {trayMsg && (
+                                <p
+                                    className="text-sm font-medium"
+                                    aria-live="polite"
+                                >
+                                    {trayMsg}
+                                </p>
+                            )}
+                            {tray.length ? (
+                                <ul className="divide-y rounded-md border text-sm">
+                                    {tray.map((t) => (
+                                        <li
+                                            key={t.id}
+                                            className="flex items-center gap-2 px-3 py-1.5"
+                                        >
+                                            <span className="min-w-0 flex-1 truncate">
+                                                {t.name}
+                                            </span>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="size-8"
+                                                aria-label={`One less ${t.name}`}
+                                                onClick={() =>
+                                                    setTray((all) =>
+                                                        all
+                                                            .map((x) =>
+                                                                x.id === t.id
+                                                                    ? {
+                                                                          ...x,
+                                                                          count:
+                                                                              x.count -
+                                                                              1,
+                                                                      }
+                                                                    : x,
+                                                            )
+                                                            .filter(
+                                                                (x) =>
+                                                                    x.count > 0,
+                                                            ),
+                                                    )
+                                                }
+                                            >
+                                                <Minus />
+                                            </Button>
+                                            <span className="w-8 text-center font-semibold tabular-nums">
+                                                {t.count}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    Scan the first one…
+                                </p>
+                            )}
+                            <Button
+                                className="h-11 w-full"
+                                disabled={!tray.length}
+                                onClick={() =>
+                                    router.visit(
+                                        `/items/labels?ids=${tray.map((t) => t.id).join(',')}&n=${tray.map((t) => t.count).join(',')}`,
+                                    )
+                                }
+                            >
+                                <Printer /> Print{' '}
+                                {tray.reduce((s, t) => s + t.count, 0)} label
+                                {tray.reduce((s, t) => s + t.count, 0) === 1
+                                    ? ''
+                                    : 's'}
+                            </Button>
+                        </div>
+                    </Panel>
+                )}
+
                 {added && (
                     <div className="flex items-center gap-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800 dark:bg-green-950 dark:text-green-200">
                         <CheckCircle2 className="size-4 shrink-0" />
@@ -157,7 +328,8 @@ export default function ScanPage({ itemForm }: { itemForm?: ItemFormOptions }) {
 
                 <Scanner
                     onCode={handleCode}
-                    paused={phase.step !== 'scanning'}
+                    paused={!labelMode && phase.step !== 'scanning'}
+                    continuous={labelMode}
                 />
 
                 <div ref={resultRef} className="scroll-mt-20 space-y-4">

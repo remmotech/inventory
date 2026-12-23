@@ -137,6 +137,22 @@ export default function ItemLabels({
 }) {
     const [chosen, setChosen] = useState<Set<number>>(new Set(selected));
     const [copies, setCopies] = useState(1);
+    // How many of each, when they came from "scan many" on the Scan page (?ids=1,2&n=20,3).
+    const [counts, setCounts] = useState<Record<number, number>>(() => {
+        if (typeof window === 'undefined') {
+            return {};
+        }
+
+        const q = new URLSearchParams(window.location.search);
+        const n = (q.get('n') ?? '').split(',').map(Number);
+
+        return Object.fromEntries(
+            selected
+                .map((id, i) => [id, n[i]] as const)
+                .filter(([, c]) => Number.isFinite(c) && c > 0)
+                .map(([id, c]) => [id, Math.min(500, c)]),
+        );
+    });
     const [layoutKey, setLayoutKey] = useState(() => {
         try {
             return localStorage.getItem('labels.layout') ?? 'roll-2x1';
@@ -166,7 +182,9 @@ export default function ItemLabels({
 
     const toPrint = items
         .filter((i) => chosen.has(i.id))
-        .flatMap((i) => Array.from({ length: copies }, () => i));
+        .flatMap((i) =>
+            Array.from({ length: (counts[i.id] ?? 1) * copies }, () => i),
+        );
 
     // Sheets: the empty spots on a part-used sheet first, then the labels, a page at a time.
     const sheets: (LabelItem | null)[][] = [];
@@ -423,6 +441,36 @@ export default function ItemLabels({
                                                         .join(' · ')}
                                                 </span>
                                             </span>
+                                            {chosen.has(i.id) && (
+                                                <Input
+                                                    type="number"
+                                                    min={1}
+                                                    max={500}
+                                                    inputMode="numeric"
+                                                    value={counts[i.id] ?? 1}
+                                                    onClick={(e) =>
+                                                        e.stopPropagation()
+                                                    }
+                                                    onChange={(e) =>
+                                                        setCounts((c) => ({
+                                                            ...c,
+                                                            [i.id]: Math.max(
+                                                                1,
+                                                                Math.min(
+                                                                    500,
+                                                                    Number(
+                                                                        e.target
+                                                                            .value,
+                                                                    ) || 1,
+                                                                ),
+                                                            ),
+                                                        }))
+                                                    }
+                                                    className="h-8 w-16 text-right"
+                                                    aria-label={`Labels for ${i.name}`}
+                                                    title="Labels for this item"
+                                                />
+                                            )}
                                         </label>
                                     </li>
                                 ))}

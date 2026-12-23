@@ -89,7 +89,7 @@ function TaskRow({
     const due = t.status !== 'ok';
 
     return (
-        <li className="flex items-center gap-3 px-4 py-3">
+        <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
             <span
                 className={cn(
                     'flex size-9 shrink-0 items-center justify-center rounded-full',
@@ -100,8 +100,8 @@ function TaskRow({
             >
                 <Wrench className="size-4" />
             </span>
-            <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">
+            <div className="min-w-0 flex-1 basis-48">
+                <p className="text-sm font-medium">
                     {t.title}
                     {t.item && (
                         <>
@@ -138,26 +138,29 @@ function TaskRow({
                     )}
                 </p>
             </div>
-            <Button
-                size="sm"
-                variant={due ? 'default' : 'outline'}
-                onClick={() => onDone(t)}
-            >
-                <Check /> Done
-                {due && points > 0 && (
-                    <span className="ml-0.5 flex items-center gap-0.5 text-xs opacity-90">
-                        <RemmyCoin className="size-3.5" />+{points}
-                    </span>
-                )}
-            </Button>
-            <Button
-                size="icon"
-                variant="ghost"
-                aria-label={`Remove ${t.title}`}
-                onClick={() => onRemove(t)}
-            >
-                <Trash2 />
-            </Button>
+            <div className="flex w-full items-center gap-1 sm:w-auto">
+                <Button
+                    size="sm"
+                    className="flex-1 sm:flex-none"
+                    variant={due ? 'default' : 'outline'}
+                    onClick={() => onDone(t)}
+                >
+                    <Check /> Done
+                    {due && points > 0 && (
+                        <span className="ml-0.5 flex items-center gap-0.5 text-xs opacity-90">
+                            <RemmyCoin className="size-3.5" />+{points}
+                        </span>
+                    )}
+                </Button>
+                <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Remove ${t.title}`}
+                    onClick={() => onRemove(t)}
+                >
+                    <Trash2 />
+                </Button>
+            </div>
         </li>
     );
 }

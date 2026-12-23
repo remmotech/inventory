@@ -246,9 +246,9 @@ function SignatureBlock({
                     <img
                         src={`/rentals/${rentalId}/signature/${stage}?v=${encodeURIComponent(signedAt)}`}
                         alt={`Signature of ${signedBy}`}
-                        className="h-16 max-w-[60%] rounded border bg-white object-contain p-1"
+                        className="h-16 w-full max-w-xs rounded border bg-white object-contain p-1"
                     />
-                    <div className="min-w-0 flex-1 text-xs text-muted-foreground">
+                    <div className="min-w-[10rem] flex-1 text-xs text-muted-foreground">
                         <p className="font-medium text-foreground">
                             Signed by {signedBy}
                         </p>
@@ -260,6 +260,7 @@ function SignatureBlock({
                         })}
                     </div>
                     <Button
+                        type="button"
                         variant="ghost"
                         size="sm"
                         onClick={() => setOpen(true)}
@@ -269,6 +270,7 @@ function SignatureBlock({
                 </div>
             ) : (
                 <Button
+                    type="button"
                     variant="outline"
                     size="sm"
                     onClick={() => setOpen(true)}

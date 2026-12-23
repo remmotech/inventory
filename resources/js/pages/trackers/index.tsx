@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Archive, Plus, Radar, Search } from 'lucide-react';
+import { Archive, Plus, Radar, Search, Map as MapIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { LevelBadge, levelLabel } from '@/components/inventory/badges';
 import { BatteryBar, formatDate } from '@/components/inventory/battery';
@@ -100,6 +100,11 @@ export default function TrackersIndex({
                     }
                     actions={
                         <>
+                            <Button variant="outline" asChild>
+                                <Link href="/trackers/map">
+                                    <MapIcon /> Map
+                                </Link>
+                            </Button>
                             <Button asChild>
                                 <Link href="/trackers/create">
                                     <Plus /> Add tracker

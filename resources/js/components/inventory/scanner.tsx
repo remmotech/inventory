@@ -293,10 +293,13 @@ const FULL_FRAME_MAX = 1280;
 export function Scanner({
     onCode,
     paused = false,
+    continuous = false,
     className,
 }: {
     onCode: (code: string) => void;
     paused?: boolean;
+    /** Keep scanning after a read (a short pause, then the next code). */
+    continuous?: boolean;
     className?: string;
 }) {
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -480,7 +483,7 @@ export function Scanner({
 
         let stopped = false;
         let frame = 0;
-        const consensus = new ReadConsensus();
+        let consensus = new ReadConsensus();
         const startedAt = Date.now();
         // Aiming box only for the first moment, so it doesn't grab another code on the box.
         let lastHitAt = startedAt;
@@ -575,7 +578,15 @@ export function Scanner({
                     if (consensus.add(hit.text, hit.format)) {
                         emit(hit.text);
 
-                        return; // parent pauses us
+                        if (!continuous) {
+                            return; // parent pauses us
+                        }
+
+                        // Keep going: a breath to move to the next box, then a fresh read.
+                        consensus = new ReadConsensus();
+                        window.setTimeout(() => !stopped && next(), 1100);
+
+                        return;
                     }
 
                     advice ??= 'hold';
@@ -611,7 +622,7 @@ export function Scanner({
         return () => {
             stopped = true;
         };
-    }, [state, paused, emit, showAdvice]);
+    }, [state, paused, continuous, emit, showAdvice]);
 
     const toggleTorch = async () => {
         const track = streamRef.current?.getVideoTracks()[0];
